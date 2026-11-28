@@ -541,8 +541,7 @@ impl Admin {
         });
         let label = format!("{} (downloaded)", staged.report().repo);
         let scratch = Scratch::new(&tmp, "models-download-store").map_err(install)?;
-        Store::create_with(scratch.path(), TraversalGraph::new(), StoreOptions::new())
-            .and_then(Store::close)
+        Store::create_with_dir(scratch.path(), TraversalGraph::new(), StoreOptions::new())
             .map_err(|err| {
                 install(store(
                     &label,
@@ -706,8 +705,7 @@ fn import_dir(
     label: &str,
     notes: &mut Vec<String>,
 ) -> Result<(), ServerError> {
-    Store::create_with(scratch, TraversalGraph::new(), StoreOptions::new())
-        .and_then(Store::close)
+    Store::create_with_dir(scratch, TraversalGraph::new(), StoreOptions::new())
         .map_err(|err| store(label, &format!("cannot create a scratch Store: {err}")))?;
     let mut options = ImportModelOptions::new();
     if let Some(repo) = &spec.repo {

@@ -818,7 +818,7 @@ impl Admin {
     }
 }
 
-/// A plain Store in `dir` for an empty graph with `schema`, closed again.
+/// A plain Store in `dir` for an empty graph with `schema` (written closed, never opened).
 fn create_plain(
     dir: &Path,
     schema: Option<GraphSchema>,
@@ -830,12 +830,11 @@ fn create_plain(
             .set_schema(schema)
             .map_err(|err| BuildError::Input(format!("schema: {err}")))?;
     }
-    Store::create_with(dir, graph, options)
-        .and_then(Store::close)
+    Store::create_with_dir(dir, graph, options)
         .map_err(|err| BuildError::Store(format!("cannot create its Store: {err}")))
 }
 
-/// A layer Store in `dir` for an empty layer over `base` with `schema`, closed again.
+/// A layer Store in `dir` for an empty layer over `base` with `schema` (written closed, never opened).
 fn create_layer(
     dir: &Path,
     base: &LayerBase,
@@ -849,8 +848,7 @@ fn create_layer(
             .set_schema(schema)
             .map_err(|err| BuildError::Input(format!("schema: {err}")))?;
     }
-    Store::<LayeredGraph>::create_layer_with(dir, base, layer, options)
-        .and_then(Store::close)
+    Store::<LayeredGraph>::create_layer_with_dir(dir, base, layer, options)
         .map_err(|err| BuildError::Store(format!("cannot create its layer Store: {err}")))
 }
 

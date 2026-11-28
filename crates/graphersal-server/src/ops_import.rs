@@ -396,13 +396,12 @@ impl Admin {
                     &layer_base,
                 )
                 .map_err(|err| input(name, format!("the layer snapshot does not read: {err}")))?;
-                Store::<LayeredGraph>::create_layer_with(
+                Store::<LayeredGraph>::create_layer_with_dir(
                     store_dir,
                     &layer_base,
                     graph.into_inner(),
                     self.store_options()?,
                 )
-                .and_then(Store::close)
                 .map_err(|err| {
                     store_error(name, &format!("cannot write its layer Store: {err}"))
                 })?;
@@ -499,8 +498,7 @@ impl Admin {
                 .load(reader)
                 .map_err(|err| input(name, format!("the GraphSON file does not read: {err}")))?,
         };
-        Store::create_with(store_dir, graph.into_inner(), self.store_options()?)
-            .and_then(Store::close)
+        Store::create_with_dir(store_dir, graph.into_inner(), self.store_options()?)
             .map_err(|err| store_error(name, &format!("cannot create its Store: {err}")))?;
         let notes = report
             .notes
