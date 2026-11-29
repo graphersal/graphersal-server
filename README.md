@@ -67,17 +67,17 @@ graph, and you get all of it:
 
 Measured over HTTP on one graph of 1,000,000 vertices (id, name, age, city) and 10,000,000
 weighted edges, with an fsync on every commit. Measured in a 4-CPU container on an Apple-silicon
-laptop (graphersal-server 0.3.1 on Graphersal 0.10.0, medians):
+laptop (graphersal-server 0.3.2 on Graphersal 0.10.1, medians):
 
 | What | Time |
 |---|---:|
-| Load 1M vertices / 10M edges (batches of 10,000, over HTTP) | 8.6 s / 88 s |
-| Indexed point lookup, a round trip over HTTP | 0.29 ms |
-| Neighbours one, two and three hops away | 0.4–0.8 ms |
+| Load 1M vertices / 10M edges (batches of 10,000, over HTTP) | 8.3 s / 87 s |
+| Indexed point lookup, a round trip over HTTP | 0.22 ms |
+| Neighbours one, two and three hops away | 0.3–0.7 ms |
 | Count all vertices or all edges | 0.2 ms |
-| Filter 1M vertices without an index (`age > 60`) | 46 ms |
-| Point lookups from 4 clients | 12,000 per second, p99 0.6 ms |
-| Durable point updates from 16 clients | 2,300 per second, p99 12 ms |
+| Filter 1M vertices without an index (`age > 60`) | 38 ms |
+| Point lookups from 4 clients | 14,100 per second, p99 0.4 ms |
+| Durable point updates from 16 clients | 1,800 per second, p99 13 ms |
 
 The whole graph took 2.7 GiB of memory after the load and 0.47 GB on disk. The engine itself,
 called from Rust without the network, answers an indexed lookup in 3 µs.
