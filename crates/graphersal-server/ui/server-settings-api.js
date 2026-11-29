@@ -196,9 +196,19 @@ export function parseInput(row, text) {
       return { value: t.split(',').map((s) => s.trim()).filter(Boolean) };
     default:
       if (!t) return { problem: `${row.key}: a value (Reset to default removes the key)` };
+      if (row.key === 'defaults.durability' && !isDurability(t)) {
+        return { problem: `${row.key}: every-commit, os or interval-<ms> (1 to 3600000)` };
+      }
       if (row.choices && row.choices.length && !row.choices.includes(t)) return { problem: `${row.key}: one of ${row.choices.join(', ')}` };
       return { value: t };
   }
+}
+
+/** Whether `t` is a journal durability (src/durability.rs): every-commit, os, interval-<1..3600000>. */
+function isDurability(t) {
+  if (t === 'every-commit' || t === 'os') return true;
+  const m = /^interval-(\d+)$/.exec(t);
+  return !!m && Number(m[1]) >= 1 && Number(m[1]) <= 3600000;
 }
 
 /** The `set` body of setting the row's key to `value` (null: back to its default). */
@@ -238,12 +248,15 @@ export const SERVER_HELP = 'Every key of server.toml. Saving writes the file at 
 /**
  * What a new database gets from the server defaults, in words, from a database settings view's
  * `serverDefaults` (`part`: 'flags' = auto-load and read-only, 'store' = the creation
- * parameters); `''` when the view has none.
+ * parameters, 'durability' = the journal durability); `''` when the view has none.
  */
 export function newDatabaseText(defaults, part = 'flags') {
   const d = defaults && typeof defaults === 'object' && !defaults.error ? defaults : null;
   if (!d) return '';
   const onOff = (v) => (v === true ? 'on' : 'off');
+  if (part === 'durability') {
+    return `A new database starts with the server default: ${str(d.durability) || 'every-commit'}.`;
+  }
   if (part === 'store') {
     const chunk = typeof d.chunkBytes === 'number' ? `${d.chunkBytes} bytes` : 'the default';
     return `A new database gets the server defaults: chunk size ${chunk}, damage policy ${str(d.damagePolicy) || 'maintenance'}.`;

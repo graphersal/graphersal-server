@@ -10,6 +10,9 @@
 //! description = "Acme's graph"
 //! needs_model = "org/model"        # set by an import whose snapshot names a model it does not
 //!                                  # carry: listed as `needs-model` until a load succeeds
+//! durability = "every-commit"      # when the journal is synced (crate::durability): default
+//!                                  # "every-commit" (not written) | "os" | "interval-<ms>";
+//!                                  # read when the Store is opened (the next load)
 //!
 //! [limits.query]                   # this database's query limits, each key over server.toml's
 //! timeout_ms = 5000                # (crate::limits); read again at every load; set or cleared
@@ -25,6 +28,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::durability::Durability;
 use crate::error::ServerError;
 use crate::layout::write_atomic;
 use crate::limits::DatabaseLimits;
@@ -128,6 +132,12 @@ pub struct DatabaseConfig {
     /// the database as `needs-model` until a load succeeds (which clears it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub needs_model: Option<String>,
+    /// When the Store's journal is synced ([`crate::durability`]): read when the loader opens
+    /// the Store, so a change applies at the next load; the default (`every-commit`) is not
+    /// written. A base ignores it (its Store is never opened for writing; the settings route
+    /// refuses another mode than the default for a base).
+    #[serde(default, skip_serializing_if = "Durability::is_default")]
+    pub durability: Durability,
     /// The database's own limits (`[limits.query]`, each key over `server.toml`'s): read
     /// again from the file at every load and at every limit change through the server (which
     /// applies to a loaded database's new runs at once). Only a
@@ -171,6 +181,12 @@ impl DatabaseConfig {
     /// The configuration with `read_only`.
     pub fn with_read_only(mut self, read_only: bool) -> Self {
         self.read_only = read_only;
+        self
+    }
+
+    /// The configuration with the journal durability `durability`.
+    pub fn with_durability(mut self, durability: Durability) -> Self {
+        self.durability = durability;
         self
     }
 
@@ -323,6 +339,35 @@ mod tests {
     }
 
     #[test]
+    fn durability_round_trips_and_its_default_is_not_written() {
+        let path = Path::new(DATABASE_FILE);
+        let plain = DatabaseConfig::plain();
+        let text = plain.to_toml().unwrap();
+        assert!(!text.contains("durability"), "{text}");
+        assert_eq!(
+            DatabaseConfig::parse(&text, path).unwrap().durability,
+            Durability::EveryCommit
+        );
+        for mode in [Durability::Os, Durability::Interval(1000)] {
+            let config = DatabaseConfig::plain().with_durability(mode).with_limits(
+                DatabaseLimits::default()
+                    .with_query(crate::limits::QueryLimits::new().with_max_traversers(7)),
+            );
+            let text = config.to_toml().unwrap();
+            assert!(text.contains(&format!("durability = \"{mode}\"")), "{text}");
+            assert_eq!(DatabaseConfig::parse(&text, path).unwrap(), config);
+        }
+        // Written by hand, the default is read back as the default.
+        let explicit = DatabaseConfig::parse("durability = \"every-commit\"", path).unwrap();
+        assert_eq!(explicit, DatabaseConfig::default());
+        let layer = DatabaseConfig::layer("b").with_durability(Durability::Os);
+        assert_eq!(
+            DatabaseConfig::parse(&layer.to_toml().unwrap(), path).unwrap(),
+            layer
+        );
+    }
+
+    #[test]
     fn refusals() {
         let path = Path::new(DATABASE_FILE);
         for (text, needle) in [
@@ -340,6 +385,9 @@ mod tests {
             ("[limits.query]\nmax_traversers = \"x\"", "invalid type"),
             ("[limits.query]\nmax_traverser = 1", "unknown field"),
             ("[limits]\nmemory_limit = 1", "server.toml's [limits]"),
+            ("durability = \"never\"", "not a mode"),
+            ("durability = \"interval-0\"", "1 to 3600000"),
+            ("durability = 5", "invalid type"),
         ] {
             let err = DatabaseConfig::parse(text, path).unwrap_err();
             assert!(matches!(err, ServerError::Config { .. }), "{text}: {err}");

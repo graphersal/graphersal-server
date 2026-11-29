@@ -549,6 +549,31 @@ execute acme "$HEAVY"
 [ "$RESULT" = 20000 ] || fail "still limited after the override was cleared: $RESULT"
 ok
 
+STEP="journal durability: written at once, in effect at the next load (S3)"
+jreq PUT /api/admin/databases/acme/settings '{"durability": "sometimes"}'
+expect_status 400
+expect_body_contains "every-commit"
+jreq PUT /api/admin/databases/acme/settings '{"durability": "interval-1000"}'
+expect_status 200
+expect_json durability.value interval-1000
+expect_json durability.inEffect every-commit
+expect_json durability.reloadNeeded true
+req POST /api/admin/databases/acme/unload
+expect_status 200
+load acme
+req GET /api/admin/databases/acme/settings
+expect_status 200
+expect_json durability.inEffect interval-1000
+expect_json durability.reloadNeeded false
+execute acme 'g.v().has_label("person").count().next()'
+[ "$RESULT" = 1 ] || fail "acme counts $RESULT after the reload"
+jreq PUT /api/admin/databases/product/settings '{"durability": "os"}'
+expect_status 409
+jreq PUT /api/admin/databases/acme/settings '{"durability": "every-commit"}'
+expect_status 200
+expect_json durability.reloadNeeded true
+ok
+
 STEP="run administration (list and stop another client's query)"
 req GET /api/admin/runs
 expect_status 200

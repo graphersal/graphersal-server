@@ -228,12 +228,19 @@ impl Admin {
             });
         }
         let format = detect(path, source.format)?;
-        // A new database starts with server.toml's [defaults] flags (round 4 B-SETTINGS).
+        // A new database starts with server.toml's [defaults] flags (round 4 B-SETTINGS) and
+        // journal durability (S3).
         let defaults = self.registry.dir().load_config()?.defaults;
         let config = DatabaseConfig::plain()
             .with_description(description.unwrap_or_default())
             .with_auto_load(defaults.auto_load)
-            .with_read_only(defaults.read_only);
+            .with_read_only(defaults.read_only)
+            // A base never opens its Store for writing: it keeps the default durability.
+            .with_durability(if as_base {
+                crate::durability::Durability::default()
+            } else {
+                defaults.durability
+            });
         let mut build = self.registry.prepare_tmp(name, config)?;
         let store_dir = build.store_dir();
         let built = match format {

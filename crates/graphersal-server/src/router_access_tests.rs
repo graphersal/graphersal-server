@@ -3178,6 +3178,127 @@ fn a_base_keeps_read_only_and_shows_its_layers_in_the_settings() {
     assert!(layer["store"]["layerBase"].is_string(), "{layer}");
 }
 
+/// S3: a database's journal durability through the settings route: written at once, in
+/// effect at the next load (`reloadNeeded` meanwhile), checked, audited; a base refuses any
+/// mode but the default; the server's default for new databases shows.
+#[test]
+fn database_durability_is_written_at_once_and_applies_at_the_next_load() {
+    let fx = fixture("access-settings-durability");
+    let alice = Who::Bearer(&fx.alice);
+    let url = "/api/admin/databases/w/settings";
+    let view = expect(get(&fx, alice, url), 200);
+    assert_eq!(
+        view["durability"],
+        json!({
+            "value": "every-commit",
+            "loaded": true,
+            "inEffect": "every-commit",
+            "reloadNeeded": false,
+            "applies": crate::durability::DURABILITY_APPLY_TEXT,
+            "maxIntervalMs": 3_600_000,
+            "locked": false,
+            "help": null,
+        })
+    );
+    assert_eq!(view["serverDefaults"]["durability"], "every-commit");
+    // Not an admin: the route is unknown.
+    assert_eq!(
+        put(&fx, Who::Bearer(&fx.bob), url, json!({"durability": "os"})).status(),
+        404
+    );
+    // A bad mode: 400 naming the modes; nothing written.
+    for bad in ["never", "interval-0", "interval-3600001", "OS"] {
+        let refusal = expect(put(&fx, alice, url, json!({"durability": bad})), 400);
+        assert!(
+            refusal["error"].as_str().unwrap().contains("every-commit"),
+            "{bad}: {refusal}"
+        );
+    }
+    expect(put(&fx, alice, url, json!({"durability": 5})), 400);
+    let file = fx
+        .loader
+        .registry()
+        .get("w")
+        .unwrap()
+        .dir
+        .join("database.toml");
+    assert!(
+        !std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("durability")
+    );
+
+    // Set while loaded: written, the loaded Store keeps its mode until the next load.
+    let changed = expect(
+        put(&fx, alice, url, json!({"durability": "interval-250"})),
+        200,
+    );
+    assert_eq!(changed["changed"], json!(["durability"]));
+    assert_eq!(changed["durability"]["value"], "interval-250");
+    assert_eq!(changed["durability"]["inEffect"], "every-commit");
+    assert_eq!(changed["durability"]["reloadNeeded"], true);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("durability = \"interval-250\""), "{text}");
+    assert!(
+        fx.audit
+            .lines()
+            .iter()
+            .any(|line| line.contains("database 'w' durability interval-250")),
+        "{:?}",
+        fx.audit.lines()
+    );
+    unload_as_admin(&fx, "w");
+    let view = expect(get(&fx, alice, url), 200);
+    assert_eq!(view["durability"]["loaded"], false);
+    assert_eq!(view["durability"]["inEffect"], Value::Null);
+    assert_eq!(view["durability"]["reloadNeeded"], false);
+    load_as_admin(&fx, "w");
+    let view = expect(get(&fx, alice, url), 200);
+    assert_eq!(view["durability"]["inEffect"], "interval-250");
+    assert_eq!(view["durability"]["reloadNeeded"], false);
+    // Back to the default: the key leaves the file.
+    expect(
+        put(&fx, alice, url, json!({"durability": "every-commit"})),
+        200,
+    );
+    assert!(
+        !std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("durability")
+    );
+
+    // A base refuses another mode (409 with help), takes the default.
+    unload_as_admin(&fx, "h");
+    expect(
+        post(&fx, alice, "/api/admin/databases/h/promote", json!({})),
+        200,
+    );
+    let base_url = "/api/admin/databases/h/settings";
+    let refusal = expect(put(&fx, alice, base_url, json!({"durability": "os"})), 409);
+    assert!(
+        refusal["error"]
+            .as_str()
+            .unwrap()
+            .contains("never opened for writing"),
+        "{refusal}"
+    );
+    assert!(
+        refusal["help"].as_str().unwrap().contains("layer over it"),
+        "{refusal}"
+    );
+    expect(
+        put(&fx, alice, base_url, json!({"durability": "every-commit"})),
+        200,
+    );
+    let base = expect(get(&fx, alice, base_url), 200);
+    assert_eq!(base["durability"]["locked"], true);
+    assert!(base["durability"]["help"].is_string(), "{base}");
+
+    // The listing names what a new database starts with.
+    let list = expect(get(&fx, alice, "/api/admin/databases"), 200);
+    assert_eq!(list["newDatabases"]["durability"], "every-commit");
+}
+
 /// The MCP state names why a database is read-only for MCP whatever its own setting: a base,
 /// the database's read-only flag, an alias whose database is read-only for MCP.
 #[test]

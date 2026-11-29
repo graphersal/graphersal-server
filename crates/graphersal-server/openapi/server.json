@@ -1464,7 +1464,7 @@
       "put": {
         "operationId": "changeSettings",
         "summary": "Change a database's settings",
-        "description": "All given fields in ONE atomic write of `database.toml`. `limits` apply at the database's next load (`limits.reloadNeeded`); the rest at once (`autoLoad` at the next start).",
+        "description": "All given fields in ONE atomic write of `database.toml`. `limits` apply at once to a loaded database's new runs (`limits.reloadNeeded`: a hand edit not applied yet); `durability` at the database's next load (`durability.reloadNeeded`; a base refuses any mode but `every-commit`, 409); the rest at once (`autoLoad` at the next start).",
         "tags": [
           "databases"
         ],
@@ -1499,6 +1499,11 @@
                   },
                   "autoLoad": {
                     "type": "boolean"
+                  },
+                  "durability": {
+                    "type": "string",
+                    "pattern": "^(every-commit|os|interval-[0-9]+)$",
+                    "description": "When the journal is synced: `every-commit` (default), `os` or `interval-<ms>` (1 to 3600000). Written at once, applies at the next load."
                   },
                   "limits": {
                     "type": "object",
@@ -5598,6 +5603,42 @@
           "limits": {
             "type": "object"
           },
+          "durability": {
+            "type": "object",
+            "description": "The journal durability: `value` (database.toml's mode), `loaded`, `inEffect` (the mode the loaded Store was opened with, else null), `reloadNeeded`, `applies`, `maxIntervalMs`, `locked` (a base), `help`.",
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "loaded": {
+                "type": "boolean"
+              },
+              "inEffect": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reloadNeeded": {
+                "type": "boolean"
+              },
+              "applies": {
+                "type": "string"
+              },
+              "maxIntervalMs": {
+                "type": "integer"
+              },
+              "locked": {
+                "type": "boolean"
+              },
+              "help": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
           "mcp": {
             "type": "object"
           },
@@ -5627,7 +5668,7 @@
           },
           "serverDefaults": {
             "type": "object",
-            "description": "What a new database starts with: `autoLoad`, `readOnly`, `chunkBytes`, `damagePolicy` (`server.toml [defaults]`), `mcpExposeNew` (`mcp.toml`); or `{error}`."
+            "description": "What a new database starts with: `autoLoad`, `readOnly`, `durability`, `chunkBytes`, `damagePolicy` (`server.toml [defaults]`), `mcpExposeNew` (`mcp.toml`); or `{error}`."
           }
         },
         "required": [

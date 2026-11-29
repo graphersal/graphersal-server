@@ -4,7 +4,7 @@
 //!
 //! **Keys** ([`KEYS`]): `listen`, `mcp.enabled`, `mcp.max_sessions`,
 //! `mcp.max_sessions_per_identity`, `defaults.chunk_bytes`,
-//! `defaults.damage_policy`, `defaults.auto_load`, `defaults.read_only`,
+//! `defaults.damage_policy`, `defaults.auto_load`, `defaults.read_only`, `defaults.durability`,
 //! `limits.upload_bytes`, `limits.max_connections`, `limits.header_timeout_secs`,
 //! `limits.idle_timeout_secs`, `limits.memory_limit`, `limits.memory_headroom`,
 //! `limits.query.<key>` (the eight query limits), `sessions.lifetime_secs`,
@@ -194,6 +194,12 @@ pub const KEYS: &[Key] = &[
         "Whether a new database is served read-only (its own setting afterwards).",
     ),
     key(
+        "defaults.durability",
+        Kind::Text,
+        Applies::NewDatabases,
+        "When a new database's journal is synced: every-commit, os or interval-<ms> (1 to 3600000; its own setting afterwards, read at each load).",
+    ),
+    key(
         "limits.upload_bytes",
         Kind::Count,
         Applies::Now,
@@ -354,6 +360,7 @@ pub fn value_of(config: &ServerConfig, name: &str) -> Option<Value> {
         },
         "defaults.auto_load" => json!(config.defaults.auto_load),
         "defaults.read_only" => json!(config.defaults.read_only),
+        "defaults.durability" => json!(config.defaults.durability.as_text()),
         "limits.upload_bytes" => json!(limits.upload_bytes),
         "limits.max_connections" => json!(limits.max_connections),
         "limits.header_timeout_secs" => json!(limits.header_timeout_secs),

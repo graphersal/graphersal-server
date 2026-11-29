@@ -3,7 +3,7 @@
 //!
 //! | Method | Path | Body | Answer |
 //! |---|---|---|---|
-//! | GET | `databases` | | `200 {"databases": [entry...], "aliases": {alias: database}, "aliasesRevision", "problems": [text...], "newDatabases": {"autoLoad", "readOnly", "mcp"}}` (`newDatabases`: what a create or import gets when it does not say) |
+//! | GET | `databases` | | `200 {"databases": [entry...], "aliases": {alias: database}, "aliasesRevision", "problems": [text...], "newDatabases": {"autoLoad", "readOnly", "durability", "mcp"}}` (`newDatabases`: what a create or import gets when it does not say) |
 //! | POST | `databases` | `{"name", "kind"?, "role"?, "base"?, "schema"?, "description"?, "autoLoad"?, "readOnly"?, "mcp"?}` | `201` entry |
 //! | GET | `databases/<name>` | | `200` entry (`<name>` may be an alias); `ETag` = its `revision` |
 //! | DELETE | `databases/<name>` | | `200 {"name", "trash", "grantsRemoved"}` (its grants go with it) |
@@ -1772,6 +1772,7 @@ fn new_database_defaults(admin: &Admin) -> Value {
     json!({
         "autoLoad": defaults.as_ref().map(|d| d.auto_load),
         "readOnly": defaults.as_ref().map(|d| d.read_only),
+        "durability": defaults.as_ref().map(|d| d.durability.as_text()),
         "mcp": admin.mcp_control().ok().map(|c| c.settings().expose_new),
     })
 }

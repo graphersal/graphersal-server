@@ -6,7 +6,7 @@
 //! | Method | Path | Body | Answer |
 //! |---|---|---|---|
 //! | GET | `databases/<name>/settings` | | `200` the settings (below; `<name>` may be an alias; `ETag` = `revision`) |
-//! | PUT | `databases/<name>/settings` | `{"description"?: text, "readOnly"?: bool, "autoLoad"?: bool, "limits"?: {key: n \| null}, "revision"?}` | `200` the settings + `"changed": [field...]` |
+//! | PUT | `databases/<name>/settings` | `{"description"?: text, "readOnly"?: bool, "autoLoad"?: bool, "durability"?: "every-commit" \| "os" \| "interval-<ms>", "limits"?: {key: n \| null}, "revision"?}` | `200` the settings + `"changed": [field...]` |
 //!
 //! The settings: `name` (the real name), `requested` (the alias asked for, else absent),
 //! `revision` (of its `database.toml`), `database` (the listing row: state, kind, role, base,
@@ -18,7 +18,11 @@
 //! `null`), `keys`: one row per key of `[limits.query]`: `key`, `override` (the database's
 //! own value or `null`), `server` (`server.toml`'s or `null`), `effective` (what the files say
 //! now: what a change applies and the next load uses), `source` (`database` | `server` | `none`), `inEffect` (only when loaded: what the
-//! running session uses)), `mcp` (the MCP state's `enabled`, `endpointBuilt`, `serving`,
+//! running session uses)), `durability` (S3, `crate::durability`: `value` (the file's mode,
+//! `every-commit` when unset), `loaded`, `inEffect` (the mode the loaded Store was opened with,
+//! else `null`; a base: `null`), `reloadNeeded` (loaded and `inEffect` differs from `value`: a
+//! change applies at the next load), `applies` (text), `maxIntervalMs` (3600000), `locked`
+//! (a base: only the default), `help` (a base's text, else `null`)), `mcp` (the MCP state's `enabled`, `endpointBuilt`, `serving`,
 //! `revision` and `names`: the MCP rows of the database and its aliases; or `{"error"}`),
 //! `grants` (`{"subject", "database", "level", "via": "database" | "alias" | "all"}`: the
 //! grants on its name, on an alias naming it and on `*`), `admins` (the users with the admin
@@ -37,7 +41,7 @@
 //! maintenance: repair or restore), `uncleanShutdown` (`null`, or
 //! `{"detectedAtMs", "previousPid", "check"}` when the last unclean shutdown's check covered
 //! this database: `check` = its `DatabaseCheck`, `crate::recovery`)), and `serverDefaults`
-//! (round 4 B-SETTINGS: what a NEW database starts with: `autoLoad`, `readOnly`, `chunkBytes`,
+//! (round 4 B-SETTINGS: what a NEW database starts with: `autoLoad`, `readOnly`, `durability`, `chunkBytes`,
 //! `damagePolicy` (`server.toml [defaults]`), `mcpExposeNew` (`mcp.toml`); or `{"error"}`).
 //!
 //! A change takes the real name (an alias is `404` with a help naming the database). Each
@@ -46,8 +50,10 @@
 //! the change is ONE write of `database.toml`, based on `revision` (else `If-Match`; a stale
 //! one is `409` with the current `revision`), and audited field by field. Description and
 //! auto-load apply at once, read-only at once (a loaded database is flipped), a limit at once
-//! (a loaded database's new runs; `Loader::apply_limits`). Errors: `400` (an empty change, an unknown key, a bad value or
-//! description), `404`, `409` (stale revision, read-only off for a base, a failed database),
+//! (a loaded database's new runs; `Loader::apply_limits`), the durability at the next load
+//! (written at once). Errors: `400` (an empty change, an unknown key, a bad value, mode or
+//! description), `404`, `409` (stale revision, read-only off or a durability other than
+//! `every-commit` for a base, a failed database),
 //! `500`.
 
 use graphersal_serve::{HttpError, Method, Request, Response};
@@ -55,13 +61,16 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::{Extras, backup_json, body_of, error_answer, layers_of, read_only_help};
-use crate::database::DatabaseConfig;
+use crate::database::{DatabaseConfig, DatabaseRole};
+use crate::durability::{DURABILITY_APPLY_TEXT, Durability, MAX_INTERVAL_MS};
 use crate::error::ServerError;
 use crate::limits::QUERY_LIMIT_KEYS;
 use crate::names::fold;
 use crate::ops::Admin;
 use crate::registry::DatabaseEntry;
-use crate::settings::{LIMITS_APPLY_TEXT, SettingsChange, limit_value_of_json};
+use crate::settings::{
+    BASE_DURABILITY_TEXT, LIMITS_APPLY_TEXT, SettingsChange, limit_value_of_json,
+};
 
 /// `PUT databases/<name>/settings`.
 #[derive(Debug, Deserialize)]
@@ -73,6 +82,8 @@ struct ChangeBody {
     read_only: Option<bool>,
     #[serde(default)]
     auto_load: Option<bool>,
+    #[serde(default)]
+    durability: Option<String>,
     #[serde(default)]
     limits: Option<Map<String, Value>>,
     #[serde(default)]
@@ -120,10 +131,17 @@ fn change(
         let value = limit_value_of_json(key, value).map_err(HttpError::bad_request)?;
         limits.push((key.clone(), value));
     }
+    let durability = body
+        .durability
+        .as_deref()
+        .map(Durability::parse)
+        .transpose()
+        .map_err(HttpError::bad_request)?;
     let change = SettingsChange {
         description: body.description,
         read_only: body.read_only,
         auto_load: body.auto_load,
+        durability,
         limits,
     };
     let registry = admin.registry();
@@ -146,9 +164,15 @@ fn change(
                     }
                 },
                 ServerError::InvalidInput { .. } => Some(format!(
-                    "the editable settings: description, readOnly, autoLoad, limits {{{}}}",
+                    "the editable settings: description, readOnly, autoLoad, durability, limits \
+                     {{{}}}",
                     QUERY_LIMIT_KEYS.join(", ")
                 )),
+                ServerError::Refused { .. } if change.durability.is_some() => Some(
+                    "a base is never written: set the durability of a layer over it instead: \
+                     PUT /api/admin/databases/<layer>/settings"
+                        .to_string(),
+                ),
                 _ => change
                     .read_only
                     .and_then(|read_only| read_only_help(registry, name, read_only, &err)),
@@ -169,6 +193,9 @@ fn changed_fields(change: &SettingsChange) -> Vec<String> {
     }
     if change.auto_load.is_some() {
         out.push("autoLoad".to_string());
+    }
+    if change.durability.is_some() {
+        out.push("durability".to_string());
     }
     out.extend(change.limits.iter().map(|(key, _)| format!("limits.{key}")));
     out
@@ -209,6 +236,7 @@ pub(crate) fn view(admin: &Admin, name: &str) -> Option<Value> {
         "aliases": aliases,
         "layers": layers_of(registry, &real),
         "limits": limits_json(admin, &entry),
+        "durability": durability_json(admin, &entry),
         "mcp": mcp_json(admin, &real, &aliases),
         "grants": grants_json(admin, &real, &aliases),
         "admins": admins_json(admin),
@@ -252,6 +280,7 @@ fn server_defaults_json(admin: &Admin) -> Value {
         Ok(config) => json!({
             "autoLoad": config.defaults.auto_load,
             "readOnly": config.defaults.read_only,
+            "durability": config.defaults.durability.as_text(),
             "chunkBytes": config.defaults.chunk_bytes,
             "damagePolicy": config.damage_policy().map(|p| p.name().to_string()).ok(),
             "mcpExposeNew": admin.mcp_control().ok().map(|c| c.settings().expose_new),
@@ -298,6 +327,32 @@ fn recovery_json(admin: &Admin, entry: &DatabaseEntry) -> Value {
         out["help"] = json!(super::damage_help(&entry.name));
     }
     out
+}
+
+/// The `durability` of the settings (module docs).
+fn durability_json(admin: &Admin, entry: &DatabaseEntry) -> Value {
+    // The file now (a hand edit since the last load shows), else the registry's copy.
+    let config = DatabaseConfig::read(&entry.dir)
+        .ok()
+        .or_else(|| entry.config.clone());
+    let value = config
+        .as_ref()
+        .map(|config| config.durability)
+        .unwrap_or_default();
+    let base = config
+        .as_ref()
+        .is_some_and(|config| config.role == DatabaseRole::Base);
+    let in_effect = admin.durability_in_effect(&entry.name);
+    json!({
+        "value": value.as_text(),
+        "loaded": in_effect.is_some(),
+        "inEffect": in_effect.map(|mode| mode.as_text()),
+        "reloadNeeded": in_effect.is_some_and(|now| now != value),
+        "applies": DURABILITY_APPLY_TEXT,
+        "maxIntervalMs": MAX_INTERVAL_MS,
+        "locked": base,
+        "help": base.then_some(BASE_DURABILITY_TEXT),
+    })
 }
 
 /// The `limits` of the settings (module docs).

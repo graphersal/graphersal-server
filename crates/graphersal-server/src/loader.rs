@@ -24,10 +24,13 @@
 //! warning naming the job and its path (`drop_jobs_outside`).
 //!
 //! The three kinds of database:
-//! - **plain**: its Store opened read-write ([`graphersal_serve::open_store`]), served as the
-//!   session's database (Store panel, history, checkpoints), with a scheduled-jobs ticker;
+//! - **plain**: its Store opened read-write ([`graphersal_serve::open_store`]; with a journal
+//!   durability other than the default, `database.toml` `durability`, through the server's own
+//!   open that passes it, module `store_open`), served as the session's database (Store
+//!   panel, history, checkpoints), with a scheduled-jobs ticker;
 //! - **layer**: its base put into the pool first (below), then its layer store opened over the
-//!   pooled base ([`graphersal_serve::open_layer_store`]), with a ticker;
+//!   pooled base ([`graphersal_serve::open_layer_store`], or the server's own open with its
+//!   durability, as for plain), with a ticker;
 //! - **base** (`role = "base"`): served for reading as an EMPTY layer over the pooled base with
 //!   the read-only toggle on for good, whatever `database.toml` says (the engine has no served
 //!   graph over a bare frozen base; the empty layer shares its memory, nothing is copied).
@@ -61,6 +64,7 @@ use graphersal_serve::{
 use graphersal_session::{Session, SessionPresets};
 
 use crate::database::{DatabaseConfig, DatabaseKind, DatabaseRole};
+use crate::durability::Durability;
 use crate::error::ServerError;
 use crate::limits::QueryLimits;
 use crate::mounts::DatabaseInfo;
@@ -126,6 +130,9 @@ struct LoadedDb {
     /// over them, as read by this load or the last [`Loader::apply_limits`];
     /// [`Loader::limits_in_effect`]).
     limits: QueryLimits,
+    /// The journal durability its Store was opened with (S3; `None` for a base: no Store
+    /// opened; [`Loader::durability_in_effect`]).
+    durability: Option<Durability>,
 }
 
 impl LoadedDb {
@@ -430,6 +437,16 @@ impl Loader {
             .loaded
             .get(&fold(name))
             .map(|db| db.limits.clone())
+    }
+
+    /// The journal durability the loaded database `name`'s Store was opened with (S3,
+    /// [`crate::durability`]): what its load read from its `database.toml`. `None` when it is
+    /// not loaded, or a base (its Store is never opened).
+    pub fn durability_in_effect(&self, name: &str) -> Option<Durability> {
+        self.lock()
+            .loaded
+            .get(&fold(name))
+            .and_then(|db| db.durability)
     }
 
     /// The names of the loaded databases.
@@ -1111,6 +1128,10 @@ impl Loader {
         } else {
             Kind::Plain
         };
+        // The journal durability as the file says now (a hand edit since the scan counts).
+        let durability = DatabaseConfig::read(&entry.dir)
+            .map(|file| file.durability)
+            .unwrap_or(config.durability);
         let mut db = Partial {
             loader: self,
             name: key.clone(),
@@ -1120,13 +1141,22 @@ impl Loader {
         };
         let (source, served_layer) = match kind {
             Kind::Plain => {
-                let opened = graphersal_serve::open_store(entry.store_dir(), OpenStore::new())?;
-                db.store = Some(opened.store.clone());
-                log_notes(&key, &opened.notes);
-                if let Some(repo) = missing_model(&opened.models) {
+                let dir = entry.store_dir();
+                let (store, models) = if crate::store_open::opens_itself(&dir, durability) {
+                    let opened = crate::store_open::open_plain(&dir, durability)
+                        .map_err(LoadFailure::Failed)?;
+                    log_lines(&key, &opened.lines);
+                    (opened.store, opened.models)
+                } else {
+                    let opened = graphersal_serve::open_store(dir, OpenStore::new())?;
+                    log_notes(&key, &opened.notes);
+                    (opened.store, opened.models)
+                };
+                db.store = Some(store.clone());
+                if let Some(repo) = missing_model(&models) {
                     return Err(LoadFailure::NeedsModel(repo));
                 }
-                (ServedSource::Store(opened.store), None)
+                (ServedSource::Store(store), None)
             }
             Kind::Layer => {
                 let Some(base_name) = config.base.clone() else {
@@ -1136,14 +1166,19 @@ impl Loader {
                 };
                 let base = self.acquire_base(&base_name, &key)?;
                 db.base = Some(fold(&base_name));
-                let opened =
-                    graphersal_serve::open_layer_store(entry.store_dir(), &base, OpenStore::new())?;
-                db.layer_store = Some(opened.store.clone());
-                log_notes(&key, &opened.notes);
-                (
-                    ServedSource::layer_store(opened.store, key.clone(), "store"),
-                    None,
-                )
+                let dir = entry.store_dir();
+                let store = if crate::store_open::opens_itself(&dir, durability) {
+                    let opened = crate::store_open::open_layer(&dir, &base, durability)
+                        .map_err(LoadFailure::Failed)?;
+                    log_lines(&key, &opened.lines);
+                    opened.store
+                } else {
+                    let opened = graphersal_serve::open_layer_store(dir, &base, OpenStore::new())?;
+                    log_notes(&key, &opened.notes);
+                    opened.store
+                };
+                db.layer_store = Some(store.clone());
+                (ServedSource::layer_store(store, key.clone(), "store"), None)
             }
             Kind::Base => {
                 let base = self.acquire_base(&key, &key)?;
@@ -1250,6 +1285,10 @@ impl Loader {
             served_layer,
             base,
             limits,
+            durability: match kind {
+                Kind::Base => None,
+                Kind::Plain | Kind::Layer => Some(durability),
+            },
         })
     }
 
@@ -1455,6 +1494,18 @@ fn missing_model(models: &[ModelInfo]) -> Option<String> {
         .iter()
         .find(|model| matches!(model.state, ModelState::Missing))
         .map(|model| model.repo.clone())
+}
+
+/// Logs what an open with a durability other than the default found
+/// ([`crate::store_open`]).
+fn log_lines(name: &str, lines: &[crate::store_open::OpenLine]) {
+    for line in lines {
+        if line.warning {
+            tracing::warn!(target: "graphersal_server", "database '{name}': {}", line.text);
+        } else {
+            tracing::info!(target: "graphersal_server", "database '{name}': {}", line.text);
+        }
+    }
 }
 
 /// Logs what an open found.

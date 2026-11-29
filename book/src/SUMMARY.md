@@ -13,6 +13,7 @@
 - [Concepts](concepts/concepts.md)
 - [Databases and Aliases](guide/databases.md)
 - [Backups and Restore](guide/backups.md)
+- [Journal Durability](guide/durability.md)
 - [Embedding Models](guide/models.md)
 - [Users, Tokens and Grants](guide/access.md)
 - [Security Model](guide/security.md)

@@ -204,6 +204,9 @@ a restart pending. A change made from a stale page is refused, and the view is r
 - identity (kind, role, base, aliases, created), state and sizes;
 - the description, read-only and auto-load, edited in place, with what a new database would get
   from the server defaults;
+- the journal durability ([Journal Durability](durability.md)): every commit, operating system or
+  an interval in milliseconds, saved at once; a loaded database shows the mode it runs with and
+  "Unload and load now…" until its next load applies the new one; a base keeps every commit;
 - the query limits: per key "inherited" (the server's default applies) or "override" (this
   database's own value), the server's default, the effective value and, while loaded, the
   value in effect (a change applies at once to the database's new runs); each override set in

@@ -4703,6 +4703,143 @@ fn db_info_and_db_set_offline_and_through_a_server() {
     }
 }
 
+/// S3: `db set NAME durability MODE` and the `db info` row, offline and through a server: the
+/// file is written at once, the loaded database keeps its mode until its next load; a base
+/// refuses it; `[defaults] durability` reaches a new database.
+#[test]
+fn db_set_durability_offline_and_through_a_server() {
+    let temp = TempDir::new("console-durability");
+    let dir = ServerDir::init(temp.path()).unwrap().dir;
+    modern_db(&dir, "acme");
+    let root = temp.path();
+    let file = dir.databases().join("acme").join("database.toml");
+    let durability_row = |out: &str| {
+        out.lines()
+            .find(|l| l.trim_start().starts_with("durability:"))
+            .map(str::to_string)
+            .unwrap_or_else(|| panic!("no durability row: {out}"))
+    };
+    let (code, out, err) = db(root, &["info", "acme"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        durability_row(&out).contains("every-commit (applies when it is loaded)"),
+        "{out}"
+    );
+    // Offline: written, applies at the load.
+    let (code, out, err) = db(root, &["set", "acme", "durability", "interval-1000"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.starts_with("Set the journal durability of database 'acme' to interval-1000"),
+        "{out}"
+    );
+    assert!(out.contains("when it is loaded"), "{out}");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("durability = \"interval-1000\""), "{text}");
+    // Usage errors: a bad mode, a missing one, --clear.
+    for args in [
+        &["set", "acme", "durability", "sometimes"][..],
+        &["set", "acme", "durability", "interval-0"],
+        &["set", "acme", "durability"],
+        &["set", "acme", "durability", "os", "--clear"],
+    ] {
+        let (code, _, err) = db(root, args);
+        assert_eq!(code, 2, "{args:?}: {err}");
+    }
+    let (code, _, err) = db(root, &["set", "acme", "durability", "sometimes"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("every-commit"), "{err}");
+
+    // Through a server: loaded with interval-1000, a change waits for the next load.
+    let mut server = ServerProcess::spawn(
+        Command::new(BIN)
+            .args(["serve", "--dir"])
+            .arg(root)
+            .args(["--listen", "127.0.0.1:0"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    );
+    let info = wait_for_run_file(&dir);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while get(info.address, "/readyz").0 != 200 {
+        assert!(Instant::now() < deadline, "the server did not get ready");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let (code, _, err) = db(root, &["load", "acme"]);
+    assert_eq!(code, 0, "{err}");
+    execute(info.address, "acme", "g.add_v(\"x\").iterate()");
+    let (code, out, err) = db(root, &["info", "acme"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        durability_row(&out).contains("interval-1000 (in effect)"),
+        "{out}"
+    );
+    let (code, out, err) = db(root, &["set", "acme", "durability", "os"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.contains(&format!("sent to its admin API at {}", info.address)),
+        "{err}"
+    );
+    assert!(out.contains("interval-1000 (it is loaded"), "{out}");
+    assert!(out.contains("db unload acme"), "the reload command: {out}");
+    let (code, out, err) = db(root, &["info", "acme"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        durability_row(&out).contains("os (loaded with interval-1000: applies at its next load)"),
+        "{out}"
+    );
+    let (code, out, err) = db(root, &["info", "acme", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let view = json(&out);
+    assert_eq!(view["durability"]["value"], "os");
+    assert_eq!(view["durability"]["inEffect"], "interval-1000");
+    assert_eq!(view["durability"]["reloadNeeded"], true);
+    let (code, _, err) = db(root, &["unload", "acme"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = db(root, &["load", "acme"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, out, err) = db(root, &["info", "acme", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let view = json(&out);
+    assert_eq!(view["durability"]["inEffect"], "os");
+    assert_eq!(view["durability"]["reloadNeeded"], false);
+    // The write before the change survived the reload.
+    assert_eq!(execute(info.address, "acme", "g.v().count().next()"), 7);
+    let (code, _, err) = db(root, &["unload", "acme"]);
+    assert_eq!(code, 0, "{err}");
+
+    // The server default for new databases (config set), and a base refuses a mode.
+    let root_arg = root.to_str().unwrap();
+    let (code, _, err) = console(
+        &[
+            "config",
+            "set",
+            "defaults.durability",
+            "os",
+            "--dir",
+            root_arg,
+        ],
+        &[],
+    );
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = db(root, &["create", "fresh"]);
+    assert_eq!(code, 0, "{err}");
+    let fresh =
+        std::fs::read_to_string(dir.databases().join("fresh").join("database.toml")).unwrap();
+    assert!(fresh.contains("durability = \"os\""), "{fresh}");
+    let (code, _, err) = db(root, &["create", "frozen", "--role", "base"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = db(root, &["set", "frozen", "durability", "os"]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("never opened for writing"), "{err}");
+
+    send_stop(&server);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while server.0.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < deadline, "the server did not stop");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Every file below `dir`.
 fn files_below(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -6080,7 +6217,7 @@ fn server_defaults_are_inherited_by_databases_key_by_key_and_new_databases_start
     let (_, _, list) = call(address, "GET", "/api/admin/databases", &[], "");
     assert_eq!(
         json(&list)["newDatabases"],
-        json!({"autoLoad": true, "readOnly": true, "mcp": false})
+        json!({"autoLoad": true, "readOnly": true, "durability": "every-commit", "mcp": false})
     );
     let (status, fresh) = admin_json(address, "POST", "databases", json!({"name": "fresh"}));
     assert_eq!(status, 201, "{fresh}");

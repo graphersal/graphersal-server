@@ -84,8 +84,26 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `QUERY_LIMIT_KEYS`, `MAX_LIMIT_VALUE` (2^63-1), `QueryLimits::get/set(key)`; the merged limits
   a load used are kept per loaded database: `Loader::limits_in_effect`), `settings` (round 3
   B7, private: a database's runtime-editable settings as ONE change, `SettingsChange
-  {description, read_only, auto_load, limits: [(key, Option<u64>)]}` + `check` (description one
-  line, <= `MAX_DESCRIPTION_CHARS` 1000; keys; values), `limit_value_of_json`/`_of_text`,
+  {description, read_only, auto_load, durability, limits: [(key, Option<u64>)]}` + `check`
+  (description one line, <= `MAX_DESCRIPTION_CHARS` 1000; keys; values); S3 `durability` =
+  `crate::durability::Durability` (public module: `every-commit` (default, not written) | `os` |
+  `interval-<ms>` 1..=`MAX_INTERVAL_MS` 3600000, serde as the string, `engine()` = the engine's
+  `persist::Durability`), `database.toml durability` + `server.toml [defaults] durability`
+  (copied at create/import, a base keeps the default; `promote_to_base` resets it); applies at
+  the NEXT LOAD only (no live switch in the engine): the loader reads the file at load, opens
+  through the private `store_open` (`StoreOptions::with_durability`; graphersal-serve's
+  `open_store`/`open_layer_store` take no options, so they stay the path of the default and of
+  backups) and keeps `LoadedDb::durability` (`Loader::durability_in_effect`); a base refuses a
+  non-default mode in `Registry::change_settings` (`BASE_DURABILITY_TEXT`, 409); audited
+  `DurabilitySet`; settings view `durability {value, loaded, inEffect, reloadNeeded, applies,
+  maxIntervalMs, locked, help}`, `serverDefaults.durability`, listing `newDatabases.durability`;
+  console `db set NAME durability MODE` + `db info` row; UI section "Journal durability"
+  (`settings-api.js` `durabilityView`/`durabilityValue`); book `guide/durability.md` (the crash
+  loss per mode); tests `durability::tests`, `loader_tests.rs`
+  `the_journal_durability_is_passed_to_the_store_*`, `router_access_tests.rs`
+  `database_durability_*`, `ops_import_tests.rs` `new_databases_start_with_the_default_durability_*`,
+  `server_tests.rs` `db_set_durability_offline_and_through_a_server`,
+  `ui/tests/durability.test.mjs`; `limit_value_of_json`/`_of_text`,
   `LIMITS_APPLY_TEXT` (S1: a limit applies AT ONCE to a loaded database's new runs:
   `Loader::apply_limits` = `Context::set_presets` of graphersal-serve 0.9.0, called by
   `Loader::change_settings` (a failure only warns: the file is written), after every load

@@ -5,7 +5,10 @@
 // Store's creation parameters), and the
 // edit of what can change at runtime: the description, read-only, auto-load and the query limit
 // overrides (set or clear each; a limit applies at once to the database's new runs; a hand edit
-// of a file not applied yet is shown with an offer to reload). The database comes from the tab's address parameter `db` (the
+// of a file not applied yet is shown with an offer to reload) and the journal durability (S3:
+// every commit, operating system or an interval in ms; written at once, applied at the next
+// load: a loaded database shows the mode it runs with and offers the reload; a base keeps the
+// default). The database comes from the tab's address parameter `db` (the
 // Databases tab's row button "Settings…") or the picker. Every change sends the view's
 // revision: a change someone else made meanwhile is refused (409) and the tab reads the view
 // again. The view is read on every visit of the tab and when the window gets the focus back
@@ -24,6 +27,7 @@ import {
   createSettings, limitRows, limitsNote, limitValueProblem, limitSetBody, limitClearBody, limitText,
   descriptionProblem, identityRows, stateRows, storeRows, settingsGrantRows, settingsMcpRows, mcpText,
   backupsText, changedText, readOnlyLocked, recoveryView, verifyView, MAX_DESCRIPTION_CHARS,
+  DURABILITY_MODES, MAX_INTERVAL_MS, durabilityView, durabilityValue, durabilityBody, durabilityParts,
 } from './settings-api.js';
 import { realRows, BASE_IS_FROZEN } from './admin-api.js';
 import ServerSettings from './server-settings-view.js';
@@ -72,6 +76,7 @@ export default {
     const s = reactive({
       name: '', picked: '', answer: null, revision: '', read: false, error: null, busy: '',
       description: '', editingDescription: false, edits: {}, formErrors: {}, tick: 0,
+      durMode: 'every-commit', durMs: '', editingDurability: false,
     });
     /** `defaults` / `server` while a server entry is shown, else ''. */
     const special = computed(() => SPECIAL[s.name] || '');
@@ -98,6 +103,7 @@ export default {
         s.answer = answer;
         s.revision = typeof answer.revision === 'string' ? answer.revision : '';
         if (!s.editingDescription) s.description = (answer.database && answer.database.description) || '';
+        if (!s.editingDurability) Object.assign(s, durabilityForm(answer));
         s.error = null;
       } catch (err) {
         s.answer = null;
@@ -112,6 +118,7 @@ export default {
       Object.assign(s, {
         name: name || '', picked: name || '', answer: null, revision: '', read: false, error: null, busy: '',
         description: '', editingDescription: false, edits: {}, formErrors: {},
+        durMode: 'every-commit', durMs: '', editingDurability: false,
       });
       await refresh();
     }
@@ -125,7 +132,7 @@ export default {
     /** Shows the error of the form `key` ('description', 'limit:<key>') under its button, or as
      * a toast for a change without a form of its own (a flag). */
     function failed(key, notice) {
-      if (key === 'description' || key.startsWith('limit:')) s.formErrors[key] = notice;
+      if (key === 'description' || key === 'durability' || key.startsWith('limit:')) s.formErrors[key] = notice;
       else notify(notice);
     }
 
@@ -159,6 +166,25 @@ export default {
       }
       change('description', { description: s.description }, () => { s.editingDescription = false; });
     }
+    /** The durability form's fields of a settings answer. */
+    function durabilityForm(answer) {
+      const { mode, ms } = durabilityParts(durabilityView(answer).value);
+      return { durMode: mode, durMs: ms };
+    }
+    function saveDurability() {
+      const checked = durabilityValue(s.durMode, s.durMs);
+      if (checked.problem) {
+        failed('durability', { tone: 'error', text: checked.problem, help: '' });
+        return;
+      }
+      change('durability', durabilityBody(checked.value), () => { s.editingDurability = false; });
+    }
+    function cancelDurability() {
+      s.editingDurability = false;
+      s.formErrors.durability = null;
+      Object.assign(s, durabilityForm(s.answer || {}));
+    }
+
     function setFlag(field, event) {
       const value = !!event.target.checked;
       if (field === 'readOnly' && !value && readOnlyLocked(s.answer || {})) return;
@@ -177,7 +203,7 @@ export default {
       change(`limit:${row.key}`, limitClearBody(row.key), () => { delete s.edits[row.key]; });
     }
 
-    /** Unloads and loads the database, so the changed limits apply now. */
+    /** Unloads and loads the database, so changed limits or a changed durability apply now. */
     async function reloadNow() {
       const name = s.answer && s.answer.name;
       if (!name) return;
@@ -186,7 +212,7 @@ export default {
       try {
         await admin.unload(name);
         await admin.load(name);
-        notify({ tone: 'ok', text: `${name}: loading with the new limits.`, help: '' });
+        notify({ tone: 'ok', text: `${name}: loading with its new settings.`, help: '' });
       } catch (err) {
         notify(errorNotice(err));
       } finally {
@@ -212,7 +238,8 @@ export default {
 
     return {
       s, db, names, special, newDatabaseText, limits, grants, mcpNames, loaded, limitSort, grantSort, mcpSort,
-      identityRows, stateRows, storeRows, recoveryView, verifyView, limitsNote, limitText, mcpText, backupsText, readOnlyLocked, noticeClass,
+      identityRows, stateRows, storeRows, recoveryView, verifyView, limitsNote, durabilityView,
+      durabilityModes: DURABILITY_MODES, maxIntervalMs: MAX_INTERVAL_MS, saveDurability, cancelDurability, limitText, mcpText, backupsText, readOnlyLocked, noticeClass,
       maxDescription: MAX_DESCRIPTION_CHARS, baseFrozen: BASE_IS_FROZEN,
       refresh, pick, saveDescription, setFlag, setLimit, clearLimit, reloadNow,
       openMcp: () => props.api.navigate('mcp'),
@@ -276,6 +303,27 @@ export default {
         <input type="checkbox" :checked="db.autoLoad" :disabled="!!s.busy" data-settings-auto-load @change="setFlag('autoLoad', $event)"> Load at server start</label>
     </div>
     <p class="muted" data-settings-new-defaults>These two are this database's own settings. {{ newDatabaseText(s.answer.serverDefaults) }} <a href="#settings" @click.prevent="openDefaults">Server defaults…</a></p>
+
+    <div class="srv-head"><h2>Journal durability</h2></div>
+    <p class="muted">When the database's journal (its write-ahead log) is synced to disk: what a crash of the server process or of the machine may lose. {{ newDatabaseText(s.answer.serverDefaults, 'durability') }}</p>
+    <form class="srv-form srv-narrow" data-settings-durability @submit.prevent="saveDurability">
+      <label>Mode
+        <select v-model="s.durMode" name="durability" :disabled="!!s.busy || durabilityView(s.answer).locked" data-settings-durability-mode @change="s.editingDurability = true">
+          <option v-for="m in durabilityModes" :key="m.mode" :value="m.mode" :title="m.help">{{ m.label }}</option>
+        </select></label>
+      <label v-if="s.durMode === 'interval'">Interval (ms, 1 to {{ maxIntervalMs }})
+        <input v-model="s.durMs" name="durability-ms" class="mono" inputmode="numeric" autocomplete="off" placeholder="1000" data-settings-durability-ms @input="s.editingDurability = true"></label>
+      <p class="muted srv-sub">{{ (durabilityModes.find((m) => m.mode === s.durMode) || {}).help }}</p>
+      <div class="store-dialog-buttons">
+        <button type="submit" class="btn small primary" :disabled="!!s.busy || !s.editingDurability || durabilityView(s.answer).locked">{{ s.busy === 'durability' ? 'Saving…' : 'Save durability' }}</button>
+        <button v-if="s.editingDurability" type="button" class="btn small" @click="cancelDurability">Cancel</button>
+      </div>
+      <form-error :error="s.formErrors.durability || null"></form-error>
+    </form>
+    <div class="notice srv-notice" :class="noticeClass(durabilityView(s.answer).note)" data-settings-durability-note>
+      <div class="srv-notice-text"><span>{{ durabilityView(s.answer).note.text }}</span></div>
+      <button v-if="durabilityView(s.answer).reloadNeeded" type="button" class="btn small" :disabled="!!s.busy" data-settings-durability-reload @click="reloadNow">{{ s.busy === 'reload' ? 'Reloading…' : 'Unload and load now…' }}</button>
+    </div>
 
     <div class="srv-head"><h2>Query limits</h2></div>
     <p class="muted">Each limit is inherited from the server's default (server.toml [limits.query], <a href="#settings" @click.prevent="openDefaults">Server defaults…</a>) unless this database overrides it; "Inherit" (reset to inherited) removes the override. A set limit is a ceiling: a query may lower it for itself, never raise it.</p>

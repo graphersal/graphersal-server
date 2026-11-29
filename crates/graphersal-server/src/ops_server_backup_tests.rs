@@ -138,6 +138,7 @@ fn populated(dir: &ServerDir) -> String {
                 description: None,
                 read_only: None,
                 auto_load: Some(true),
+                durability: None,
                 limits: vec![("timeout_ms".to_string(), Some(5000))],
             },
         )

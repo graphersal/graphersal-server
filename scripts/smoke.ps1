@@ -637,6 +637,31 @@ try {
     Expect ($script:Result -eq "20000") "still limited after the override was cleared: $($script:Result)"
     Ok
 
+    $script:step = "journal durability: written at once, in effect at the next load (S3)"
+    Req PUT /api/admin/databases/acme/settings -Json '{"durability": "sometimes"}'
+    Expect-Status 400
+    Expect-BodyContains "every-commit"
+    Req PUT /api/admin/databases/acme/settings -Json '{"durability": "interval-1000"}'
+    Expect-Status 200
+    Expect-Json durability.value interval-1000
+    Expect-Json durability.inEffect every-commit
+    Expect-Json durability.reloadNeeded true
+    Req POST /api/admin/databases/acme/unload
+    Expect-Status 200
+    Load acme
+    Req GET /api/admin/databases/acme/settings
+    Expect-Status 200
+    Expect-Json durability.inEffect interval-1000
+    Expect-Json durability.reloadNeeded false
+    Execute acme 'g.v().has_label("person").count().next()'
+    Expect ($script:Result -eq "1") "acme counts $($script:Result) after the reload"
+    Req PUT /api/admin/databases/product/settings -Json '{"durability": "os"}'
+    Expect-Status 409
+    Req PUT /api/admin/databases/acme/settings -Json '{"durability": "every-commit"}'
+    Expect-Status 200
+    Expect-Json durability.reloadNeeded true
+    Ok
+
     $script:step = "run administration (list and stop another client's query)"
     Req GET /api/admin/runs
     Expect-Status 200
