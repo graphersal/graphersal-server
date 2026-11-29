@@ -326,7 +326,8 @@ pub(crate) fn unclean_section(
 }
 
 /// The memory rows of `status` from the `memory` object of `GET /api/admin/server`
-/// (`crate::usage`): `memory` (the process's resident memory and the loaded databases'),
+/// (`crate::usage`): `memory` (the process's resident memory, the loaded databases' and the
+/// loaded embedding models'),
 /// `machine` (total and available), `memory limit` (the engine's ceiling, where it comes from,
 /// what `server.toml` sets) and `free` (under the limit, else on the machine). A figure the
 /// server does not know is said so, never shown as 0.
@@ -342,6 +343,9 @@ pub(crate) fn memory_rows(memory: &Value) -> Vec<(&'static str, String)> {
         ", loaded databases {}",
         text::bytes(num("databasesBytes").unwrap_or(0))
     ));
+    if let Some(models) = num("modelsBytes") {
+        used.push_str(&format!(", embedding models {}", text::bytes(models)));
+    }
     rows.push(("memory", used));
     rows.push((
         "machine",
@@ -443,6 +447,19 @@ mod tests {
         assert!(!is_log_record("── Server ──────"));
         assert!(!is_log_record("Graphersal server: http://127.0.0.1:1/"));
         assert!(!is_log_record("2026"));
+    }
+
+    #[test]
+    fn memory_rows_name_the_loaded_embedding_models() {
+        let memory = json!({"processBytes": 1024, "databasesBytes": 2048, "modelsBytes": 3 << 20});
+        let rows = memory_rows(&memory);
+        assert!(
+            rows[0]
+                .1
+                .ends_with("loaded databases 2.0 KiB, embedding models 3.0 MiB"),
+            "{}",
+            rows[0].1
+        );
     }
 
     #[test]

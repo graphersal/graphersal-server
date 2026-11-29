@@ -159,14 +159,19 @@ export function memoryTitle(row) {
   if (row.sharedMemoryBytes !== null) {
     return `${own}: this layer's own changes; its base "${row.base || ''}" takes ${bytesText(row.sharedMemoryBytes)} (${exactBytes(row.sharedMemoryBytes)}), shared with the base and its other layers`;
   }
-  return `${own}: the graph's data in memory (the engine's estimate; loaded embedding models not included)`;
+  return `${own}: the graph's data in memory (the engine's estimate; embedding models are shown once above, under Models)`;
 }
 
 /**
- * The memory summary of `GET api/admin/server` (its `memory`, book/src/reference/admin_api.md): rows
- * `[{key, label, text, title}]` in the order process, databases, machine, limit, free; a
- * figure the server does not know reads "unknown". `[]` without a `memory` object (an older
- * server).
+ * The memory summary of `GET api/admin/server` (its `memory`, book/src/reference/admin_api.md) as
+ * ONE compact line: rows `[{key, label, text, title}]` in the order process, databases, models,
+ * limit, machine. Each text is short (a figure, the limit with what is free under it, the
+ * machine's available of total); the explanations are in the titles. `models` (the embedding
+ * models loaded in the process, each blob once, shared by every database using it) is left out
+ * when the server does not send `modelsBytes` (an older server). Free: under the limit (with
+ * "machine" when the machine has less available than the limit leaves), else, without a limit,
+ * the machine's available memory is what is free. A figure the server does not know reads
+ * "unknown". `[]` without a `memory` object (an older server).
  */
 export function memoryRows(server) {
   const m = server && typeof server === 'object' ? server.memory : null;
@@ -180,19 +185,27 @@ export function memoryRows(server) {
     key: 'process', label: 'Process', text: shown(process),
     title: process === null
       ? 'The resident memory of the server process is not known on this platform.'
-      : `${exact(process)}: the resident memory (RSS) of the server process, every database and the engine included`,
+      : `${exact(process)}: the resident memory (RSS) of the server process: the databases, the embedding models and the engine included`,
   });
   const dbs = n('databasesBytes');
   rows.push({
-    key: 'databases', label: 'Loaded databases', text: shown(dbs),
-    title: `${exact(dbs)}: the graphs of the loaded databases, each once (a base shared by layers counts one time); the engine's estimate`,
+    key: 'databases', label: 'Databases', text: shown(dbs),
+    title: `${exact(dbs)}: the graphs of the loaded databases, each once (a base shared by layers counts one time); the engine's estimate; embedding models not included`,
   });
-  const total = n('machineTotalBytes');
-  const avail = n('machineAvailableBytes');
-  rows.push({
-    key: 'machine', label: 'Machine', text: `${shown(avail)} available of ${shown(total)}`,
-    title: `available ${exact(avail) || 'unknown'}, total ${exact(total) || 'unknown'} (the machine's physical memory; inside a container the host's)`,
-  });
+  const models = n('modelsBytes');
+  if (models !== null) {
+    const list = Array.isArray(m.models) ? m.models.filter((x) => x && typeof x.model === 'string') : [];
+    const lines = list.map((x) => {
+      const b = byteCount(x.bytes);
+      return `${x.model}: ${b === null ? 'unknown' : bytesText(b)}${x.exact === false ? ' (estimated)' : ''}`;
+    });
+    rows.push({
+      key: 'models', label: 'Models', text: models === 0 ? 'none' : bytesText(models),
+      title: models === 0
+        ? 'No embedding model is loaded (a model loads at the first query that embeds with it, or at a load when the schema needs it).'
+        : `${exact(models)}: the embedding models loaded in the process, each once (shared by every database using it)\n${lines.join('\n')}`,
+    });
+  }
   const limit = n('limitBytes');
   const source = typeof m.limitSource === 'string' ? m.limitSource : '';
   const configured = m.configuredLimit;
@@ -201,22 +214,28 @@ export function memoryRows(server) {
     : typeof configured === 'string' ? `memory_limit = "${configured}"` : 'memory_limit not set ("auto")';
   const headroom = n('headroomBytes');
   const why = { configured: 'set in server.toml', cgroup: "the container's cgroup limit minus the headroom", physical: "80 % of the machine's memory" }[source] || '';
-  rows.push({
-    key: 'limit', label: 'Memory limit',
-    text: limit === null ? 'none' : `${bytesText(limit)}${why ? ` (${why})` : ''}`,
-    title: `${limit === null ? 'No ceiling: the process may grow until the system stops it.' : `${exact(limit)}: the engine's process memory ceiling; a query, import or write that would go over it is refused.`} server.toml [limits] ${setting}${headroom !== null ? `, memory_headroom = ${headroom}` : ''}.`,
-  });
   const free = n('freeBytes');
   const basis = ['limit', 'machine-below-limit'].includes(m.freeBasis) ? m.freeBasis : 'machine';
-  const freeWords = {
-    limit: ['under the limit', "the limit minus the process's memory"],
-    'machine-below-limit': ['on the machine (less than the limit leaves)', "the machine's available memory: less than the limit minus the process's memory"],
-    machine: ['on the machine', "no limit is set, so the machine's available memory"],
+  const freeTitle = free === null ? '' : {
+    limit: `Free ${exact(free)}: the limit minus the process's memory.`,
+    'machine-below-limit': `Free ${exact(free)}: the machine's available memory, less than the limit minus the process's memory.`,
+    machine: '',
   }[basis];
+  const limitTitle = limit === null
+    ? 'No ceiling: the process may grow until the system stops it.'
+    : `${exact(limit)}${why ? ` (${why})` : ''}: the engine's process memory ceiling; a query, import or write that would go over it is refused.`;
   rows.push({
-    key: 'free', label: 'Free',
-    text: free === null ? 'unknown' : `${bytesText(free)} ${freeWords[0]}`,
-    title: free === null ? '' : `${exact(free)}: ${freeWords[1]}`,
+    key: 'limit', label: 'Limit',
+    text: limit === null
+      ? 'none'
+      : `${bytesText(limit)} · ${free === null ? 'free unknown' : `${bytesText(free)} free${basis === 'machine-below-limit' ? ' (machine)' : ''}`}`,
+    title: `${limitTitle}${freeTitle ? ` ${freeTitle}` : ''} server.toml [limits] ${setting}${headroom !== null ? `, memory_headroom = ${headroom}` : ''}.`,
+  });
+  const total = n('machineTotalBytes');
+  const avail = n('machineAvailableBytes');
+  rows.push({
+    key: 'machine', label: 'Machine', text: `${shown(avail)} of ${shown(total)} available`,
+    title: `available ${exact(avail) || 'unknown'}, total ${exact(total) || 'unknown'} (the machine's physical memory; inside a container the host's)${limit === null ? '; no limit is set, so this is what is free' : ''}`,
   });
   return rows;
 }

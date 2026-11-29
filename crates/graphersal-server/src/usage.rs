@@ -24,7 +24,10 @@
 //! **The memory summary** (`memory` of `GET /api/admin/server`, and `graphersal-server
 //! status`): `processBytes` (RSS), `liveBytes` (the engine's tracked live heap: `null` in this
 //! binary, which installs no tracking allocator), `databasesBytes` (the loaded graphs, each
-//! once: [`crate::loader::Loader::memory`]), `machineTotalBytes`, `machineAvailableBytes`,
+//! once: [`crate::loader::Loader::memory`]), `modelsBytes` (the embedding models loaded in the
+//! process, each blob once: the engine shares one load between every database using it) and
+//! `models` (`[{model, bytes, exact}]`, by identity; `exact` = counted at the load, else the
+//! engine's estimate), `machineTotalBytes`, `machineAvailableBytes`,
 //! `limitBytes` (the engine's process memory ceiling in effect,
 //! `graphersal::exec::memory_room().limit()`: a query, import or write that would take the
 //! process over it is refused; `null` = no ceiling), `limitSource` (`configured` | `cgroup` |
@@ -34,7 +37,7 @@
 //! memory_headroom`, `null` = the default: a tenth of a cgroup limit, at least 64 MiB),
 //! `availableBytes` (the engine's room below the ceiling: the whole ceiling without a tracking
 //! allocator), `freeBytes` + `freeBasis`: "free under the limit" = `limitBytes` minus the
-//! memory used (`processBytes`, else `databasesBytes`) when a ceiling is in effect
+//! memory used (`processBytes`, else `databasesBytes` + `modelsBytes`) when a ceiling is in effect
 //! (`freeBasis: "limit"`), else `machineAvailableBytes` (`"machine"`), `null` when neither is
 //! known.
 
@@ -45,6 +48,8 @@ use std::time::{Duration, Instant};
 
 use graphersal::exec::MemoryLimit;
 use serde_json::{Value, json};
+
+use crate::loader::{LoadedMemory, ModelMemory};
 
 /// How long a database directory's measured size is reused ([`disk_bytes`]).
 pub(crate) const DISK_TTL: Duration = Duration::from_secs(5);
@@ -116,24 +121,34 @@ pub(crate) fn configured_limit(limit: Option<MemoryLimit>) -> Value {
 }
 
 /// The figures of the memory summary (module docs), measured now.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct MemoryFigures {
     /// The process's RSS.
     pub(crate) process: Option<u64>,
     /// The loaded databases, each graph once.
     pub(crate) databases: u64,
+    /// The embedding models loaded in the process, each blob once.
+    pub(crate) models: Vec<ModelMemory>,
     /// The machine's memory.
     pub(crate) machine: MachineMemory,
 }
 
 impl MemoryFigures {
-    /// The figures now, with `databases` (the loader's sum).
-    pub(crate) fn now(databases: u64) -> Self {
+    /// The figures now, with the loader's memory (its databases' sum and the loaded models).
+    pub(crate) fn now(loaded: LoadedMemory) -> Self {
         Self {
             process: process_resident_bytes(),
-            databases,
+            databases: loaded.total_bytes,
+            models: loaded.models,
             machine: machine_memory(),
         }
+    }
+
+    /// The bytes of the loaded embedding models.
+    pub(crate) fn models_bytes(&self) -> u64 {
+        self.models
+            .iter()
+            .fold(0, |sum, m| sum.saturating_add(m.bytes))
     }
 }
 
@@ -144,7 +159,9 @@ pub(crate) fn free_bytes(
 ) -> (Option<u64>, &'static str) {
     match (limit, figures.machine.available) {
         (Some(limit), available) => {
-            let used = figures.process.unwrap_or(figures.databases);
+            let used = figures
+                .process
+                .unwrap_or_else(|| figures.databases.saturating_add(figures.models_bytes()));
             let under = limit.saturating_sub(used);
             match available {
                 Some(available) if available < under => (Some(available), "machine-below-limit"),
@@ -164,6 +181,12 @@ pub(crate) fn memory_json(settings: Option<&MemorySettings>, figures: &MemoryFig
         "processBytes": figures.process,
         "liveBytes": room.as_ref().and_then(|r| r.live_bytes()),
         "databasesBytes": figures.databases,
+        "modelsBytes": figures.models_bytes(),
+        "models": figures.models.iter().map(|m| json!({
+            "model": m.identity,
+            "bytes": m.bytes,
+            "exact": m.exact,
+        })).collect::<Vec<_>>(),
         "machineTotalBytes": figures.machine.total,
         "machineAvailableBytes": figures.machine.available,
         "limitBytes": limit,
@@ -378,6 +401,7 @@ mod tests {
         let figures = MemoryFigures {
             process: Some(300),
             databases: 100,
+            models: Vec::new(),
             machine: MachineMemory {
                 total: Some(10_000),
                 available: Some(4_000),
@@ -388,7 +412,7 @@ mod tests {
         assert_eq!(free_bytes(None, &figures), (Some(4_000), "machine"));
         let no_rss = MemoryFigures {
             process: None,
-            ..figures
+            ..figures.clone()
         };
         assert_eq!(free_bytes(Some(1_000), &no_rss), (Some(900), "limit"));
         // Never more than the machine has available.
@@ -398,13 +422,35 @@ mod tests {
         );
         let unknown_machine = MemoryFigures {
             machine: MachineMemory::default(),
-            ..figures
+            ..figures.clone()
         };
         assert_eq!(
             free_bytes(Some(9_000), &unknown_machine),
             (Some(8_700), "limit")
         );
         assert_eq!(free_bytes(None, &unknown_machine), (None, "machine"));
+    }
+
+    #[test]
+    fn without_rss_the_used_memory_counts_the_loaded_models_too() {
+        let model = |bytes| ModelMemory {
+            identity: "minishlab/x".to_string(),
+            bytes,
+            exact: true,
+        };
+        let figures = MemoryFigures {
+            process: None,
+            databases: 100,
+            models: vec![model(150), model(50)],
+            machine: MachineMemory::default(),
+        };
+        assert_eq!(figures.models_bytes(), 200);
+        assert_eq!(free_bytes(Some(1_000), &figures), (Some(700), "limit"));
+        let summary = memory_json(None, &figures);
+        assert_eq!(summary["modelsBytes"], 200);
+        assert_eq!(summary["models"][0]["model"], "minishlab/x");
+        assert_eq!(summary["models"][1]["bytes"], 50);
+        assert_eq!(summary["models"][0]["exact"], true);
     }
 
     #[test]

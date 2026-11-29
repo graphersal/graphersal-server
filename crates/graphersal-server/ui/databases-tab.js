@@ -13,8 +13,8 @@
 // focus back (./shared.js `useFreshData`); both tables sort by any column (`useSort`). Two size
 // columns: "On disk" (the database's directory) and "In memory" (a loaded database's graph), each
 // human-readable with the exact bytes in its tooltip; above the table a memory summary from
-// `GET api/admin/server` (process, loaded databases, machine, the memory limit and what is free
-// under it: ./databases.js `memoryRows`), read with the list. Round 3 B-CRASH: a database in
+// `GET api/admin/server` on one line (process, loaded databases, loaded embedding models, the
+// memory limit with what is free under it, machine: ./databases.js `memoryRows`), read with the list. Round 3 B-CRASH: a database in
 // `maintenance` (loaded read-only, its Store damaged) shows its damage report; "Verify" scrubs a
 // database's Store and "Verify all" every one; "Repair…" (a plain database) builds a repaired copy
 // as a NEW database (the damaged one is not changed) and then offers "Let it take the name…"

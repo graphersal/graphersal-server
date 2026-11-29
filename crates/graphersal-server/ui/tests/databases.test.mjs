@@ -138,7 +138,7 @@ test('sizes: the On disk and In memory columns sort numerically, unloaded last',
   assert.deepEqual(names('memory', 'desc'), ['c', 'd', 'a', 'b'], 'not loaded: last both ways');
 });
 
-test('memoryRows: the server memory summary, free under the limit or on the machine', async () => {
+test('memoryRows: the server memory summary on one line, free under the limit or on the machine', async () => {
   const { memoryRows } = await import('../databases.js');
   assert.deepEqual(memoryRows({}), []);
   assert.deepEqual(memoryRows(null), []);
@@ -146,20 +146,24 @@ test('memoryRows: the server memory summary, free under the limit or on the mach
   const rows = memoryRows({
     memory: {
       processBytes: 150 * 1024 * 1024, liveBytes: null, databasesBytes: 2 * 1024 * 1024,
+      modelsBytes: 0, models: [],
       machineTotalBytes: 16 * GiB, machineAvailableBytes: 8 * GiB,
       limitBytes: 12 * GiB, limitSource: 'physical', configuredLimit: null, headroomBytes: null,
       availableBytes: 12 * GiB, freeBytes: 12 * GiB - 150 * 1024 * 1024, freeBasis: 'limit',
     },
   });
-  assert.deepEqual(rows.map((r) => r.key), ['process', 'databases', 'machine', 'limit', 'free']);
+  assert.deepEqual(rows.map((r) => r.key), ['process', 'databases', 'models', 'limit', 'machine']);
   const by = Object.fromEntries(rows.map((r) => [r.key, r]));
   assert.equal(by.process.text, '150 MB');
   assert.match(by.process.title, /^157,286,400 bytes: the resident memory/);
   assert.equal(by.databases.text, '2.0 MB');
-  assert.equal(by.machine.text, '8.0 GB available of 16 GB');
-  assert.equal(by.limit.text, "12 GB (80 % of the machine's memory)");
+  assert.match(by.databases.title, /embedding models not included$/);
+  assert.equal(by.models.text, 'none');
+  assert.equal(by.machine.text, '8.0 GB of 16 GB available');
+  assert.match(by.limit.text, /^12 GB · [\d.]+ GB free$/);
+  assert.match(by.limit.title, /\(80 % of the machine's memory\)/);
+  assert.match(by.limit.title, /Free [\d,]+ bytes: the limit minus/);
   assert.match(by.limit.title, /memory_limit not set \("auto"\)\.$/);
-  assert.match(by.free.text, / under the limit$/);
 
   const none = Object.fromEntries(memoryRows({
     memory: {
@@ -170,23 +174,42 @@ test('memoryRows: the server memory summary, free under the limit or on the mach
   }).map((r) => [r.key, r]));
   assert.equal(none.process.text, 'unknown');
   assert.match(none.process.title, /not known on this platform/);
-  assert.equal(none.machine.text, '4.0 KB available of unknown');
+  assert.equal(none.models, undefined, 'an older server sends no modelsBytes');
+  assert.equal(none.machine.text, '4.0 KB of unknown available');
+  assert.match(none.machine.title, /no limit is set, so this is what is free$/);
   assert.equal(none.limit.text, 'none');
   assert.match(none.limit.title, /memory_limit = "none", memory_headroom = 1024\.$/);
-  assert.equal(none.free.text, '4.0 KB on the machine');
-  assert.equal(memoryRows({ memory: { configuredLimit: 8589934592, limitBytes: 8589934592, limitSource: 'configured' } })
-    .find((r) => r.key === 'limit').text, '8.0 GB (set in server.toml)');
+  const configured = memoryRows({ memory: { configuredLimit: 8589934592, limitBytes: 8589934592, limitSource: 'configured', freeBytes: GiB, freeBasis: 'limit' } })
+    .find((r) => r.key === 'limit');
+  assert.equal(configured.text, '8.0 GB · 1.0 GB free');
+  assert.match(configured.title, /^8,589,934,592 bytes \(set in server\.toml\)/);
+});
+
+test('memoryRows: the loaded embedding models, each named in the title', async () => {
+  const { memoryRows } = await import('../databases.js');
+  const models = memoryRows({
+    memory: {
+      processBytes: 1024, databasesBytes: 0, modelsBytes: 3 * 1024 * 1024,
+      models: [
+        { model: 'minishlab/a', bytes: 2 * 1024 * 1024, exact: true },
+        { model: 'minishlab/b', bytes: 1024 * 1024, exact: false },
+      ],
+    },
+  }).find((r) => r.key === 'models');
+  assert.equal(models.text, '3.0 MB');
+  assert.match(models.title, /^3,145,728 bytes: the embedding models loaded in the process, each once/);
+  assert.match(models.title, /\nminishlab\/a: 2\.0 MB\nminishlab\/b: 1\.0 MB \(estimated\)$/);
 });
 
 test('memoryRows: free is capped by what the machine has available', async () => {
   const { memoryRows } = await import('../databases.js');
-  const free = memoryRows({
+  const limit = memoryRows({
     memory: {
       processBytes: 1024, databasesBytes: 0, machineTotalBytes: 8192, machineAvailableBytes: 2048,
       limitBytes: 6144, limitSource: 'configured', configuredLimit: 6144, headroomBytes: null,
       freeBytes: 2048, freeBasis: 'machine-below-limit',
     },
-  }).find((r) => r.key === 'free');
-  assert.equal(free.text, '2.0 KB on the machine (less than the limit leaves)');
-  assert.match(free.title, /^2,048 bytes: the machine's available memory: less than the limit/);
+  }).find((r) => r.key === 'limit');
+  assert.equal(limit.text, '6.0 KB · 2.0 KB free (machine)');
+  assert.match(limit.title, /Free 2,048 bytes: the machine's available memory, less than the limit/);
 });

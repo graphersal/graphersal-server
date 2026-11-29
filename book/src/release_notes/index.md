@@ -3,6 +3,8 @@
 What each version changes. The release workflow uses the page of the tagged version
 (`book/src/release_notes/<version>.md`) as the text of the GitHub release.
 
+- [0.3.2 (draft)](0.3.2.md): the loaded embedding models in the memory summary, shown on
+  one compact line.
 - [0.3.1](0.3.1.md): each database's MCP instructions, tools and saved-query
   tools on the multi-database `/mcp` endpoint; a database's default embedding model from the
   server; imported backup jobs outside the backup root reported and rebased.

@@ -53,7 +53,7 @@ use std::time::{Duration, Instant};
 
 use graphersal::persist::{ModelInfo, ModelState, Store};
 use graphersal::prelude::{Graph, GraphStorage};
-use graphersal::storage::{LayerBase, LayeredGraph};
+use graphersal::storage::{AnyGraph, LayerBase, LayeredGraph};
 use graphersal_mcp::{Mcp, Profile};
 use graphersal_serve::{
     Context, HostCheck, JobTicker, NoteLevel, OpenNote, OpenStore, ServeError, ServedSource,
@@ -216,8 +216,8 @@ pub struct Loader {
 
 /// The memory of the loaded databases ([`Loader::memory`]): the engine's footprint of each
 /// graph (`GraphStorage::memory_footprint_bytes`: the graph's own data, cached by the engine
-/// per commit, so an unchanged graph is not walked again; loaded embedding models and the
-/// workload statistics are not part of it).
+/// per commit, so an unchanged graph is not walked again; the workload statistics are not part
+/// of it), and the embedding models loaded in the process beside it ([`LoadedMemory::models`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct LoadedMemory {
     /// Per loaded database (folded name): its memory. A plain database: its graph; a layer:
@@ -226,6 +226,36 @@ pub(crate) struct LoadedMemory {
     /// Every loaded graph once: the plain databases, the layers' deltas and each pooled base
     /// once (a base shared by several layers and its own reading context counts one time).
     pub(crate) total_bytes: u64,
+    /// The embedding models loaded in the process, each blob once (the engine shares one load
+    /// of a blob between every graph using it): not part of `total_bytes`.
+    pub(crate) models: Vec<ModelMemory>,
+}
+
+/// One embedding model loaded in the process ([`LoadedMemory::models`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ModelMemory {
+    /// The model's identity (its repository and revision, as the engine names it).
+    pub(crate) identity: String,
+    /// Its bytes in memory.
+    pub(crate) bytes: u64,
+    /// Whether `bytes` was counted at the load (else the engine's estimate).
+    pub(crate) exact: bool,
+}
+
+/// The embedding models loaded in the process, read through any loaded graph (the engine's
+/// `process_memory_components`: process-wide, no lock waited for, no element read).
+fn loaded_models(graph: &dyn AnyGraph) -> Vec<ModelMemory> {
+    graph
+        .process_memory_components()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|part| part.name == "embedding_model")
+        .map(|part| ModelMemory {
+            identity: part.detail.unwrap_or_default(),
+            bytes: part.bytes,
+            exact: part.exact,
+        })
+        .collect()
 }
 
 /// One loaded database's memory ([`LoadedMemory`]).
@@ -417,8 +447,19 @@ impl Loader {
             Layer(Arc<Store<LayeredGraph>>),
             Base,
         }
-        let (dbs, bases) = {
+        let (dbs, bases, any) = {
             let state = self.lock();
+            // Any loaded graph reads the process's loaded models (a model is held by the graphs
+            // using it: none loaded, none in memory).
+            let any: Option<Arc<dyn AnyGraph>> = state.loaded.values().find_map(|db| {
+                if let Some(store) = &db.store {
+                    Some(store.graph().clone() as Arc<dyn AnyGraph>)
+                } else if let Some(store) = &db.layer_store {
+                    Some(store.graph().clone() as Arc<dyn AnyGraph>)
+                } else {
+                    db.served_layer.clone().map(|g| g as Arc<dyn AnyGraph>)
+                }
+            });
             let dbs: Vec<(String, Handle, Option<String>)> = state
                 .loaded
                 .values()
@@ -436,7 +477,7 @@ impl Loader {
                 .iter()
                 .map(|(name, entry)| (name.clone(), entry.base.clone()))
                 .collect();
-            (dbs, bases)
+            (dbs, bases, any)
         };
         let base_bytes: BTreeMap<String, Option<u64>> = bases
             .iter()
@@ -446,6 +487,9 @@ impl Loader {
             })
             .collect();
         let mut memory = LoadedMemory::default();
+        if let Some(graph) = any {
+            memory.models = loaded_models(graph.as_ref());
+        }
         for (name, handle, base) in dbs {
             let shared = base
                 .as_ref()

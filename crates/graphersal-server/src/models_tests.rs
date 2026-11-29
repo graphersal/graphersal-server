@@ -1907,3 +1907,45 @@ fn the_default_model_of_a_loaded_database_changes_at_once_on_its_open_store() {
     );
     loader.shutdown().unwrap();
 }
+
+#[test]
+fn the_loader_counts_a_loaded_embedding_model_once_beside_the_databases() {
+    let temp = TempDir::new("models-memory");
+    let dir = server(&temp);
+    let admin = offline(&dir);
+    admin.create("kb", &CreateSpec::plain()).unwrap();
+    let entry = admin.registry().get("kb").unwrap();
+    let store = Store::open(entry.store_dir(), StoreOptions::new()).unwrap();
+    store
+        .import_model(
+            ModelSource::Files(crate::test_models::tiny_model(1, "acme/tiny")),
+            ImportModelOptions::new(),
+        )
+        .unwrap();
+    store.close().unwrap();
+    drop(admin);
+    let loader = loader_of(&dir);
+    loader.load("kb").unwrap();
+    assert_eq!(loader.wait("kb", WAIT).unwrap(), DbState::Loaded);
+    // Not used yet: not loaded (a model loads at the first query that embeds with it).
+    assert!(loader.memory().models.is_empty());
+    let context = loader.context("kb").unwrap();
+    let text = context
+        .call(|session| {
+            session.execute(
+                r#"g.inject("graph vector").embed(#{embedder: "acme/tiny"}).to_list()"#,
+                &graphersal_session::RunOptions::default(),
+            )
+        })
+        .unwrap();
+    assert!(!text.contains("\"ok\":false"), "{text}");
+    drop(context);
+    let memory = loader.memory();
+    assert_eq!(memory.models.len(), 1, "{memory:?}");
+    assert!(
+        memory.models[0].identity.contains("acme/tiny"),
+        "{memory:?}"
+    );
+    assert!(memory.models[0].bytes > 0, "{memory:?}");
+    loader.shutdown().unwrap();
+}

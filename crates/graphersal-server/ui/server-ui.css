@@ -20,8 +20,11 @@
 .notice.srv-error { background: var(--danger-soft); color: var(--danger); }
 .notice.srv-warn-notice { background: var(--warn-soft); color: var(--warn); }
 .srv-help { margin: 4px 0 0; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
-.srv-memory { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 6px 0 10px; font-size: 12.5px; }
-.srv-memory > div { display: flex; gap: 6px; }
+/* The memory summary: one line (wraps between items only on a narrow screen), items separated
+   by a dot; the explanations are in each item's title. */
+.srv-memory { display: flex; flex-wrap: wrap; gap: 4px 0; margin: 6px 0 10px; font-size: 12.5px; }
+.srv-memory > div { display: flex; gap: 5px; white-space: nowrap; }
+.srv-memory > div + div::before { content: '·'; color: var(--text-muted); margin: 0 5px 0 10px; }
 .srv-memory dt { color: var(--text-muted); }
 .srv-memory dd { margin: 0; font-variant-numeric: tabular-nums; }
 .srv-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 6px 0 10px; font-size: 12.5px; }

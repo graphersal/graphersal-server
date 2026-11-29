@@ -122,7 +122,7 @@ fn server_json(facts: Option<&ServerFacts>, loader: &Loader) -> Value {
         Some(recovery) => recovery.current(),
         None => crate::recovery::read_report(registry.dir()),
     };
-    let figures = MemoryFigures::now(loader.memory().total_bytes);
+    let figures = MemoryFigures::now(loader.memory());
     // The memory settings the server applies now (a settings change applies them at runtime),
     // and the server.toml keys that wait for a restart (round 4 B-SETTINGS).
     let live = loader.live_config();
