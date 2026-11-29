@@ -48,6 +48,7 @@ until one of these happens:
   first;
 - a checkpoint taken by hand, a rollback or an attic restore (the database's Store panel in its
   playground);
+- a backup of the loaded database (below);
 - a clean unload of the database or a clean stop of the server (closing a Store always syncs
   its journal);
 - the operating system writes the file back on its own.
@@ -60,12 +61,9 @@ already in the operating system, which writes them out even though the server is
 
 ## Backups of a loaded database
 
-A backup of a loaded database (`db backup`, the Backups tab, a backup job) copies the journal
-up to its *durable end*: the last commit whose sync completed. With `every-commit` and `os`
-that is the last commit. With `interval-<ms>`, the commits since the last sync are **not** in
-the backup. Unload the database first (a clean unload syncs it), or take the backup after a
-sync, when the backup must hold every commit. A backup of an unloaded database holds every
-commit.
+A backup of a loaded database (`db backup`, the Backups tab, a backup job) holds every commit
+that returned before it started, in every mode: with `interval-<ms>` the engine syncs the
+journal once before it copies (commits arriving meanwhile wait for that one sync).
 
 ## Choose a mode
 

@@ -18,7 +18,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   context a host of the shared MCP endpoint); graphersal-mcp (the endpoint, directory mode).
 - The four Graphersal crates (graphersal, graphersal-serve, graphersal-session, graphersal-mcp)
   from crates.io, pinned exactly (EXPERIMENTAL crates, exact pin during 0.x), all on the same
-  version (today `=0.9.0`); `Cargo.lock` is committed and CI builds `--locked`. Never commit
+  version (today `=0.10.1`); `Cargo.lock` is committed and CI builds `--locked`. Never commit
   path dependencies or a `[patch]` section (`cargo publish` and `cargo deny` refuse them).
   graphersal also with `model-download` (S1: the server-side
   Hugging Face download; it brings `model2vec`, so the server runs the models it stores). The embedded playground
@@ -91,16 +91,16 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `persist::Durability`), `database.toml durability` + `server.toml [defaults] durability`
   (copied at create/import, a base keeps the default; `promote_to_base` resets it); applies at
   the NEXT LOAD only (no live switch in the engine): the loader reads the file at load, opens
-  through the private `store_open` (`StoreOptions::with_durability`; graphersal-serve's
-  `open_store`/`open_layer_store` take no options, so they stay the path of the default and of
-  backups) and keeps `LoadedDb::durability` (`Loader::durability_in_effect`); a base refuses a
+  every plain/layer Store through graphersal-serve's `open_store_with`/`open_layer_store_with`
+  (`loader::store_options` = `StoreOptions::with_durability`, the default too) and keeps `LoadedDb::durability` (`Loader::durability_in_effect`); a base refuses a
   non-default mode in `Registry::change_settings` (`BASE_DURABILITY_TEXT`, 409); audited
   `DurabilitySet`; settings view `durability {value, loaded, inEffect, reloadNeeded, applies,
   maxIntervalMs, locked, help}`, `serverDefaults.durability`, listing `newDatabases.durability`;
   console `db set NAME durability MODE` + `db info` row; UI section "Journal durability"
   (`settings-api.js` `durabilityView`/`durabilityValue`); book `guide/durability.md` (the crash
   loss per mode); tests `durability::tests`, `loader_tests.rs`
-  `the_journal_durability_is_passed_to_the_store_*`, `router_access_tests.rs`
+  `the_journal_durability_is_passed_to_the_store_*`, `ops_transfer_tests.rs`
+  `a_backup_of_a_loaded_interval_database_*` (engine 0.10.1 #45: the backup syncs first), `router_access_tests.rs`
   `database_durability_*`, `ops_import_tests.rs` `new_databases_start_with_the_default_durability_*`,
   `server_tests.rs` `db_set_durability_offline_and_through_a_server`,
   `ui/tests/durability.test.mjs`; `limit_value_of_json`/`_of_text`,
@@ -792,8 +792,8 @@ cited from tracked files). When this file disagrees with the code, the code wins
   for the resolver (`mounts`). Contexts: `launch` + `context_builder(listener HostCheck clone)`,
   `mount_path("/db/<name>")`, `read_only(config)` + `runtime_read_only(help)`, a job ticker
   (plain/layer); with MCP on `shared_mcp(mcp)`, a base also `mcp_profile(Profile::new(true))`
-  (plain/layer keep the endpoint's profile: the runtime toggle refuses agents' writes). Plain = `open_store` + `ServedSource::Store`; layer = pooled base +
-  `open_layer_store` + `ServedSource::layer_store`; base (`role = "base"`) = an EMPTY layer
+  (plain/layer keep the endpoint's profile: the runtime toggle refuses agents' writes). Plain = `open_store_with` + `ServedSource::Store`; layer = pooled base +
+  `open_layer_store_with` + `ServedSource::layer_store`; base (`role = "base"`) = an EMPTY layer
   over the pooled base (`ServedSource::graph(base.new_layer())`) with the read-only gate on for
   good (C3), no ticker, no Store opened. Base pool: one `LayerBase` per base name
   (`layer_base_of_store`, no lock), users = its loaded layers + the base itself; it leaves the

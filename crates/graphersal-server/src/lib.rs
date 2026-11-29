@@ -72,7 +72,6 @@ pub mod server_backup;
 pub mod server_settings;
 pub mod sessions;
 mod settings;
-mod store_open;
 #[cfg(test)]
 pub(crate) mod test_models;
 #[cfg(test)]

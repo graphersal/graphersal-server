@@ -220,6 +220,59 @@ fn backup_and_restore_into_a_new_name_keep_the_data() {
     ));
 }
 
+/// Graphersal 0.10.1 (engine issue #45): a backup of a loaded database whose journal is synced
+/// at most every hour (`interval-3600000`) holds the commits made since the last sync: the
+/// engine syncs the journal before it copies.
+#[test]
+fn a_backup_of_a_loaded_interval_database_holds_its_last_commits() {
+    let temp = TempDir::new("xfer-interval");
+    let dir = server(&temp);
+    let admin = offline(&dir);
+    admin.create("acme", &CreateSpec::plain()).unwrap();
+    add_plain(&dir, "acme", 3);
+    admin
+        .change_settings(
+            "acme",
+            &crate::settings::SettingsChange {
+                durability: Some(crate::durability::Durability::Interval(3_600_000)),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+    let (loader, admin) = online(&dir);
+    load(&loader, "acme");
+    assert_eq!(
+        loader.durability_in_effect("acme"),
+        Some(crate::durability::Durability::Interval(3_600_000))
+    );
+    add_served(&loader, "acme");
+    add_served(&loader, "acme");
+    // The two commits are not synced yet: the journal's durable end lags behind them.
+    {
+        let Some((_context, crate::loader::OpenStoreRef::Plain(store))) =
+            loader.open_store_of("acme")
+        else {
+            panic!("acme is not a loaded plain database");
+        };
+        let last = store.graph().read().last_commit_seq();
+        assert!(store.durable_end().commit_seq < last, "nothing synced yet");
+    }
+    let backup = admin
+        .backup("acme")
+        .expect("a backup of the loaded database");
+    let restored = admin
+        .restore("acme", &backup.backup, Some("acme-r"))
+        .expect("restored");
+    assert_eq!(restored.entry.state, DbState::Unloaded);
+    loader.shutdown().unwrap();
+    assert_eq!(
+        plain_count(&dir, "acme-r"),
+        5,
+        "the last commits are in the backup"
+    );
+}
+
 #[test]
 fn restore_over_the_same_name_needs_it_unloaded() {
     let temp = TempDir::new("xfer-restore-same");
