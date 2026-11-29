@@ -130,9 +130,9 @@ npx @openapitools/openapi-generator-cli generate -i server.openapi.json -g rust 
 ```
 
 Configure the generated client's bearer token (`bearerAuth`) with the user token; its base URL
-comes from `servers` (override it when the client runs elsewhere). A description is
-EXPERIMENTAL like the server: regenerate the client when you upgrade the server, and pin the
-server version you generated against (`info.version`; a database's description names the
+comes from `servers` (override it when the client runs elsewhere). A description follows the
+server's version: regenerate the client when you upgrade the server, and pin the server
+version you generated against (`info.version`; a database's description names the
 engine's version as `info.x-graphersal-engine-version`).
 
 ## Errors

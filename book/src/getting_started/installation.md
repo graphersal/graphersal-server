@@ -167,8 +167,8 @@ come from crates.io, pinned to one exact version in the root `Cargo.toml`. The p
 
 ## A Docker image
 
-The repository's `Dockerfile` builds the server into an image of its own (no image is published
-yet): [Running in Docker](../guide/docker.md).
+The repository's `Dockerfile` builds the server into a small image of its own:
+[Running in Docker](../guide/docker.md).
 
 ## Check it
 

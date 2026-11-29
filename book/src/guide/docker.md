@@ -5,7 +5,7 @@ Linux binary (the build of the release binaries: profile `dist`, `--locked`) on 
 as the non-root user `graphersal` (uid and gid 65532), with the server directory as the volume
 `/data`, port `8484`, a `HEALTHCHECK` on `/readyz` and `STOPSIGNAL SIGTERM`.
 
-**No image is published yet.** Build it from a checkout of the repository.
+Build the image from a checkout of the repository.
 
 ## Build the image
 
