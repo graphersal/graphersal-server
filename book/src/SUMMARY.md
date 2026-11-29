@@ -4,6 +4,7 @@
 
 # Getting Started
 
+- [Feature Tour](features.md)
 - [Installation](getting_started/installation.md)
 - [First Start](getting_started/first_start.md)
 - [Command Cheat Sheet](cheat_sheet.md)

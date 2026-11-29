@@ -9,10 +9,10 @@ title = "The graphersal-server Documentation"
 # A chapter in SUMMARY.md without its file is an error, not a new empty page.
 create-missing = false
 
-# Not published anywhere (user decision 2026-11-26): read it with `mdbook serve book` or as
-# Markdown on GitHub. No CI, no deploy.
+# Published at https://server.graphersal.dev/docs/ (deploy/README.md).
 
 [output.html]
+site-url = "/docs/"
 git-repository-url = "https://github.com/graphersal/graphersal-server"
 edit-url-template = "https://github.com/graphersal/graphersal-server/edit/main/book/{path}"
 

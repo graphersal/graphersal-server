@@ -6,11 +6,11 @@ license.workspace = true
 repository.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "EXPERIMENTAL server for many Graphersal graph databases in one server directory, over HTTP, with a web UI and MCP"
+description = "Self-hosted graph database server for AI agents and teams: many Graphersal databases (GQL, Gremlin, vector search) over HTTP and MCP, with a web UI, users and grants, and backups"
 readme = "../../README.md"
 # The book is not published on a website: its sources on GitHub are the documentation.
 documentation = "https://github.com/graphersal/graphersal-server/tree/main/book/src"
-keywords = ["graph", "database", "server", "gremlin", "mcp"]
+keywords = ["graph-database", "gql", "gremlin", "mcp", "vector-search"]
 categories = ["database-implementations", "command-line-utilities", "web-programming::http-server"]
 # What the published crate carries: the code, the embedded web UI (`ui/`, with its node tests and
 # their fixture `ui/tests/root-info.json`, which a unit test reads), the OpenAPI files the binary

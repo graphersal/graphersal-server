@@ -1,6 +1,6 @@
 # MCP
 
-**EXPERIMENTAL.** graphersal-server serves its databases to AI agents over the Model Context
+graphersal-server serves its databases to AI agents over the Model Context
 Protocol (Streamable HTTP transport, JSON answers). There are two kinds of endpoint, served by
 ONE endpoint object (the same MCP sessions and statistics for both), each answering per
 principal ([Users, Tokens and Grants](access.md)):
