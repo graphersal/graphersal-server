@@ -35,8 +35,7 @@ What this version does not do, or does differently than you might expect.
   its durability and has no switch of an open Store, so a loaded database keeps the mode it
   was opened with until it is unloaded and loaded again. With `interval-<ms>` there is no
   timer: the last commits of a burst stay unsynced until the next commit after the interval
-  (or a clean unload), and a backup of the loaded database holds only the commits up to the
-  last sync ([Journal Durability](../guide/durability.md)).
+  (or a clean unload) ([Journal Durability](../guide/durability.md)).
 - **Memory figures are the engine's estimates** of each graph's data (loaded embedding models
   are not in a database's figure, but in the process's resident memory). The process's
   resident memory is read on Linux, macOS and Windows only (`null` elsewhere).

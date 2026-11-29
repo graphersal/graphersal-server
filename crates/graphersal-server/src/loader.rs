@@ -24,13 +24,12 @@
 //! warning naming the job and its path (`drop_jobs_outside`).
 //!
 //! The three kinds of database:
-//! - **plain**: its Store opened read-write ([`graphersal_serve::open_store`]; with a journal
-//!   durability other than the default, `database.toml` `durability`, through the server's own
-//!   open that passes it, module `store_open`), served as the session's database (Store
-//!   panel, history, checkpoints), with a scheduled-jobs ticker;
+//! - **plain**: its Store opened read-write ([`graphersal_serve::open_store_with`], with the
+//!   journal durability of `database.toml` `durability` in its `StoreOptions`), served as the
+//!   session's database (Store panel, history, checkpoints), with a scheduled-jobs ticker;
 //! - **layer**: its base put into the pool first (below), then its layer store opened over the
-//!   pooled base ([`graphersal_serve::open_layer_store`], or the server's own open with its
-//!   durability, as for plain), with a ticker;
+//!   pooled base ([`graphersal_serve::open_layer_store_with`], with its durability, as for
+//!   plain), with a ticker;
 //! - **base** (`role = "base"`): served for reading as an EMPTY layer over the pooled base with
 //!   the read-only toggle on for good, whatever `database.toml` says (the engine has no served
 //!   graph over a bare frozen base; the empty layer shares its memory, nothing is copied).
@@ -54,7 +53,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use graphersal::persist::{ModelInfo, ModelState, Store};
+use graphersal::persist::{ModelInfo, ModelState, Store, StoreOptions};
 use graphersal::prelude::{Graph, GraphStorage};
 use graphersal::storage::{AnyGraph, LayerBase, LayeredGraph};
 use graphersal_mcp::{Mcp, Profile};
@@ -1142,16 +1141,14 @@ impl Loader {
         let (source, served_layer) = match kind {
             Kind::Plain => {
                 let dir = entry.store_dir();
-                let (store, models) = if crate::store_open::opens_itself(&dir, durability) {
-                    let opened = crate::store_open::open_plain(&dir, durability)
-                        .map_err(LoadFailure::Failed)?;
-                    log_lines(&key, &opened.lines);
-                    (opened.store, opened.models)
-                } else {
-                    let opened = graphersal_serve::open_store(dir, OpenStore::new())?;
-                    log_notes(&key, &opened.notes);
-                    (opened.store, opened.models)
-                };
+                let opened = graphersal_serve::open_store_with(
+                    dir,
+                    OpenStore::new(),
+                    store_options(durability),
+                )?;
+                log_durability(&key, durability);
+                log_notes(&key, &opened.notes);
+                let (store, models) = (opened.store, opened.models);
                 db.store = Some(store.clone());
                 if let Some(repo) = missing_model(&models) {
                     return Err(LoadFailure::NeedsModel(repo));
@@ -1167,16 +1164,15 @@ impl Loader {
                 let base = self.acquire_base(&base_name, &key)?;
                 db.base = Some(fold(&base_name));
                 let dir = entry.store_dir();
-                let store = if crate::store_open::opens_itself(&dir, durability) {
-                    let opened = crate::store_open::open_layer(&dir, &base, durability)
-                        .map_err(LoadFailure::Failed)?;
-                    log_lines(&key, &opened.lines);
-                    opened.store
-                } else {
-                    let opened = graphersal_serve::open_layer_store(dir, &base, OpenStore::new())?;
-                    log_notes(&key, &opened.notes);
-                    opened.store
-                };
+                let opened = graphersal_serve::open_layer_store_with(
+                    dir,
+                    &base,
+                    OpenStore::new(),
+                    store_options(durability),
+                )?;
+                log_durability(&key, durability);
+                log_notes(&key, &opened.notes);
+                let store = opened.store;
                 db.layer_store = Some(store.clone());
                 (ServedSource::layer_store(store, key.clone(), "store"), None)
             }
@@ -1496,15 +1492,19 @@ fn missing_model(models: &[ModelInfo]) -> Option<String> {
         .map(|model| model.repo.clone())
 }
 
-/// Logs what an open with a durability other than the default found
-/// ([`crate::store_open`]).
-fn log_lines(name: &str, lines: &[crate::store_open::OpenLine]) {
-    for line in lines {
-        if line.warning {
-            tracing::warn!(target: "graphersal_server", "database '{name}': {}", line.text);
-        } else {
-            tracing::info!(target: "graphersal_server", "database '{name}': {}", line.text);
-        }
+/// The Store options a plain or layer database is opened with: its journal durability
+/// (`database.toml` `durability`), the engine's defaults otherwise.
+fn store_options(durability: Durability) -> StoreOptions {
+    StoreOptions::new().with_durability(durability.engine())
+}
+
+/// Logs the journal durability a Store was opened with, when it is not the default.
+fn log_durability(name: &str, durability: Durability) {
+    if !durability.is_default() {
+        tracing::info!(
+            target: "graphersal_server",
+            "database '{name}': its store is opened with durability {durability}"
+        );
     }
 }
 
