@@ -228,14 +228,14 @@ g.v().has_label(<span class="t-def">"doc"</span>)
     <p class="lead">One graph of 1,000,000 vertices and 10,000,000 edges, queried over HTTP, with
       an fsync on every commit.</p>
     <div class="stat-row">
-      <div class="stat"><b>0.29 ms</b><span>indexed lookup, a round trip over HTTP</span></div>
-      <div class="stat"><b>0.4–0.8 ms</b><span>neighbours one to three hops away</span></div>
-      <div class="stat"><b>12,300 /s</b><span>lookups from 4 clients, p99 0.6 ms</span></div>
-      <div class="stat"><b>2,300 /s</b><span>durable updates from 16 clients, p99 12 ms</span></div>
-      <div class="stat"><b>88 s</b><span>to load 10M edges over HTTP</span></div>
+      <div class="stat"><b>0.22 ms</b><span>indexed lookup, a round trip over HTTP</span></div>
+      <div class="stat"><b>0.3–0.7 ms</b><span>neighbours one to three hops away</span></div>
+      <div class="stat"><b>14,100 /s</b><span>lookups from 4 clients, p99 0.4 ms</span></div>
+      <div class="stat"><b>1,800 /s</b><span>durable updates from 16 clients, p99 13 ms</span></div>
+      <div class="stat"><b>87 s</b><span>to load 10M edges over HTTP</span></div>
       <div class="stat"><b>2.7 GiB</b><span>in memory, 0.47 GB on disk for the whole graph</span></div>
     </div>
-    <p class="muted small">graphersal-server 0.3.1 on Graphersal 0.10.0, in Docker on an
+    <p class="muted small">graphersal-server 0.3.2 on Graphersal 0.10.1, in Docker on an
       Apple-silicon laptop (4 CPUs, 12 GB for the server), medians. The engine itself, called
       from Rust without the network, answers an indexed lookup in 3 µs.
       <a href="docs/features.html#performance">The full table</a>.</p>

@@ -3,8 +3,9 @@
 What each version changes. The release workflow uses the page of the tagged version
 (`book/src/release_notes/<version>.md`) as the text of the GitHub release.
 
-- [0.3.2 (draft)](0.3.2.md): on Graphersal 0.10.1; the loaded embedding models in the memory
-  summary, shown on one compact line.
+- [0.3.2](0.3.2.md): on Graphersal 0.10.1 (large filtered counts within the memory limit,
+  `LIMIT` stops the scan, GQL plans reused); journal durability per database; the loaded
+  embedding models in the memory summary; the online book and the project site.
 - [0.3.1](0.3.1.md): each database's MCP instructions, tools and saved-query
   tools on the multi-database `/mcp` endpoint; a database's default embedding model from the
   server; imported backup jobs outside the backup root reported and rebased.

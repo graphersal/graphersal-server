@@ -180,31 +180,31 @@ revision, never lost ([Admin API](reference/admin_api.md)).
 
 Measured over HTTP on one graph of 1,000,000 vertices (`id`, `name`, `age`, `city`) and
 10,000,000 weighted edges, the client on the same machine, with an fsync on every commit.
-Measured in a 4-CPU container (12 GB) on an Apple-silicon laptop (graphersal-server 0.3.1 on
-Graphersal 0.10.0; GQL queries saved with parameters; medians).
+Measured in a 4-CPU container (12 GB) on an Apple-silicon laptop (graphersal-server 0.3.2 on
+Graphersal 0.10.1; GQL queries saved with parameters; medians).
 
 | What | Time |
 |---|---:|
-| Load 1M vertices (batches of 10,000 over HTTP) | 8.6 s |
-| Load 10M edges (each looks up two vertices by an index) | 88 s |
-| Indexed point lookup, a round trip over HTTP | 0.29 ms |
-| Neighbours one hop away (names) | 0.40 ms |
-| Distinct neighbours two hops away | 0.42 ms |
-| Paths three hops away | 0.77 ms |
+| Load 1M vertices (batches of 10,000 over HTTP) | 8.3 s |
+| Load 10M edges (each looks up two vertices by an index) | 87 s |
+| Indexed point lookup, a round trip over HTTP | 0.22 ms |
+| Neighbours one hop away (names) | 0.35 ms |
+| Distinct neighbours two hops away | 0.29 ms |
+| Paths three hops away | 0.72 ms |
 | Count all vertices or all edges | 0.2 ms |
-| Filter 1M vertices without an index (`age > 60`) | 46 ms |
-| A `STARTS WITH` scan of 1M names | 36 ms |
-| Durable point update (one client) | 0.61 ms |
+| Filter 1M vertices without an index (`age > 60`) | 38 ms |
+| A `STARTS WITH` scan of 1M names | 29 ms |
+| Durable point update (one client) | 0.64 ms |
 
 | Concurrent clients | Throughput | p99 latency |
 |---|---:|---:|
-| Point lookups, 4 clients | 12,300 per second | 0.6 ms |
-| Two-hop counts, 4 clients | 8,000 per second | 0.8 ms |
-| Durable point updates, 16 clients | 2,300 per second | 12 ms |
+| Point lookups, 4 clients | 14,100 per second | 0.4 ms |
+| Two-hop counts, 4 clients | 9,300 per second | 0.6 ms |
+| Durable point updates, 16 clients | 1,800 per second | 13 ms |
 
 **Memory and disk:** after the load the server held the whole graph in 2.7 GiB; its Store took
 0.47 GB on disk.
 
 **Without the network:** the same engine called from Rust answers an indexed lookup in 3 µs and
-serves 357,000 lookups per second from 4 threads. The server's figures above are mostly HTTP and
+serves 656,000 lookups per second from 4 threads. The server's figures above are mostly HTTP and
 JSON around that.
