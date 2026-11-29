@@ -56,8 +56,9 @@ What this version does not do, or does differently than you might expect.
   proxy in front (`[http] public_scheme = "https"`). On HTTP/2 an answer of a request whose body
   the route did not read resets that stream (HTTP/1.1 closes the connection with a lingering
   close instead).
-- **Prebuilt binary for Windows x86_64 only**; other platforms build from source (see
-  [Download / build](../getting_started/installation.md)). On Windows the clean stop is Ctrl+C or Ctrl+Break in
+- **Prebuilt binaries for Linux (x86_64, aarch64), macOS on Apple silicon and Windows x86_64**;
+  other platforms (macOS on Intel among them) build from source (see
+  [Installation](../getting_started/installation.md)). On Windows the clean stop is Ctrl+C or Ctrl+Break in
   the server's console (there is no SIGTERM); a killed server leaves `server.run` behind, and the
   next `serve` replaces it (the lock is released by the OS) and checks the databases it had
   open ([After a crash](../troubleshooting.md#a-server-was-killed-by-force)).
