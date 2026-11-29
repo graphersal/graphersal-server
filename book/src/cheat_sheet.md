@@ -63,6 +63,8 @@ graphersal-server db auto-load acme on --dir ./srv                     # | off
 graphersal-server db set acme description "Acme's graph" --dir ./srv
 graphersal-server db set acme limit timeout_ms 5000 --dir ./srv        # a query limit override
 graphersal-server db set acme limit timeout_ms --clear --dir ./srv     # back to the server's default
+graphersal-server db set acme durability interval-1000 --dir ./srv     # journal synced at most every second (next load)
+graphersal-server db set acme durability every-commit --dir ./srv      # back to the default
 graphersal-server db export acme --out acme.gsnap --dir ./srv          # a packed snapshot with models
 graphersal-server db export acme --out acme.gsnap --no-models --dir ./srv
 ```

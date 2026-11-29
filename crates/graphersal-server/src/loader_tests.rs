@@ -729,3 +729,93 @@ fn the_no_default_model_note_names_the_servers_command() {
     let other = super::note_text("kb", "h", &[], &[pair("why", "graphersal store verify x")]);
     assert_eq!(other, "database 'kb': h; why: graphersal store verify x");
 }
+
+/// The last commit of the open plain Store of the loaded database `name` and its journal's
+/// durable end (the last commit synced, or with `os` handed to the operating system).
+fn commit_and_durable_end(loader: &Loader, name: &str) -> (u64, u64) {
+    let Some((_context, OpenStoreRef::Plain(store))) = loader.open_store_of(name) else {
+        panic!("{name} is not a loaded plain database");
+    };
+    let last = store.graph().read().last_commit_seq();
+    (last, store.durable_end().commit_seq)
+}
+
+/// S3: the loader opens a Store with its database's journal durability (read from
+/// `database.toml` at the load) and keeps it in effect until the next load; a base opens no
+/// Store and has none.
+#[test]
+fn the_journal_durability_is_passed_to_the_store_and_kept_until_the_next_load() {
+    let temp = TempDir::new("loader-durability");
+    let dir = server(&temp);
+    store_db(
+        &dir,
+        "acme",
+        "durability = \"interval-3600000\"",
+        TraversalGraph::tinkerpop_modern(),
+    );
+    base_db(&dir, "base");
+    layer_db(&dir, "l1", "base");
+    std::fs::write(
+        dir.databases().join("l1").join(DATABASE_FILE),
+        "kind = \"layer\"\nbase = \"base\"\ndurability = \"os\"\n",
+    )
+    .unwrap();
+    let loader = loader_of(&dir);
+    assert_eq!(loader.durability_in_effect("acme"), None, "not loaded");
+    assert_eq!(load(&loader, "acme"), DbState::Loaded);
+    assert_eq!(
+        loader.durability_in_effect("ACME"),
+        Some(Durability::Interval(3_600_000))
+    );
+    // An interval of an hour: the open synced, the commits after it are not synced yet (the
+    // engine's durable end stays behind the last commit).
+    let (_, opened_at) = commit_and_durable_end(&loader, "acme");
+    run(&loader.context("acme").unwrap(), WRITE).expect("a write");
+    run(&loader.context("acme").unwrap(), WRITE).expect("another write");
+    let (last, durable) = commit_and_durable_end(&loader, "acme");
+    assert!(last > opened_at, "{last} > {opened_at}");
+    assert_eq!(durable, opened_at, "nothing synced within the interval");
+
+    // A change while loaded is written, the loaded Store keeps its mode until the next load.
+    loader
+        .change_settings(
+            "acme",
+            &crate::settings::SettingsChange {
+                durability: Some(Durability::EveryCommit),
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    let text = std::fs::read_to_string(dir.databases().join("acme").join(DATABASE_FILE)).unwrap();
+    assert!(
+        !text.contains("durability"),
+        "the default is not written: {text}"
+    );
+    assert_eq!(
+        loader.durability_in_effect("acme"),
+        Some(Durability::Interval(3_600_000))
+    );
+    // The clean unload syncs everything: both writes are in the closed Store.
+    assert!(loader.unload("acme").unwrap());
+    let (count, clean) = closed_store(&dir, "acme");
+    assert_eq!((count, clean), (8, true));
+    assert_eq!(load(&loader, "acme"), DbState::Loaded);
+    assert_eq!(
+        loader.durability_in_effect("acme"),
+        Some(Durability::EveryCommit)
+    );
+    run(&loader.context("acme").unwrap(), WRITE).expect("a write");
+    let (last, durable) = commit_and_durable_end(&loader, "acme");
+    assert_eq!(durable, last, "every commit synced");
+    assert!(loader.unload("acme").unwrap());
+
+    // A layer opens its own Store with its own mode; its base opens none.
+    assert_eq!(load(&loader, "l1"), DbState::Loaded);
+    assert_eq!(loader.durability_in_effect("l1"), Some(Durability::Os));
+    run(&loader.context("l1").unwrap(), WRITE).expect("a layer write");
+    assert_eq!(load(&loader, "base"), DbState::Loaded);
+    assert_eq!(loader.durability_in_effect("base"), None);
+    assert!(loader.unload("l1").unwrap());
+    assert!(loader.unload("base").unwrap());
+}

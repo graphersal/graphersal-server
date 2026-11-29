@@ -134,7 +134,7 @@ A `failed` database whose `database.toml` cannot be read has only `name`, `state
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| GET | `/api/admin/databases` | | `200 {"databases": [entry...], "aliases": {alias: database}, "aliasesRevision", "problems": [string...], "newDatabases": {"autoLoad", "readOnly", "mcp"}}` (rows sorted by name, alias rows included; `newDatabases`: what a create or import gets when it does not say: `server.toml [defaults]` and `mcp.toml expose_new`) |
+| GET | `/api/admin/databases` | | `200 {"databases": [entry...], "aliases": {alias: database}, "aliasesRevision", "problems": [string...], "newDatabases": {"autoLoad", "readOnly", "durability", "mcp"}}` (rows sorted by name, alias rows included; `newDatabases`: what a create or import gets when it does not say: `server.toml [defaults]` and `mcp.toml expose_new`) |
 | POST | `/api/admin/databases` | `{"name", "kind"?, "role"?, "base"?, "schema"?, "description"?, "autoLoad"?, "readOnly"?, "mcp"?}` (`autoLoad`/`readOnly` left out: `server.toml [defaults]`) | `201` entry (state `unloaded`) + `"mcpExposed"` |
 | GET | `/api/admin/databases/<name>` | | `200` entry (`<name>` may be an alias: an alias row); `ETag`: its `revision` |
 | DELETE | `/api/admin/databases/<name>` | | `200 {"name", "trash": "trash/<name>-<UTC time>", "grantsRemoved"}` (every grant on the database goes with it; a restore does not bring them back) |
@@ -147,7 +147,7 @@ A `failed` database whose `database.toml` cannot be read has only `name`, `state
 | PUT | `/api/admin/databases/<name>/auto-load` | `{"autoLoad": bool, "revision"?}` | `200` entry (with its new `revision`) |
 | PUT | `/api/admin/databases/<name>/default-model` | `{"model": "<repo>" \| null}` | `200` entry + `"defaultModel"`, `"previousDefaultModel"`, `"changed"`, `"loaded"`, `"models"` ([The default model](#the-default-model)) |
 | GET | `/api/admin/databases/<name>/settings` | | `200` the settings: everything about the database (see Database settings; `<name>` may be an alias; `ETag`: its `revision`) |
-| PUT | `/api/admin/databases/<name>/settings` | `{"description"?, "readOnly"?, "autoLoad"?, "limits"?: {key: n \| null}, "revision"?}` | `200` the settings + `"changed": [field...]` |
+| PUT | `/api/admin/databases/<name>/settings` | `{"description"?, "readOnly"?, "autoLoad"?, "durability"?, "limits"?: {key: n \| null}, "revision"?}` | `200` the settings + `"changed": [field...]` |
 | POST | `/api/admin/databases/<name>/backup` | | `201` backup |
 | GET | `/api/admin/databases/<name>/backups` | | `200 {"database", "backups": [backup...]}` (oldest first; also for the name of a deleted database) |
 | POST | `/api/admin/databases/<name>/restore` | `{"backup", "name"?, "mcp"?}` | `201` entry + `"restoredFrom": {"database", "backup"}`, `"replaced": bool`, `"trash"` (when replaced), `"mcpExposed"` |
@@ -391,12 +391,13 @@ Settings tab, `graphersal-server db info NAME`); `<name>` may be an alias (then
 | `aliases` | the aliases naming it |
 | `layers` | a base: the layers over it |
 | `limits` | `loaded`, `reloadNeeded` (loaded, and what its next load reads differs from what it runs under now), `applies` (when a change applies, as text), `serverError` (a `server.toml` that cannot be read, else `null`), `keys`: one row per key of `[limits.query]` in file order: `key`, `override` (the database's own value, `null` when none), `server` (`server.toml`'s or `null`), `effective` (what the next load uses: the override, else the server's), `source` (`database` \| `server` \| `none`), `inEffect` (only while loaded: what its session runs under now) |
+| `durability` | S3: the journal durability ([Journal Durability](../guide/durability.md)): `value` (the mode in its `database.toml`, `every-commit` when unset), `loaded`, `inEffect` (the mode its loaded Store was opened with; `null` when not loaded, and for a base, whose Store is never opened), `reloadNeeded` (loaded and `inEffect` differs from `value`: a change waits for the next load), `applies` (as text), `maxIntervalMs` (`3600000`), `locked` (a base: only `every-commit`), `help` (a base's reason, else `null`) |
 | `mcp` | `enabled`, `endpointBuilt`, `serving`, `revision` of the MCP settings and `names`: the MCP rows of the database and its aliases (the fields of the MCP state's `databases`); or `{"error"}` |
 | `grants` | the grants that reach it: `{"subject", "database", "level", "via": "database" \| "alias" \| "all"}` (on its name, on an alias naming it: only through that alias, on `*`) |
 | `admins` | the users with the admin role: they reach every database |
 | `backups` | `count`, `bytes`, `latest` (the newest backup row, or `null`) |
 | `store`, `storeError` | the Store's creation parameters (fixed for its life) and position, read with the engine's `Store::inspect` (works while it is loaded): `storeId`, `graphId`, `damagePolicy` (`maintenance` \| `continue`), `chunkBytes`, `createdAt` (RFC 3339 UTC), `formatVersion`, `backend` (`directory`), `commitSeq`, `lastCommitAt`, `layerBase` (a layer Store's base identity), `snapshots`, `walBytes`, `clean`, `models` (the repositories of the embedding models its catalog holds; a layer: none), `defaultModel` (the default one's repository, or `null`); read-only. `storeError` instead when the Store cannot be read |
-| `serverDefaults` | round 4: what a NEW database starts with, shown beside the database's own values: `autoLoad`, `readOnly`, `chunkBytes`, `damagePolicy` (`server.toml [defaults]`), `mcpExposeNew` (`mcp.toml`); or `{"error"}` |
+| `serverDefaults` | round 4: what a NEW database starts with, shown beside the database's own values: `autoLoad`, `readOnly`, `durability`, `chunkBytes`, `damagePolicy` (`server.toml [defaults]`), `mcpExposeNew` (`mcp.toml`); or `{"error"}` |
 | `recovery` | round 3: `maintenance` (bool), `damage` (the damage report of a database in maintenance, else `null`), `needsModel` (the missing model's repository of a `needs-model` database, else `null`), `lastVerify` (`null` = never verified, or the last verify: `version`, `atMs`, `verdict`, `how`, `problemCount`, `problems` (the first 100, as in a verify result), `modelsMissing`, `error` (verdict `failed`), `headline` (in words)), `help` (in maintenance: repair or restore), `uncleanShutdown` (`null`, or `{"detectedAtMs", "previousPid", "check"}` when the last unclean shutdown's check covered this database: `check` is its entry of `uncleanShutdown.databases`, see Server) |
 
 `PUT /api/admin/databases/<name>/settings` changes what can change at runtime, all given fields
@@ -408,17 +409,20 @@ with the current one, nothing changed):
 | `description` | one line, at most 1000 characters (no line breaks, tabs or control characters); `""` clears it | at once |
 | `readOnly` | `bool`; a base refuses `false` (`409`, help: make a layer over it) | at once: a loaded database is flipped (a running request finishes under the old mode) |
 | `autoLoad` | `bool` | at the next server start |
-| `limits` | `{key: n \| null}`, keys of `[limits.query]` (`timeout_ms`, `max_operations`, `max_string_size`, `max_array_size`, `max_map_size`, `max_traversers`, `max_materialized_bytes`, `max_value_depth`): a whole number `0..=9223372036854775807` sets the override (`0` = no limit; for `max_value_depth` the default 128), `null` clears it (the server's default applies again) | at the database's NEXT LOAD (unload + load, or a restart): graphersal-serve fixes a context's session presets when it is built, so a loaded database keeps its limits until then (`reloadNeeded` in the answer) |
+| `durability` | `"every-commit"`, `"os"` or `"interval-<ms>"` (`<ms>` a whole number from 1 to 3600000); a base refuses any other mode than `"every-commit"` (`409`, help: set it on a layer over it); `"every-commit"` removes the key from the file | at the database's NEXT LOAD (unload + load, or a restart): the engine opens a Store with it and has no switch of an open Store, so a loaded database keeps the mode it was opened with until then (`durability.reloadNeeded` in the answer) |
+| `limits` | `{key: n \| null}`, keys of `[limits.query]` (`timeout_ms`, `max_operations`, `max_string_size`, `max_array_size`, `max_map_size`, `max_traversers`, `max_materialized_bytes`, `max_value_depth`): a whole number `0..=9223372036854775807` sets the override (`0` = no limit; for `max_value_depth` the default 128), `null` clears it (the server's default applies again) | at once: a loaded database's runs that start afterwards use it (a run already going keeps its limits); a database that is not loaded uses it from its next load (`limits.reloadNeeded`: a hand edit of a file not applied yet) |
 
 At least one field; a change takes the real database name (an alias is `404` with a help naming
 the database's route). Refusals before anything is written: `400` for an empty change, an
 unknown key (`memory_limit` names `server.toml`), a negative, fractional or non-number value,
-a bad description or an unknown body field; `404`; `409` (stale revision, a base's read-only,
-a failed database). The answer is the settings (with the new `revision`) plus `"changed"`:
-the fields in body order (`description`, `readOnly`, `autoLoad`, `limits.<key>`). Each field
-is audited: `database '<n>' description set to "..."` (or `cleared`), `read-only on|off`,
-`auto-load on|off`, `query limit <key> = <n> (applies to its new runs)` or `query limit <key>
-cleared (the server's default applies to its new runs)`.
+a durability that is not a mode (the error names the modes), a bad description or an unknown
+body field; `404`; `409` (stale revision, a base's read-only or durability, a failed
+database). The answer is the settings (with the new `revision`) plus `"changed"`: the fields
+in body order (`description`, `readOnly`, `autoLoad`, `durability`, `limits.<key>`). Each
+field is audited: `database '<n>' description set to "..."` (or `cleared`), `read-only
+on|off`, `auto-load on|off`, `durability <mode> (applies at its next load)`, `query limit
+<key> = <n> (applies to its new runs)` or `query limit <key> cleared (the server's default
+applies to its new runs)`.
 
 ### Aliases
 

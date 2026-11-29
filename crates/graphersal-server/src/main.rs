@@ -147,9 +147,9 @@ Usage:
         db read-only NAME on|off
         db auto-load NAME on|off
         db info NAME             everything about NAME (or the database an alias names):
-                                 kind, role, state, sizes, query limits (its own overrides
-                                 and the server's defaults), MCP, grants, backups and the
-                                 Store's creation parameters
+                                 kind, role, state, sizes, journal durability, query limits
+                                 (its own overrides and the server's defaults), MCP, grants,
+                                 backups and the Store's creation parameters
         db set NAME description TEXT
         db set NAME limit KEY VALUE | db set NAME limit KEY --clear
             A query limit override of NAME (database.toml [limits.query]; KEY: timeout_ms,
@@ -157,6 +157,12 @@ Usage:
             max_materialized_bytes, max_value_depth; 0 = no limit, for max_value_depth the
             default 128); --clear lets the server's default apply again. Applies at once
             to NAME's new runs (a run already going keeps its limits).
+        db set NAME durability every-commit|os|interval-<ms>
+            When NAME's journal is synced (database.toml durability): every-commit (the
+            default: a commit survives a machine crash), os (the operating system writes
+            it: a process crash loses nothing, a machine crash may), interval-<ms> (synced
+            at a commit at most every <ms> ms, 1 to 3600000). Written at once, applies at
+            NAME's next load (unload and load it). A base refuses it.
         db alias set ALIAS DATABASE [--mcp|--no-mcp]
         db alias remove ALIAS
         db alias rename OLD NEW  the alias OLD becomes NEW (same database); open MCP sessions
@@ -1691,10 +1697,14 @@ fn parse_db(
             name: name.to_string(),
             setting: DbSetting::limit(key, Some(value)).map_err(Problem::Usage)?,
         },
+        ["set", name, "durability", mode] if !switch("--clear") => DbCommand::Set {
+            name: name.to_string(),
+            setting: DbSetting::durability(mode).map_err(Problem::Usage)?,
+        },
         ["set", ..] => {
             return Err(usage(
-                "db set takes NAME description TEXT, NAME limit KEY VALUE or NAME limit KEY \
-                 --clear",
+                "db set takes NAME description TEXT, NAME limit KEY VALUE, NAME limit KEY \
+                 --clear or NAME durability MODE",
             ));
         }
         ["verify", name] => DbCommand::Verify {

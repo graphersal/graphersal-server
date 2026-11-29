@@ -14,6 +14,7 @@
 //! damage_policy = "maintenance"
 //! auto_load = false           # its first auto-load and read-only flags (changeable later)
 //! read_only = false
+//! durability = "every-commit" # its first journal durability (crate::durability; changeable)
 //!
 //! [limits]
 //! upload_bytes = 4294967296   # the largest import upload (POST /api/admin/import), 4 GiB
@@ -407,6 +408,11 @@ pub struct DatabaseDefaults {
     /// whatever this says.
     #[serde(default)]
     pub read_only: bool,
+    /// The journal durability a new database (create, import) starts with
+    /// ([`crate::durability`]; default `every-commit`), copied into its `database.toml` and
+    /// changeable per database afterwards. A base keeps the default.
+    #[serde(default)]
+    pub durability: crate::durability::Durability,
 }
 
 fn default_listen() -> String {
@@ -457,6 +463,7 @@ impl Default for DatabaseDefaults {
             damage_policy: default_damage_policy(),
             auto_load: false,
             read_only: false,
+            durability: crate::durability::Durability::default(),
         }
     }
 }
@@ -697,6 +704,9 @@ pub fn default_config_text() -> String {
          auto_load = false\n\
          # served read-only (every write refused):\n\
          read_only = false\n\
+         # when its journal is synced: \"every-commit\" (the default), \"os\" or\n\
+         # \"interval-<ms>\" (read when the database is loaded):\n\
+         # durability = \"every-commit\"\n\
          \n\
          [limits]\n\
          # The largest import upload (POST /api/admin/import, the file as the body) in bytes;\n\

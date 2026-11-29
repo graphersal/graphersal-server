@@ -123,6 +123,14 @@ pub enum AuditEvent {
         /// The new description (empty: cleared).
         description: String,
     },
+    /// A database's journal durability was set (S3; it applies at the database's next load).
+    #[non_exhaustive]
+    DurabilitySet {
+        /// The database.
+        name: String,
+        /// The new mode (`every-commit`, `os`, `interval-<ms>`).
+        durability: String,
+    },
     /// A query limit override of a database was set or cleared (round 3 B7; it applies to the
     /// database's new runs at once).
     #[non_exhaustive]
@@ -474,6 +482,10 @@ impl fmt::Display for AuditEvent {
             AuditEvent::DescriptionSet { name, description } => {
                 write!(f, "database '{name}' description set to {description:?}")
             }
+            AuditEvent::DurabilitySet { name, durability } => write!(
+                f,
+                "database '{name}' durability {durability} (applies at its next load)"
+            ),
             AuditEvent::QueryLimitSet {
                 name,
                 key,

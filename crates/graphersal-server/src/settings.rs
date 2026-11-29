@@ -1,6 +1,7 @@
 //! A database's settings as one editable object (round 3 B7): the runtime-editable fields of its
-//! `database.toml` (description, read-only, auto-load and the per-database query limit
-//! overrides of `[limits.query]`), changed together in ONE write under the registry's write
+//! `database.toml` (description, read-only, auto-load, the journal durability (S3,
+//! [`crate::durability`]) and the per-database query limit overrides of `[limits.query]`),
+//! changed together in ONE write under the registry's write
 //! lock, based on the database's revision ([`crate::revision`]); the admin API's
 //! `GET|PUT /api/admin/databases/<name>/settings`, the console's `db info` / `db set` and the
 //! web UI's Settings tab use it.
@@ -12,7 +13,11 @@
 //! [`crate::loader::Loader::apply_limits`]), so every run that starts afterwards uses them and
 //! a run already going keeps its limits; a database that is not loaded reads them at its next
 //! load ([`crate::loader::Loader::limits_in_effect`]; the settings answer shows both, and
-//! `reloadNeeded` when a hand edit of a file is not applied yet).
+//! `reloadNeeded` when a hand edit of a file is not applied yet). The journal durability is
+//! written at once and applies at the next load only (the engine opens a Store with it; there
+//! is no switch of an open Store): the settings answer's `durability` shows the mode the loaded
+//! Store runs with and `reloadNeeded` until it is unloaded and loaded again. A base refuses any
+//! mode but the default ([`BASE_DURABILITY_TEXT`]).
 
 use serde_json::Value;
 
@@ -27,6 +32,11 @@ pub(crate) const LIMITS_APPLY_TEXT: &str = "a query limit change applies at once
      starts afterwards uses it, a run already going keeps its limits; a database that is not \
      loaded uses it from its next load";
 
+/// The refusal of a durability other than the default for a base.
+pub(crate) const BASE_DURABILITY_TEXT: &str = "a base database keeps durability every-commit: \
+     its Store is never opened for writing (layers are made over it), so there is no journal to \
+     sync";
+
 /// A change of a database's settings: every field optional (`None` keeps it).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct SettingsChange {
@@ -36,6 +46,8 @@ pub(crate) struct SettingsChange {
     pub(crate) read_only: Option<bool>,
     /// Auto-load on or off.
     pub(crate) auto_load: Option<bool>,
+    /// The journal durability (applies at the next load).
+    pub(crate) durability: Option<crate::durability::Durability>,
     /// Query limit overrides: `(key, Some(value))` sets one, `(key, None)` clears it (the
     /// server's default applies again). Keys are [`QUERY_LIMIT_KEYS`], each at most once.
     pub(crate) limits: Vec<(String, Option<u64>)>,
@@ -47,6 +59,7 @@ impl SettingsChange {
         self.description.is_none()
             && self.read_only.is_none()
             && self.auto_load.is_none()
+            && self.durability.is_none()
             && self.limits.is_empty()
     }
 
@@ -59,7 +72,8 @@ impl SettingsChange {
         };
         if self.is_empty() {
             return Err(invalid(
-                "nothing to change: send description, readOnly, autoLoad and/or limits".into(),
+                "nothing to change: send description, readOnly, autoLoad, durability and/or limits"
+                    .into(),
             ));
         }
         if let Some(description) = &self.description {
@@ -180,6 +194,8 @@ mod tests {
                 .contains("at most 1000")
         );
         change(|c| c.description = Some("é".repeat(1000))).unwrap();
+        change(|c| c.durability = Some(crate::durability::Durability::Os)).unwrap();
+        change(|c| c.durability = Some(crate::durability::Durability::default())).unwrap();
         change(|c| {
             c.limits = vec![
                 ("timeout_ms".into(), Some(5)),

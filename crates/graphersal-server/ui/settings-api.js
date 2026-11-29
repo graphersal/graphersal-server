@@ -3,7 +3,9 @@
 // settings"), the rules of an edit (the same refusals and texts as the server's
 // src/settings.rs), and the rows of the tab's sections: identity, state and sizes, query
 // limits (the database's own override, the server's default, what the files say (in effect
-// at once after a change), what the loaded session runs under now), MCP, grants, backups and the Store's creation
+// at once after a change), what the loaded session runs under now), the journal durability
+// (S3: the mode in database.toml, the mode the loaded Store was opened with, the reload a
+// change waits for), MCP, grants, backups and the Store's creation
 // parameters (read-only). Imports only ./admin-api.js.
 
 import { sendAdmin, bytesText, problemText, modelRemedy } from './admin-api.js';
@@ -99,6 +101,96 @@ export function descriptionProblem(text) {
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f-\u009f]/.test(t)) return 'a description is one line of text: no line breaks, tabs or control characters';
   return null;
+}
+
+/** The longest interval of `interval-<ms>` (src/durability.rs `MAX_INTERVAL_MS`, one hour). */
+export const MAX_INTERVAL_MS = 3600000;
+
+/** The journal durability modes of the select (src/durability.rs), with what each means. */
+export const DURABILITY_MODES = Object.freeze([
+  { mode: 'every-commit', label: 'Every commit (default)', help: 'Every commit is synced to disk before it returns: a commit that returned survives a crash of the process and of the machine.' },
+  { mode: 'os', label: 'Operating system', help: 'The journal is handed to the operating system at every commit and never synced explicitly: a crash of the server process loses nothing, a crash of the machine (power, kernel) may lose the commits the OS had not written yet.' },
+  { mode: 'interval', label: 'Interval', help: 'Synced at a commit when at least the interval passed since the last sync: a crash of the process loses nothing; a crash of the machine may lose the commits since the last sync (with no further commit they stay unsynced until the OS writes them or the database is unloaded).' },
+]);
+
+/** When a durability change applies (src/durability.rs `DURABILITY_APPLY_TEXT`). */
+export const DURABILITY_APPLY = "A durability change is written at once and applies at the database's next load: a loaded database keeps the mode its Store was opened with until it is unloaded and loaded again.";
+
+/** The server's refusal of `text` as a durability (src/durability.rs `problem`). */
+export function durabilityReason(text) {
+  return `durability '${text}' is not a mode: every-commit (the default: every commit synced), os (the operating system writes the journal) or interval-<ms> (synced at a commit at most every <ms> milliseconds, 1 to ${MAX_INTERVAL_MS})`;
+}
+
+/** The problem with `text` as a durability (`every-commit`, `os`, `interval-<ms>`), or null. */
+export function durabilityProblem(text) {
+  const t = String(text ?? '').trim();
+  if (t === 'every-commit' || t === 'os') return null;
+  const m = /^interval-(\d+)$/.exec(t);
+  if (m) {
+    const ms = Number(m[1]);
+    if (Number.isSafeInteger(ms) && ms >= 1 && ms <= MAX_INTERVAL_MS) return null;
+  }
+  return durabilityReason(t);
+}
+
+/**
+ * The durability text of the select's `mode` (`every-commit` | `os` | `interval`) and the
+ * interval's milliseconds: `{value}` or `{problem}` (the server's text).
+ */
+export function durabilityValue(mode, ms) {
+  if (mode === 'every-commit' || mode === 'os') return { value: mode };
+  if (mode !== 'interval') return { problem: durabilityReason(String(mode ?? '')) };
+  const digits = String(ms ?? '').trim().replace(/_/g, '');
+  const value = `interval-${digits}`;
+  const problem = /^\d+$/.test(digits) ? durabilityProblem(value) : durabilityReason(value);
+  return problem ? { problem } : { value };
+}
+
+/** The body of setting the durability `value` (checked first: `durabilityProblem`). */
+export const durabilityBody = (value) => ({ durability: String(value).trim() });
+
+/** A durability text split for the form: `{mode, ms}` (`ms` '' unless an interval). */
+export function durabilityParts(value) {
+  const m = /^interval-(\d+)$/.exec(str(value));
+  if (m) return { mode: 'interval', ms: m[1] };
+  return { mode: value === 'os' ? 'os' : 'every-commit', ms: '' };
+}
+
+/** A durability for people: `every commit`, `operating system`, `interval of 1000 ms`. */
+export function durabilityText(value) {
+  const { mode, ms } = durabilityParts(value);
+  if (mode === 'interval') return `interval of ${ms} ms`;
+  return mode === 'os' ? 'operating system' : 'every commit';
+}
+
+/**
+ * The durability part of a settings answer (`durability`): `{value, mode, ms, text, loaded,
+ * inEffect, inEffectText, reloadNeeded, locked, help, note: {tone, text}}`.
+ */
+export function durabilityView(answer = {}) {
+  const d = answer.durability && typeof answer.durability === 'object' ? answer.durability : {};
+  const value = durabilityProblem(d.value) ? 'every-commit' : str(d.value).trim();
+  const loaded = d.loaded === true;
+  const inEffect = loaded && typeof d.inEffect === 'string' ? d.inEffect : '';
+  const reloadNeeded = d.reloadNeeded === true;
+  const locked = d.locked === true;
+  let note;
+  if (locked) note = { tone: 'ok', text: str(d.help) || 'A base keeps every commit: its Store is never written.' };
+  else if (reloadNeeded) note = { tone: 'warn', text: `Loaded with ${durabilityText(inEffect)}: the new mode (${durabilityText(value)}) applies at its next load.` };
+  else if (loaded) note = { tone: 'ok', text: `In effect: ${durabilityText(value)}. ${DURABILITY_APPLY}` };
+  else note = { tone: 'ok', text: `Applies when it is loaded. ${DURABILITY_APPLY}` };
+  return {
+    value,
+    ...durabilityParts(value),
+    text: durabilityText(value),
+    loaded,
+    inEffect,
+    inEffectText: inEffect ? durabilityText(inEffect) : '',
+    reloadNeeded,
+    locked,
+    help: str(d.help),
+    note,
+  };
 }
 
 /** A limit value for people: `5000`, `0 (no limit)`, `—` (not set). */
@@ -354,6 +446,9 @@ export function changedText(name, answer = {}) {
   const fields = arr(answer.changed);
   const limits = fields.some((f) => String(f).startsWith('limits.'));
   const what = fields.length ? fields.join(', ') : 'nothing';
-  const later = limits && (answer.limits || {}).loaded === true ? ' The limits apply to its new runs now.' : '';
+  let later = limits && (answer.limits || {}).loaded === true ? ' The limits apply to its new runs now.' : '';
+  if (fields.includes('durability') && (answer.durability || {}).reloadNeeded === true) {
+    later += ' The durability applies at its next load.';
+  }
   return `${name}: changed ${what}.${later}`;
 }

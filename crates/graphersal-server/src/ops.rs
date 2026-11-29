@@ -179,7 +179,7 @@ impl CreateSpec {
     }
 
     /// The `database.toml` of the new database; `defaults` (`server.toml`'s `[defaults]`) fill
-    /// the flags the spec leaves open.
+    /// the flags the spec leaves open and give its journal durability (a base: the default).
     fn config(&self, defaults: &crate::config::DatabaseDefaults) -> DatabaseConfig {
         let config = match (self.kind, &self.base) {
             (DatabaseKind::Layer, Some(base)) => DatabaseConfig::layer(base.clone()),
@@ -194,6 +194,12 @@ impl CreateSpec {
             .with_role(self.role)
             .with_auto_load(self.auto_load.unwrap_or(defaults.auto_load))
             .with_read_only(self.read_only.unwrap_or(defaults.read_only))
+            // A base never opens its Store for writing: it keeps the default durability.
+            .with_durability(if self.role == DatabaseRole::Base {
+                crate::durability::Durability::default()
+            } else {
+                defaults.durability
+            })
             .with_description(self.description.clone())
     }
 }

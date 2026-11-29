@@ -35,6 +35,7 @@ chunk_bytes = 1048576       # uncompressed snapshot chunk size of a new Store (>
 damage_policy = "maintenance"   # or "continue": what a Store does on damage
 auto_load = false           # its first auto_load flag (changeable per database)
 read_only = false           # its first read_only flag (changeable per database)
+# durability = "every-commit"   # its first journal durability (changeable per database)
 
 [limits]
 upload_bytes = 4294967296   # the largest import upload (POST /api/admin/import), 4 GiB
@@ -89,6 +90,7 @@ next load).
 | `[defaults] damage_policy` | `"maintenance"` | create | a new Store's damage policy (fixed for the database's life) |
 | `[defaults] auto_load` | `false` | create | whether a new database (create, import) loads at server start: copied into its `database.toml`, changeable per database afterwards; a create request or `db create --auto-load`/`--no-auto-load` wins |
 | `[defaults] read_only` | `false` | create | whether a new database (create, import) is served read-only: copied into its `database.toml`, changeable per database afterwards; a create request or `db create --read-only`/`--no-read-only` wins (a base is read-only anyway) |
+| `[defaults] durability` | `"every-commit"` | create | the journal durability a new database (create, import) starts with: `"every-commit"`, `"os"` or `"interval-<ms>"` (1 to 3600000), copied into its `database.toml` (not written when it is the default), changeable per database afterwards. A base keeps `"every-commit"` ([Journal Durability](../guide/durability.md)) |
 | `[limits] upload_bytes` | `4294967296` | live | the largest import upload body, announced as `uploadBytes` by `GET /api/info` |
 | `[limits] max_connections` | `256` | restart | open connections served at once (at least 1); one more is accepted, answered `503` (`Retry-After: 1`, JSON `error` and `help`, in its own protocol) and closed; beyond 64 such refusals at once a connection is closed unanswered. `serve --max-connections N` overrides it |
 | `[limits] header_timeout_secs` | `30` | restart | seconds a request's head may take to arrive, counted from the moment the connection waits for it (a new connection, or after the previous answer); a slower or silent client is disconnected. Never cuts a body. `serve --header-timeout SECS` overrides it |
@@ -145,6 +147,7 @@ What every database gets from the server:
 |---|---|---|
 | query limits | `server.toml [limits.query]` | inherited live, key by key: a database without its own key uses the server's (at once when changed through the server); its own key wins ("override"); removing it ("reset to inherited", `db set NAME limit KEY --clear`) inherits again |
 | auto-load, read-only | `server.toml [defaults]` | copied at create and import (the database's own flags afterwards) |
+| journal durability | `server.toml [defaults]` | copied at create and import (the database's own setting afterwards; a base keeps `every-commit`) |
 | chunk size, damage policy | `server.toml [defaults]` | creation parameters: fixed at create, never changed afterwards |
 | MCP exposure of new names | `mcp.toml expose_new` | copied at birth into the name's MCP settings (the MCP tab and the Settings tab's "Server defaults" show the same switch) |
 
@@ -187,8 +190,9 @@ sets them.
 The `[defaults]` chunk size and damage policy apply to databases created empty (`db create`)
 and to snapshot (`.gsnap`), GraphSON and GraphML imports. A clone, a restore and a Store
 (`.gstore`, Store directory) import carry the creation parameters of their source. The
-`auto_load` and `read_only` defaults apply to every create and import; a clone copies its
-source's read-only flag (auto-load off), a restore and a repair keep the database's own.
+`auto_load`, `read_only` and `durability` defaults apply to every create and import; a clone
+copies its source's read-only flag and durability (auto-load off), a restore and a repair keep
+the database's own.
 
 ## `access.toml`
 
@@ -300,6 +304,7 @@ read_only = false                # serve read-only
 created = "2026-11-22T10:00:00Z" # UTC, set at creation
 description = "Acme's graph"
 needs_model = "org/model"        # set by an import naming a model neither it nor models/ carries
+durability = "interval-1000"     # when the journal is synced (default "every-commit", not written)
 
 [limits.query]                   # this database's query limits, key by key over server.toml's
 timeout_ms = 5000
@@ -316,12 +321,14 @@ max_traversers = 0               # 0: no limit here, whatever server.toml says
 | `created` | none | the creation time (UTC, RFC 3339) |
 | `description` | `""` | free text, one line (the settings change refuses line breaks and control characters, at most 1000 characters) |
 | `[limits.query] ...` | none (`server.toml`'s) | the database's own query limits, the same keys as `server.toml`'s `[limits.query]`; each key set here wins over the global one. Read at every load and at every limit change through the server, so a change applies at once to a loaded database's new runs (a hand edit at the next load). Set or cleared at runtime by the settings change (`db set NAME limit KEY VALUE\|--clear`, `PUT /api/admin/databases/<name>/settings`, the Settings tab; validated like this file); may also be edited by hand while the server runs (every other rewrite of the file keeps the file's limits). `[limits]` holds only `query`: the memory ceiling is server-wide |
+| `durability` | `"every-commit"` | when the database's journal (WAL) is synced to disk: `"every-commit"` (every commit, before it returns), `"os"` (never explicitly: the operating system writes it) or `"interval-<ms>"` (at a commit when at least `<ms>` milliseconds passed since the last sync; `<ms>` from 1 to 3600000). Read when the database is loaded: a change (`db set NAME durability MODE`, `PUT /api/admin/databases/<name>/settings`, the Settings tab) is written at once and applies at the next load; `db info` and the settings show the mode a loaded database runs with and that a reload is needed. Not written when it is the default. A base ignores it and the settings change refuses another mode for it (its Store is never opened for writing). What each mode may lose in a crash: [Journal Durability](../guide/durability.md) |
 | `needs_model` | none | the repository of an embedding model the database's Store names but does not hold, set by an import whose source names a model that `models/` lacks too (one `models/` holds is taken from there at the import): the database is listed as `needs-model` and cannot load until `models add <repo>` (the marker is removed then, or by the first successful load) |
 
 Unknown keys are an error (the database is listed `failed`). The server writes the file
 atomically (temporary file + rename); edit it by hand only while no server runs, except its
-`[limits.query]` (read again at every load). While the server runs, change the description,
-the flags and the limits through the settings change instead (`graphersal-server db set`,
+`[limits.query]` and `durability` (both read again at every load). While the server runs,
+change the description, the flags, the durability and the limits through the settings change
+instead (`graphersal-server db set`,
 the admin API, the web UI's Settings tab): it is based on the file's revision, so a
 change someone else made meanwhile is refused (`409`) instead of being overwritten.
 

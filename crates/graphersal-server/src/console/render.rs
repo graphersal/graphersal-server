@@ -209,7 +209,7 @@ fn render_with(command: &DbCommand, answer: &Value, dir: &Path, server: Option<&
             .text()
         }
         DbCommand::ResetLayer { .. } => render_reset_layer(answer, &dir_arg),
-        DbCommand::Set { name, setting } => render_set(name, setting, answer),
+        DbCommand::Set { name, setting } => render_set(name, setting, answer, &dir_arg),
         DbCommand::AliasSet { .. } => mcp_note(
             leftover_note(
                 Note::new(format!(
@@ -1232,6 +1232,21 @@ fn render_info(answer: &Value, dir_arg: &str) -> String {
             None => "- (not loaded)".to_string(),
         },
     );
+    let durability = &answer["durability"];
+    let mode = durability["value"].as_str().unwrap_or("every-commit");
+    state.row(
+        "durability",
+        match durability["inEffect"].as_str() {
+            _ if durability["locked"] == Value::Bool(true) => {
+                format!("{mode} (a base: its Store is never written)")
+            }
+            Some(now) if durability["reloadNeeded"] == Value::Bool(true) => {
+                format!("{mode} (loaded with {now}: applies at its next load)")
+            }
+            Some(_) => format!("{mode} (in effect)"),
+            None => format!("{mode} (applies when it is loaded)"),
+        },
+    );
     let limits = &answer["limits"];
     let loaded = limits["loaded"] == Value::Bool(true);
     let mut limit_section = Section::new("Query limits");
@@ -1515,8 +1530,31 @@ fn render_info(answer: &Value, dir_arg: &str) -> String {
 }
 
 /// `db set NAME ...`.
-fn render_set(name: &str, setting: &DbSetting, answer: &Value) -> String {
+fn render_set(name: &str, setting: &DbSetting, answer: &Value, dir_arg: &str) -> String {
     match setting {
+        DbSetting::Durability(mode) => {
+            let durability = &answer["durability"];
+            let note = Note::new(format!(
+                "Set the journal durability of database '{name}' to {mode}"
+            ));
+            match durability["inEffect"].as_str() {
+                Some(now) if durability["reloadNeeded"] == Value::Bool(true) => note
+                    .detail(
+                        "now",
+                        format!("{now} (it is loaded: the new mode applies at its next load)"),
+                    )
+                    .command(
+                        "apply it now (unload and load it)",
+                        format!(
+                            "{BIN} db unload {name} --dir {dir_arg} && {BIN} db load {name} \
+                             --dir {dir_arg}"
+                        ),
+                    )
+                    .text(),
+                Some(now) => note.detail("now", format!("{now} (it is loaded)")).text(),
+                None => note.detail("applies", "when it is loaded").text(),
+            }
+        }
         DbSetting::Description(text) if text.is_empty() => {
             Note::new(format!("Cleared the description of database '{name}'")).text()
         }

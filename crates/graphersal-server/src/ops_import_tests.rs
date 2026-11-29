@@ -1017,3 +1017,74 @@ fn import_route(admin: &Admin, body: Value) -> Value {
     assert_eq!(response.status(), 201, "{answer}");
     answer
 }
+
+/// S3: `server.toml [defaults] durability` is what a new database starts with, at create and
+/// at import (written into its `database.toml`); a base keeps the default; a change of the
+/// default never touches an existing database.
+#[test]
+fn new_databases_start_with_the_default_durability_and_bases_keep_every_commit() {
+    use crate::durability::Durability;
+    let temp = TempDir::new("import-durability-defaults");
+    let dir = server(&temp);
+    fs::write(dir.config_path(), "[defaults]\ndurability = \"os\"\n").unwrap();
+    let admin = offline(&dir);
+    let durability = |name: &str| {
+        crate::database::DatabaseConfig::read(&dir.databases().join(name))
+            .unwrap()
+            .durability
+    };
+    admin
+        .create("acme", &crate::ops::CreateSpec::plain())
+        .unwrap();
+    assert_eq!(durability("acme"), Durability::Os);
+    admin
+        .create(
+            "base",
+            &crate::ops::CreateSpec::plain().with_role(DatabaseRole::Base),
+        )
+        .unwrap();
+    assert_eq!(durability("base"), Durability::EveryCommit);
+    admin
+        .create("l1", &crate::ops::CreateSpec::layer("base"))
+        .unwrap();
+    assert_eq!(durability("l1"), Durability::Os);
+
+    let graphson = temp.path().join("modern.json");
+    Graph::new(TraversalGraph::tinkerpop_modern())
+        .export_graphson_writer(fs::File::create(&graphson).unwrap())
+        .unwrap();
+    fs::write(
+        dir.config_path(),
+        "[defaults]\ndurability = \"interval-500\"\n",
+    )
+    .unwrap();
+    admin
+        .import(&ImportSource::new(&graphson), "gs", None, None)
+        .unwrap();
+    assert_eq!(durability("gs"), Durability::Interval(500));
+    admin
+        .import_as(
+            &ImportSource::new(&graphson),
+            "gsbase",
+            None,
+            None,
+            DatabaseRole::Base,
+        )
+        .unwrap();
+    assert_eq!(durability("gsbase"), Durability::EveryCommit);
+    // The existing databases keep theirs.
+    assert_eq!(durability("acme"), Durability::Os);
+    // A base made by promotion forgets its durability.
+    admin.promote("gs").unwrap();
+    assert_eq!(durability("gs"), Durability::EveryCommit);
+    // A bad default fails the create with the modes.
+    fs::write(
+        dir.config_path(),
+        "[defaults]\ndurability = \"sometimes\"\n",
+    )
+    .unwrap();
+    let err = admin
+        .create("bad", &crate::ops::CreateSpec::plain())
+        .unwrap_err();
+    assert!(err.to_string().contains("every-commit"), "{err}");
+}

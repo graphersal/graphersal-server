@@ -72,7 +72,8 @@ impl Admin {
     ///
     /// `Err`: [`ServerError::InvalidInput`] (nothing to change, a bad description or limit),
     /// [`ServerError::NotFound`], [`ServerError::DatabaseFailed`], [`ServerError::Conflict`]
-    /// (a stale revision), [`ServerError::Refused`] (read-only off for a base),
+    /// (a stale revision), [`ServerError::Refused`] (read-only off or a durability other than
+    /// the default for a base),
     /// [`ServerError::Io`], [`ServerError::Serve`]; nothing changed but for `Serve` (the file
     /// was written, the loaded context refused the flip).
     pub(crate) fn change_settings(
@@ -121,6 +122,12 @@ impl Admin {
                 on,
             });
         }
+        if let Some(durability) = change.durability {
+            self.audit.record(AuditEvent::DurabilitySet {
+                name: name.clone(),
+                durability: durability.as_text(),
+            });
+        }
         for (key, value) in &change.limits {
             self.audit.record(AuditEvent::QueryLimitSet {
                 name: name.clone(),
@@ -129,6 +136,12 @@ impl Admin {
             });
         }
         Ok(entry)
+    }
+
+    /// The journal durability the loaded database `name`'s Store was opened with, `None` when
+    /// it is not loaded (or offline, or a base: no Store opened).
+    pub(crate) fn durability_in_effect(&self, name: &str) -> Option<crate::durability::Durability> {
+        self.loader.as_ref()?.durability_in_effect(name)
     }
 
     /// The query limits the loaded database `name` runs under (what its last load read), `None`

@@ -148,8 +148,8 @@ pub enum DbCommand {
         /// The database or alias.
         name: String,
     },
-    /// `db set NAME description TEXT` / `db set NAME limit KEY VALUE|--clear`: one setting of a
-    /// database (`PUT databases/<name>/settings`).
+    /// `db set NAME description TEXT` / `db set NAME limit KEY VALUE|--clear` / `db set NAME
+    /// durability MODE`: one setting of a database (`PUT databases/<name>/settings`).
     Set {
         /// The database (its real name).
         name: String,
@@ -445,9 +445,17 @@ pub enum DbSetting {
         /// The value.
         value: Option<u64>,
     },
+    /// The journal durability ([`crate::durability`]); applies at the database's next load.
+    Durability(crate::durability::Durability),
 }
 
 impl DbSetting {
+    /// The setting `db set NAME durability MODE`: the mode checked as the server checks it.
+    /// `Err` with the reason.
+    pub fn durability(mode: &str) -> Result<DbSetting, String> {
+        crate::durability::Durability::parse(mode).map(DbSetting::Durability)
+    }
+
     /// The setting `db set NAME limit KEY VALUE` (`value` `None`: `--clear`): the key and the
     /// value checked as the server checks them. `Err` with the reason (an unknown key, a value
     /// that is not a whole number from 0 to 2^63-1).
@@ -521,6 +529,7 @@ impl DbCommand {
                 let body = match setting {
                     DbSetting::Description(text) => json!({ "description": text }),
                     DbSetting::Limit { key, value } => json!({ "limits": { key: value } }),
+                    DbSetting::Durability(mode) => json!({ "durability": mode.as_text() }),
                 };
                 (
                     Method::Put,

@@ -292,7 +292,8 @@ impl Registry {
     }
 
     /// Changes the settings of the database `name` (round 3 B7, [`crate::settings`]): its
-    /// description, read-only and auto-load flags and query limit overrides, written in ONE
+    /// description, read-only and auto-load flags, journal durability (S3: applies at the next
+    /// load; a base refuses any mode but the default) and query limit overrides, written in ONE
     /// atomic write of its `database.toml` under the registry's write lock, based on its
     /// revision `expected` (`None`: no check). Like [`Registry::set_read_only`] this does not
     /// flip a loaded database's runtime mode (the loader does, [`crate::loader::Loader`]), and
@@ -326,6 +327,15 @@ impl Registry {
             if let Some(description) = &change.description {
                 config.description = description.clone();
             }
+            if let Some(durability) = change.durability {
+                if config.role == DatabaseRole::Base && !durability.is_default() {
+                    return Err(ServerError::Refused {
+                        name: name.to_string(),
+                        message: crate::settings::BASE_DURABILITY_TEXT.to_string(),
+                    });
+                }
+                config.durability = durability;
+            }
             for (key, value) in &change.limits {
                 if !config.limits.query.set(key, *value) {
                     return Err(ServerError::InvalidInput {
@@ -353,6 +363,8 @@ impl Registry {
             }
             config.role = DatabaseRole::Base;
             config.read_only = true;
+            // Its Store is never opened for writing again: the journal durability is moot.
+            config.durability = crate::durability::Durability::default();
             Ok(())
         })
     }
