@@ -9,7 +9,9 @@
 //!   `[limits] memory_limit`/`memory_headroom`, and "free under the limit"; the fields and how
 //!   each is measured: [`crate::usage`]; a figure the process does not know is `null`),
 //!   `restartPending` (round 4 B-SETTINGS: the `server.toml` keys whose change waits for a
-//!   restart, [`crate::server_settings::LiveConfig::pending`]).
+//!   restart, [`crate::server_settings::LiveConfig::pending`]), `directoryFormat` (the server
+//!   directory's `format`, the `supported` one, `upgradedAtStart` and `lastUpgrade`:
+//!   [`crate::dir_format::DirectoryUpgrade`] or `null`).
 //! - `POST /api/admin/shutdown`: the server answers `202 {"stopping": true, "pid"}` and then
 //!   stops exactly as on Ctrl+C or SIGTERM (the same graceful path in the process that owns
 //!   it: [`crate::serve::StopHook`]). Only the operator (the token of `server.run`) or a user
@@ -49,6 +51,8 @@ pub(crate) struct ServerFacts {
     /// `server.toml`'s memory settings as applied at start (`None`: not known, a router of
     /// the unit tests).
     pub(crate) memory: Option<MemorySettings>,
+    /// The directory format upgrade the start ran, if any ([`crate::dir_format`]).
+    pub(crate) directory_upgrade: Option<crate::dir_format::DirectoryUpgrade>,
 }
 
 impl ServerFacts {
@@ -60,6 +64,7 @@ impl ServerFacts {
             started: SystemTime::now(),
             started_instant: Instant::now(),
             memory: None,
+            directory_upgrade: None,
         }
     }
 
@@ -67,6 +72,15 @@ impl ServerFacts {
     /// `memory_headroom`).
     pub(crate) fn with_memory(mut self, settings: MemorySettings) -> Self {
         self.memory = Some(settings);
+        self
+    }
+
+    /// The facts with the directory format upgrade the start ran.
+    pub(crate) fn with_directory_upgrade(
+        mut self,
+        upgrade: Option<crate::dir_format::DirectoryUpgrade>,
+    ) -> Self {
+        self.directory_upgrade = upgrade;
         self
     }
 
@@ -159,6 +173,15 @@ fn server_json(facts: Option<&ServerFacts>, loader: &Loader) -> Value {
         "aliases": registry.aliases().len(),
         "memory": memory_json(memory.as_ref(), &figures),
         "restartPending": restart_pending,
+        "directoryFormat": {
+            "format": crate::dir_format::format_of(registry.dir()).ok(),
+            "supported": crate::dir_format::supported_format(),
+            "upgradedAtStart": facts
+                .and_then(|f| f.directory_upgrade.as_ref())
+                .and_then(|u| serde_json::to_value(u).ok()),
+            "lastUpgrade": crate::dir_format::last_upgrade(registry.dir())
+                .and_then(|u| serde_json::to_value(u).ok()),
+        },
     })
 }
 

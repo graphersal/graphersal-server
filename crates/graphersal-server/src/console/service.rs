@@ -153,6 +153,13 @@ pub fn status_text(status: &Status, dir: &Path) -> String {
         }
         section.unwrapped("start", format!("{BIN} start --dir {arg}"));
         let server_dir = crate::layout::ServerDir::new(dir);
+        // The directory format: an upgrade pending is done by the next start (never here).
+        if let Some(format) = crate::dir_format::describe(&server_dir) {
+            section.row("format", format);
+        }
+        if let Some(last) = crate::dir_format::last_upgrade(&server_dir) {
+            section.row("last upgrade", upgrade_text(&last));
+        }
         let pending = crate::recovery::detect(&server_dir);
         let last =
             crate::recovery::read_report(&server_dir).and_then(|r| serde_json::to_value(r).ok());
@@ -207,6 +214,29 @@ pub fn status_text(status: &Status, dir: &Path) -> String {
             section.row(name, text);
         }
     }
+    if let Some(format) = field("directoryFormat").filter(|v| !v.is_null()) {
+        if let Some(found) = format["format"].as_u64() {
+            section.row("format", found.to_string());
+        }
+        let at_start = format["upgradedAtStart"].is_object();
+        if let Some(last) = format["lastUpgrade"].as_object() {
+            section.row(
+                "last upgrade",
+                format!(
+                    "format {} -> {} at {}{}; old files in {}",
+                    last.get("from").and_then(Value::as_u64).unwrap_or_default(),
+                    last.get("to").and_then(Value::as_u64).unwrap_or_default(),
+                    last.get("finishedAt")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                    if at_start { " (by this start)" } else { "" },
+                    last.get("backup")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                ),
+            );
+        }
+    }
     // Round 4 B-SETTINGS: server.toml keys saved but not yet applied.
     let pending = field("restartPending").map(names).unwrap_or_default();
     if !pending.is_empty() {
@@ -230,6 +260,17 @@ pub fn status_text(status: &Status, dir: &Path) -> String {
     section.unwrapped("stop", format!("{BIN} stop --dir {arg}"));
     let last = field("uncleanShutdown").filter(|v| !v.is_null());
     text::render(&[section, unclean_section(last, None, &arg)])
+}
+
+/// A finished directory upgrade as the `last upgrade` row of `status`.
+fn upgrade_text(upgrade: &crate::dir_format::DirectoryUpgrade) -> String {
+    format!(
+        "format {} -> {} at {}; old files in {}",
+        upgrade.from,
+        upgrade.to,
+        upgrade.finished_at,
+        upgrade.backup.display()
+    )
 }
 
 /// The "Last unclean shutdown" section of `status` (round 3 B-CRASH, [`crate::recovery`]):
@@ -431,6 +472,17 @@ pub fn status_json_of(status: &Status, dir: &Path) -> Value {
         out["uncleanShutdownPending"] = crate::recovery::detect(&server_dir)
             .map(|p| json!({ "pid": p.pid, "databases": p.databases }))
             .unwrap_or(Value::Null);
+        // The directory format of a stopped server (as `GET /api/admin/server` answers it for
+        // a running one), `upgradePending` when the next start upgrades it.
+        let format = crate::dir_format::format_of(&server_dir).ok();
+        let supported = crate::dir_format::supported_format();
+        out["directoryFormat"] = json!({
+            "format": format,
+            "supported": supported,
+            "upgradePending": format.is_some_and(|f| f < supported),
+            "lastUpgrade": crate::dir_format::last_upgrade(&server_dir)
+                .and_then(|u| serde_json::to_value(u).ok()),
+        });
     }
     out
 }

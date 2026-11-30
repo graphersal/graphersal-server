@@ -1,6 +1,8 @@
 //! `server.toml`: the configuration of a server directory.
 //!
 //! ```toml
+//! format = 2                  # the directory format (crate::dir_format): written by the server
+//!                             # from format 2 on (absent = 1), never by hand, not a setting
 //! listen = "127.0.0.1:8484"   # IP:PORT (or localhost:PORT); port 0 picks a free port
 //!
 //! [mcp]
@@ -67,6 +69,12 @@ pub const DEFAULT_LISTEN: &str = "127.0.0.1:8484";
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct ServerConfig {
+    /// The server directory's format ([`crate::dir_format`]): written by the server from
+    /// format 2 on, never by hand; `None` (absent) is format 1. [`Self::parse`] refuses a
+    /// format newer than this binary's ([`ServerError::DirectoryFormat`]). Not a setting: the
+    /// runtime settings ([`crate::server_settings`]) keep it as it is and never change it.
+    #[serde(default)]
+    pub format: Option<u32>,
     /// The address the server listens on (`IP:PORT`, or `localhost:PORT`).
     #[serde(default = "default_listen")]
     pub listen: String,
@@ -434,6 +442,7 @@ fn default_damage_policy() -> String {
 impl Default for ServerConfig {
     fn default() -> Self {
         Self {
+            format: None,
             listen: default_listen(),
             mcp: McpConfig::default(),
             defaults: DatabaseDefaults::default(),
@@ -471,6 +480,13 @@ impl Default for DatabaseDefaults {
 impl ServerConfig {
     /// Parses and checks the text of `server.toml` (`path` names the file in errors).
     pub fn parse(text: &str, path: &Path) -> Result<Self, ServerError> {
+        // The format first: a newer directory's file may hold keys this binary does not know,
+        // and is refused for what it is (crate::dir_format).
+        let format = crate::dir_format::format_of_text(text, path)?;
+        if format > crate::dir_format::supported_format() {
+            let dir = path.parent().unwrap_or(Path::new(""));
+            return Err(crate::dir_format::unsupported(dir, format));
+        }
         let mut config: ServerConfig = toml::from_str(text).map_err(|err| ServerError::Config {
             path: path.to_path_buf(),
             message: toml_error_message(&err, text),

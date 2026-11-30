@@ -1,0 +1,8 @@
+kind = "layer"
+role = "normal"
+base = "frozen"
+auto_load = false
+read_only = false
+created = "2026-11-30T15:20:41Z"
+description = "a layer over the base frozen"
+durability = "os"

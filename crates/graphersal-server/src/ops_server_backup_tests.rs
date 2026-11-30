@@ -525,3 +525,104 @@ fn a_restored_server_keeps_its_mcp_exposure_without_mcp_toml() {
     assert!(control.enabled(), "{:?}", control.settings());
     assert!(control.exposed("acme", "acme"), "{:?}", control.settings());
 }
+
+/// The directory format ([`crate::dir_format`]): the manifest records it; a newer one is
+/// refused (also with --force-version), one disagreeing with `server.toml` is damage, an
+/// archive of 0.3.x (no key) is format 1, and an older one is restored and then upgraded.
+#[test]
+fn the_directory_format_is_recorded_a_newer_one_refused_and_an_older_one_upgraded() {
+    use crate::dir_format::testing::{MARK_2, PLAN_2, use_plan};
+    let temp = TempDir::new("conf-format");
+    let dir = server(&temp);
+    offline(&dir)
+        .create("acme", &CreateSpec::plain().with_description("Acme"))
+        .unwrap();
+    add_plain(&dir, "acme", 2);
+    let archive = temp.path().join("full.zip");
+    offline(&dir)
+        .server_backup_to_file(true, &archive)
+        .expect("a full backup");
+    let original = entries(&archive);
+    let manifest_of = |entries: &[(String, Vec<u8>)]| -> Value {
+        serde_json::from_slice(&entries.last().unwrap().1).unwrap()
+    };
+    assert_eq!(manifest_of(&original)["directoryFormat"], 1);
+    let with_manifest = |name: &str, change: &dyn Fn(&mut Value)| -> PathBuf {
+        let mut changed = original.clone();
+        let mut json = manifest_of(&changed);
+        change(&mut json);
+        changed.last_mut().unwrap().1 = serde_json::to_vec(&json).unwrap();
+        let path = temp.path().join(name);
+        write_entries(&path, &changed);
+        path
+    };
+
+    // Newer: refused, and --force-version does not help.
+    let newer = with_manifest("newer.zip", &|json| {
+        json["directoryFormat"] = Value::from(9)
+    });
+    refused(&temp, &newer, "of format 9");
+    let forced = temp.path().join("forced");
+    let err = restore(
+        &newer,
+        &forced,
+        RestoreOptions::new().with_force_version(true),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("does not help"), "{err}");
+    assert!(!forced.exists());
+
+    // A server.toml whose format is no format (its hash fixed in the manifest).
+    let mut stamped = original.clone();
+    for (name, data) in &mut stamped {
+        if name == "server.toml" {
+            *data = crate::dir_format::stamp_text(std::str::from_utf8(data).unwrap(), 1)
+                .unwrap()
+                .replace("format = 1", "format = 0")
+                .into_bytes();
+        }
+    }
+    let mut json = manifest_of(&stamped);
+    for file in json["files"].as_array_mut().unwrap() {
+        if file["path"] == "server.toml" {
+            let data = &stamped.iter().find(|(n, _)| n == "server.toml").unwrap().1;
+            file["sha256"] = Value::String(sha256_hex(data));
+            file["bytes"] = Value::from(data.len());
+        }
+    }
+    stamped.last_mut().unwrap().1 = serde_json::to_vec(&json).unwrap();
+    let path = temp.path().join("badformat.zip");
+    write_entries(&path, &stamped);
+    refused(&temp, &path, "whole number");
+
+    // An archive of graphersal-server 0.3.x has no directoryFormat: format 1.
+    let old = with_manifest("old.zip", &|json| {
+        json.as_object_mut().unwrap().remove("directoryFormat");
+    });
+    let plain = temp.path().join("plain");
+    restore(&old, &plain, RestoreOptions::new()).expect("a 0.3.x archive");
+    assert_eq!(
+        crate::dir_format::format_of(&ServerDir::new(&plain)).unwrap(),
+        1
+    );
+    assert!(!plain.join(crate::dir_format::UPGRADES_DIR).exists());
+
+    // A binary of format 2 restores the format 1 archive, then upgrades the new directory.
+    let _plan = use_plan(PLAN_2);
+    let new = temp.path().join("upgraded");
+    let report = restore(&archive, &new, RestoreOptions::new()).expect("restored and upgraded");
+    assert_eq!(report.databases, ["acme"]);
+    let new_dir = ServerDir::new(&new);
+    assert_eq!(crate::dir_format::format_of(&new_dir).unwrap(), 2);
+    let config = read(new_dir.databases().join("acme").join("database.toml"));
+    assert!(config.contains(&format!("Acme{MARK_2}")), "{config}");
+    assert!(
+        report.notes.iter().any(|n| n.contains("upgraded to 2")),
+        "{:?}",
+        report.notes
+    );
+    let last = crate::dir_format::last_upgrade(&new_dir).expect("its copy");
+    assert!(last.backup.starts_with(new_dir.upgrades()));
+    crate::security::check(&new_dir).unwrap();
+    assert_eq!(plain_count(&new_dir, "acme"), 2);
+}

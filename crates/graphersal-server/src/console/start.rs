@@ -1,6 +1,7 @@
 //! The stderr start block of `serve` (the graphersal CLI's `--server` start block): the
 //! banner, the warnings (access control off; a non-loopback address: tokens in clear text over
-//! plain HTTP, or only the TLS proxy should reach it), then the sections Server,
+//! plain HTTP, or only the TLS proxy should reach it), then the sections Server (with the
+//! directory format), Directory upgrade (when this start upgraded it), Unclean shutdown,
 //! Databases, Embedding models and MCP. stdout keeps only the address line
 //! ([`address_line`]).
 
@@ -41,6 +42,15 @@ pub fn start_block(running: &Running) -> String {
         &running.address().to_string(),
         config,
     ));
+    if let Some(done) = running.directory_upgrade() {
+        out.push(warning_row(format!(
+            "the server directory was upgraded from format {} to {}: an older \
+             graphersal-server no longer opens it; the old files are kept in {}",
+            done.from,
+            done.to,
+            done.backup.display()
+        )));
+    }
     if let Some(unclean) = running.unclean_shutdown() {
         out.push(warning_row(format!(
             "UNCLEAN SHUTDOWN: {}; the databases it had open are loaded again and checked \
@@ -161,6 +171,11 @@ fn sections(running: &Running, config: Option<&ServerConfig>) -> Vec<Section> {
     server.row(
         "version",
         format!("{} (EXPERIMENTAL)", env!("CARGO_PKG_VERSION")),
+    );
+    server.row(
+        "format",
+        crate::dir_format::describe(running.dir())
+            .unwrap_or_else(|| crate::dir_format::supported_format().to_string()),
     );
     let reach = match running.exposure() {
         Exposure::Network => "REACHABLE FROM THE NETWORK",
@@ -318,7 +333,29 @@ fn sections(running: &Running, config: Option<&ServerConfig>) -> Vec<Section> {
             format!("graphersal-server db verify --all --dir {dir_arg}"),
         );
     }
-    vec![server, unclean, databases, problems, models, mcp]
+    let mut upgrade = Section::new("Directory upgrade");
+    if let Some(done) = running.directory_upgrade() {
+        upgrade.row(
+            "upgraded",
+            format!(
+                "format {} -> {} at this start{}",
+                done.from,
+                done.to,
+                if done.resumed {
+                    " (an interrupted upgrade, undone and run again)"
+                } else {
+                    ""
+                }
+            ),
+        );
+        upgrade.unwrapped("old files", done.backup.display().to_string());
+        upgrade.row(
+            "undo",
+            "stop the server, copy the old files back (the book's troubleshooting: \"Undo a \
+             directory upgrade\"), run the older graphersal-server",
+        );
+    }
+    vec![server, upgrade, unclean, databases, problems, models, mcp]
 }
 
 /// The start-block rows of the access and HTTP modes of `config`: access control, the public

@@ -1,0 +1,22 @@
+# graphersal-server access: users (only SHA-256 hashes of their tokens), roles and grants.
+# Written by the server and its console (atomically); a token is shown once, when it is made.
+# grant: subject = "user:<name>" | "anonymous", database = <name> | <alias> | "*", level = "read" | "write" (a grant on an alias reaches its current database, only through the alias).
+
+[users.admin]
+roles = ["admin"]
+token_sha256 = "0a403347b181e6e19fb780b152952fb5bbac2dbd2d8bafd18197288b369636c6"
+token_last4 = "ed2b"
+
+[users.alice]
+token_sha256 = "17e1f43c080489b88bb9242ffe0f7fe5a2f1933d9ab050d0f080f4c9eda386dc"
+token_last4 = "b913"
+
+[[grant]]
+subject = "user:alice"
+database = "current"
+level = "read"
+
+[[grant]]
+subject = "user:alice"
+database = "over"
+level = "write"

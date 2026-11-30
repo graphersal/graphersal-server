@@ -14,8 +14,9 @@
 //! - [`check`] runs before `serve` and every console command (offline and through a running
 //!   server with the operator token): the directory, `server.toml`, `aliases.toml` and `mcp.toml` must be
 //!   owned by the process's effective user and not writable by group or others; the secrets
-//!   (`access.toml`, `server.run`, `sessions/` and its files) must be owned by it and neither
-//!   readable nor writable by group or others. A missing file is fine. A refusal is
+//!   (`access.toml`, `server.run`, `sessions/` and its files, `upgrades/`: the copies of the
+//!   directory format upgrades) must be owned by it and neither readable nor writable by group
+//!   or others. A missing file is fine. A refusal is
 //!   [`ServerError::InsecureDir`], naming the exact `chmod`/`chown` commands. `root` on a
 //!   directory owned by another user is refused too (run as the owner: `sudo -u OWNER ...`).
 //! - The console's `--token` path sends a command to a running server with a user's admin
@@ -132,6 +133,8 @@ fn checked_paths(dir: &ServerDir) -> Result<Vec<(PathBuf, Kind)>, ServerError> {
         (dir.access_path(), Kind::SecretFile),
         (dir.run_path(), Kind::SecretFile),
         (dir.sessions(), Kind::SecretDir),
+        // The copies the directory format upgrades made: `access.toml` among them.
+        (dir.upgrades(), Kind::SecretDir),
     ];
     let sessions = dir.sessions();
     match fs::read_dir(&sessions) {

@@ -61,6 +61,7 @@ pub fn server_backup(
         .with_os_user(crate::security::os_user());
     match Admin::open_offline(dir) {
         Ok((admin, _lock)) => {
+            let directory_upgrade = admin.directory_upgrade().cloned();
             let made = admin
                 .with_audit(audit)
                 .server_backup_to_file(with_databases, out)?;
@@ -68,6 +69,7 @@ pub fn server_backup(
                 body: answer_json(&made, out),
                 via: Via::Directory,
                 server_url: None,
+                directory_upgrade,
             })
         }
         Err(ServerError::Locked { .. }) => download(server_info(dir)?, out, with_databases),
@@ -183,6 +185,7 @@ fn download(server: RunInfo, out: &Path, with_databases: bool) -> Result<Outcome
         }),
         via: Via::Server(address),
         server_url: Some(server.url),
+        directory_upgrade: None,
     })
 }
 

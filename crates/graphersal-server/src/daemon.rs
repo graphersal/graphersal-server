@@ -137,6 +137,9 @@ pub fn start(
     crate::security::check(&ServerDir::new(dir))?;
     let root = std::path::absolute(dir).map_err(|err| ServerError::io("resolve", dir, err))?;
     let dir = ServerDir::open(&root)?;
+    // A newer directory format is refused here, not in the log of a detached server; an older
+    // one is upgraded by the `serve` it starts.
+    crate::dir_format::check(&dir)?;
     let lock = match ServerLock::acquire(&dir) {
         Ok(lock) => lock,
         Err(ServerError::Locked { .. }) => return Err(already_running(&dir)),
@@ -616,6 +619,9 @@ pub fn stop_with_token(
 pub fn status(dir: &Path) -> Result<Status, ServerError> {
     crate::security::check(&ServerDir::new(dir))?;
     let dir = ServerDir::open(dir)?;
+    // A newer directory format is refused; an older one is reported (upgraded by the next
+    // start, never by a status).
+    crate::dir_format::check(&dir)?;
     let log = Some(dir.log_path()).filter(|path| path.is_file());
     if !ServerLock::is_held(&dir)? {
         let stale = RunInfo::read(&dir).ok().flatten().map(without_token);

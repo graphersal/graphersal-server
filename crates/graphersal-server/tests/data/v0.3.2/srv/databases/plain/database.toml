@@ -1,0 +1,10 @@
+kind = "plain"
+role = "normal"
+auto_load = true
+read_only = false
+created = "2026-11-30T15:20:41Z"
+description = "a plain database of the 0.3.2 fixture"
+durability = "interval-100"
+
+[limits.query]
+max_operations = 1000000

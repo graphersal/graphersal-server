@@ -260,6 +260,20 @@ pub enum ServerError {
         /// What is wrong with it.
         message: String,
     },
+    /// The server directory has a format this binary does not open ([`crate::dir_format`]):
+    /// written by a newer graphersal-server (`found > supported`), or older than the oldest
+    /// format it upgrades (`found < min`). Nothing was changed.
+    #[non_exhaustive]
+    DirectoryFormat {
+        /// The server directory.
+        dir: PathBuf,
+        /// Its format (`server.toml`'s `format`; absent = 1).
+        found: u32,
+        /// The oldest format this binary upgrades.
+        min: u32,
+        /// The format this binary writes (the newest it opens).
+        supported: u32,
+    },
     /// The running server refused an admin request (the console's admin client): its answer.
     #[non_exhaustive]
     Remote {
@@ -418,6 +432,30 @@ impl fmt::Display for ServerError {
                 "cannot restore the server backup {}: {message}; nothing was restored",
                 path.display()
             ),
+            ServerError::DirectoryFormat {
+                dir,
+                found,
+                min,
+                supported,
+            } => {
+                let range = if min == supported {
+                    format!("format {supported}")
+                } else {
+                    format!("formats {min} to {supported}")
+                };
+                let why = if found > supported {
+                    "it was written by a newer graphersal-server"
+                } else {
+                    "it is older than this graphersal-server upgrades"
+                };
+                write!(
+                    f,
+                    "refused: the server directory {} has format {found}; {why} (graphersal-server \
+                     {} reads {range})",
+                    dir.display(),
+                    env!("CARGO_PKG_VERSION")
+                )
+            }
             ServerError::Conflict { what, revision } => write!(
                 f,
                 "the {what} changed by someone else since you read them (now revision \

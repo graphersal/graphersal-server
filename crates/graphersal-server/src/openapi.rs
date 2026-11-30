@@ -454,6 +454,8 @@ pub fn offline_spec(
     db: Option<&str>,
     server: Option<&str>,
 ) -> Result<Value, ServerError> {
+    // A look never upgrades: an older directory format is refused with a help.
+    crate::dir_format::require_current(dir)?;
     let config = dir.load_config()?;
     let base = offline_base_url(&config, server);
     let Some(name) = db else {

@@ -224,6 +224,8 @@ impl Admin {
             format: FORMAT.to_string(),
             format_version: FORMAT_VERSION,
             server_version: env!("CARGO_PKG_VERSION").to_string(),
+            // The source is open through an admin: upgraded to the current format already.
+            directory_format: crate::dir_format::format_of(&dir)?,
             created_at: utc_now(),
             source_dir: dir_name(&dir),
             with_databases,

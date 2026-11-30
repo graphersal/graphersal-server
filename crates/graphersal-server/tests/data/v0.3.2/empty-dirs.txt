@@ -1,0 +1,6 @@
+backups/jobs
+databases/frozen/store/wal
+databases/over/store/wal
+databases/plain/store/wal
+imports
+models/blobs

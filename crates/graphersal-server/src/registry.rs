@@ -235,7 +235,10 @@ impl Registry {
     /// [`Self::scan`] without its cleaning (`tmp/`, stale temporary files): a look at the
     /// directory that is safe while a server runs on it (`graphersal-server openapi`). Never
     /// writes.
+    /// A directory whose format is not this binary's ([`crate::dir_format::require_current`]:
+    /// newer, or older and not upgraded yet) is refused: a look never upgrades.
     pub fn peek(dir: &ServerDir) -> Result<Arc<Registry>, ServerError> {
+        crate::dir_format::require_current(dir)?;
         Self::scan_with(dir, false)
     }
 

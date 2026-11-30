@@ -44,6 +44,7 @@ pub mod console;
 mod control;
 pub mod daemon;
 pub mod database;
+pub mod dir_format;
 pub mod durability;
 pub mod error;
 pub mod layout;
@@ -91,6 +92,7 @@ pub use config::{
     Limits, McpConfig, PublicScheme, ServerConfig, SessionsConfig,
 };
 pub use database::{DatabaseConfig, DatabaseKind, DatabaseRole};
+pub use dir_format::DirectoryUpgrade;
 pub use error::ServerError;
 pub use layout::{InitReport, ServerDir};
 pub use limits::{DatabaseLimits, QueryLimits};

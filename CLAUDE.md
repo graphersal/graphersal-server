@@ -555,6 +555,37 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `config_commands_offline_and_through_a_server`, `init_takes_server_toml_from_a_file_and_set_values`,
   `ui/tests/server-settings.test.mjs`. Docs: `book/src/reference/configuration.md` (Read column
   live/load/create/restart, "Changing server.toml at runtime", "Server defaults and inheritance").
+- `dir_format` (public): the server directory's ONE format version = top-level `format` of
+  `server.toml` (`FORMAT_KEY`; absent = 1, the layout up to 0.3.x; written only from format 2
+  on: `init` stamps a new directory when `CURRENT_FORMAT > 1`; `ServerConfig::format`, not a
+  setting: `server_settings` keeps it (line patch and rewrite), `--set format=` is an unknown
+  key, `init --config` refuses another value). `CURRENT_FORMAT` 1, `MIN_FORMAT` 1, `UPGRADES`
+  (`Migration {from, what, files, run}`, empty today), `REVIEWED_FOR` + test
+  `the_upgrade_table_covers_every_format`. Newer (or older than MIN) = `ServerError::DirectoryFormat
+  {dir, found, min, supported}` (help in `console::error_text`): `ServerConfig::parse` refuses a
+  newer `format` first, `check(dir)` in `serve::start` (before the lock), `Admin::open_offline`,
+  `daemon::start`/`status`, `require_current` (older refused too) in `Registry::peek` and
+  `openapi::offline_spec`; `daemon::stop` does not check. Older = `upgrade(dir, &lock, audit)`
+  under the server lock BEFORE `load_config`/scan in `serve::start` (`Running::directory_upgrade`,
+  start block warning + section "Directory upgrade", `ServerFacts` -> `GET /api/admin/server`
+  `directoryFormat`) and `Admin::open_offline` (`Admin::directory_upgrade`, `console::Outcome::
+  directory_upgrade`, `main.rs` `note_upgrade` = `console::upgrade_note` on stderr); the server
+  backup restore uses `Admin::open_offline_as_is` and upgrades at its END; manifest
+  `directoryFormat` (serde default 1), newer refused even with `--force-version`. Sequence:
+  `.partial-*` staging removed, copy of `files` + `server.toml` into `upgrades/<from>-<to>-<stamp>/`
+  (modes kept, `upgrade.json` record running, staging renamed), migrations, `format` written LAST
+  (`stamp_text`), record done, audit `DirectoryUpgraded`. Crash before the stamp: the next open
+  puts the copied files back, removes `absent`, re-runs (migrations need not be idempotent; only
+  their listed files). `last_upgrade`, `describe` (status rows "directory format", "last
+  upgrade"; `status_json_of` `directoryFormat.upgradePending`). `upgrades/` is a `security`
+  SecretDir and in the server backup's `EXCLUDED`. Tests: `dir_format::tests` (cfg(test)
+  `testing::use_plan(PLAN_2|PLAN_3)` thread-local plan, `fail_at(FailAt::..)`, test migrations
+  `TO_2`/`TO_3`), `ops_server_backup_tests.rs` `the_directory_format_is_recorded_*`,
+  `server_settings::tests::the_directory_format_is_kept_*`, `tests/dir_format_tests.rs` (the
+  golden fixture `tests/data/v0.3.2/srv` written by 0.3.2 via `make.sh <0.3.2 binary>` (run by
+  hand, never downloads; `README.md`, `empty-dirs.txt`); newer refused by every command). Book:
+  `reference/server_directory.md` "Format version", `troubleshooting.md` "The server directory
+  was written by a newer graphersal-server", "Undo a directory upgrade".
 - `server_backup` (round 3 B-CONF, public): the backup of the whole server in ONE ZIP and its
   restore into a NEW directory. Container `archive` (private: stored entries, zip64 always,
   CRC-32 + SHA-256 (`ring`) per entry; `ZipWriter::add_bytes/add_file/finish`, one-pass
@@ -1000,6 +1031,10 @@ mdbook build book                            # the book (book/CLAUDE.md); must b
   report locks are leaves; the `server.open` writer reads the loader's state inside its own
   lock, so it is never taken while the loader's state lock is held). A new runtime writer goes
   into the inventory of `book/src/reference/server_directory.md`; a new editable shared object gets a revision.
+- A change to the meaning or shape of a server directory file bumps `dir_format::CURRENT_FORMAT`
+  and adds an `UPGRADES` row with a migration and a test against the golden fixture
+  (`tests/data/v0.3.2/`, `tests/dir_format_tests.rs`); tests stay static (they copy the fixture,
+  never download or run another binary).
 - Tokens and session ids: only hashes at rest, never logged (`Secret`'s `Debug` is redacted;
   audit events show `token_last4` only).
 - Access is enforced by the router (B3, module docs of `router.rs`): authentication right after
