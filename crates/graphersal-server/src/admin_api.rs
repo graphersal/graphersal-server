@@ -4,7 +4,7 @@
 //! | Method | Path | Body | Answer |
 //! |---|---|---|---|
 //! | GET | `databases` | | `200 {"databases": [entry...], "aliases": {alias: database}, "aliasesRevision", "problems": [text...], "newDatabases": {"autoLoad", "readOnly", "durability", "mcp"}}` (`newDatabases`: what a create or import gets when it does not say) |
-//! | POST | `databases` | `{"name", "kind"?, "role"?, "base"?, "schema"?, "description"?, "autoLoad"?, "readOnly"?, "mcp"?}` | `201` entry |
+//! | POST | `databases` | `{"name", "kind"?, "role"?, "base"?, "schema"?, "description"?, "autoLoad"?, "readOnly"?, "mcp"?, "models"?: [repo...], "defaultModel"?}` | `201` entry (`models`/`defaultModel`: embedding models of the shared models put into the new plain Store before it appears, [`crate::ops::CreateSpec::with_models`]; `400` for a layer or base, `404` a repository the shared models lack) |
 //! | GET | `databases/<name>` | | `200` entry (`<name>` may be an alias); `ETag` = its `revision` |
 //! | DELETE | `databases/<name>` | | `200 {"name", "trash", "grantsRemoved"}` (its grants go with it) |
 //! | POST | `databases/<name>/clone` | `{"name", "mcp"?}` | `201` entry of the clone |
@@ -13,6 +13,7 @@
 //! | POST | `databases/<name>/promote` | | `200` entry (now `role: base`, read-only; one way) |
 //! | POST | `databases/<name>/reset-layer` | `{"confirm": true}` | `200` entry + `"base"`, `"discarded"` (`{"added", "modified", "removed"}`, each `{"vertices", "edges"}`), `"schemaReset"`, `"definitionsReset"`, `"jobsKept"`, `"inPlace"`: a layer's changes discarded in one commit of its own Store ([`crate::ops::Admin::reset_layer`]); `400` without the confirmation, `409` for a plain, base or failed database |
 //! | PUT | `databases/<name>/default-model` | `{"model": "<repo>" \| null}` | `200` entry + `"defaultModel"`, `"previousDefaultModel"`, `"changed"` (`false`: it was the default already), `"loaded"` (a loaded database's next queries use it at once), `"models"` (the repositories its Store holds): the default embedding model of a plain database, one commit of its Store ([`crate::ops::Admin::set_default_model`]); `400` a model it does not hold, `409` a layer, base, read-only database or one being loaded |
+//! | POST | `databases/<name>/models` | `{"repo", "default"?: bool}` | `200` entry + `"model"`, `"attached"` (`false`: its Store held it already), `"defaultChanged"`, `"changed"` (either), `"defaultModel"`, `"loaded"` (a loaded database's open Store took it: its next queries can use it), `"models"`, `"warnings"`: an embedding model of the shared models added to a plain database's Store, optionally made its default ([`crate::ops::Admin::attach_model`]); `404` a repository the shared models lack (the help names those they hold), `409` a layer, base, read-only database or one being loaded |
 //! | PUT | `databases/<name>/read-only` | `{"readOnly": bool, "revision"?}` | `200` entry |
 //! | PUT | `databases/<name>/auto-load` | `{"autoLoad": bool, "revision"?}` | `200` entry |
 //! | POST | `databases/<name>/backup` | | `201` backup |
@@ -228,7 +229,10 @@ pub(crate) fn route(
                     Response::json(201, &with_mcp(admin, answer, &entry.name))
                 })
                 .map_err(|err| {
-                    let help = name_taken_help(&err);
+                    let help = match err {
+                        ServerError::ModelNotFound { .. } => Some(shared_models_help(admin)),
+                        _ => name_taken_help(&err),
+                    };
                     (err, help)
                 })
         }
@@ -341,6 +345,16 @@ pub(crate) fn route(
                 .map(|done| Response::json(200, &default_model_json(&done)))
                 .map_err(|err| {
                     let help = default_model_help(name, &err);
+                    (err, help)
+                })
+        }
+        (Method::Post, ["databases", name, "models"]) => {
+            let body: AttachModelBody = body_of(request)?;
+            admin
+                .attach_model(name, &body.repo, body.default)
+                .map(|done| Response::json(200, &attach_model_json(&done)))
+                .map_err(|err| {
+                    let help = attach_model_help(admin, name, &err);
                     (err, help)
                 })
         }
@@ -565,7 +579,8 @@ pub(crate) fn route(
                 "databases",
                 _,
                 "clone" | "load" | "unload" | "promote" | "read-only" | "auto-load" | "backup"
-                | "backups" | "restore" | "export" | "runs" | "reset-layer" | "default-model",
+                | "backups" | "restore" | "export" | "runs" | "reset-layer" | "default-model"
+                | "models",
             ],
         )
         | (_, ["databases", _, "runs", "cancel"])
@@ -1008,6 +1023,12 @@ struct CreateBody {
     /// Offer the new database to MCP (`None`: the server's default).
     #[serde(default)]
     mcp: Option<bool>,
+    /// Embedding models (repositories) from the shared models.
+    #[serde(default)]
+    models: Option<Vec<String>>,
+    /// The default model (one of `models`, or one the shared models hold).
+    #[serde(default)]
+    default_model: Option<String>,
 }
 
 impl CreateBody {
@@ -1031,7 +1052,9 @@ impl CreateBody {
         .with_description(self.description.unwrap_or_default())
         .with_auto_load_opt(self.auto_load)
         .with_read_only_opt(self.read_only)
-        .with_mcp(self.mcp);
+        .with_mcp(self.mcp)
+        .with_models(self.models.unwrap_or_default())
+        .with_default_model(self.default_model.filter(|repo| !repo.trim().is_empty()));
         spec.schema = self.schema.filter(|schema| !schema.is_null());
         spec
     }
@@ -1071,6 +1094,15 @@ struct ResetLayerBody {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct DefaultModelBody {
     model: Value,
+}
+
+/// `POST databases/<name>/models`: a model of the shared models, optionally the default.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct AttachModelBody {
+    repo: String,
+    #[serde(default)]
+    default: bool,
 }
 
 #[derive(Deserialize)]
@@ -1298,11 +1330,55 @@ fn default_model_json(done: &crate::ops::DefaultModelSet) -> Value {
     entry
 }
 
+/// The answer of `POST databases/<name>/models`: the entry + `model`, `attached`,
+/// `defaultChanged`, `changed` (either), `defaultModel`, `loaded`, `models`, `warnings`.
+fn attach_model_json(done: &crate::ops::ModelAttached) -> Value {
+    let mut entry = entry_json(&done.entry, None);
+    entry["model"] = json!(done.repo);
+    entry["attached"] = json!(done.attached);
+    entry["defaultChanged"] = json!(done.default_changed);
+    entry["changed"] = json!(done.attached || done.default_changed);
+    entry["defaultModel"] = json!(done.default_model);
+    entry["loaded"] = json!(done.loaded);
+    entry["models"] = json!(done.models);
+    entry["warnings"] = json!(done.warnings);
+    entry
+}
+
+/// The help of a refused attach: the shared models' repositories for one they lack, else the
+/// default model's helps.
+fn attach_model_help(admin: &Admin, name: &str, err: &ServerError) -> Option<String> {
+    match err {
+        ServerError::ModelNotFound { .. } => Some(shared_models_help(admin)),
+        _ => default_model_help(name, err),
+    }
+}
+
+/// The repositories the shared models hold, for a refusal naming one they lack.
+fn shared_models_help(admin: &Admin) -> String {
+    let repos: std::collections::BTreeSet<String> = admin
+        .models_index()
+        .map(|index| index.models.into_iter().filter_map(|m| m.repo).collect())
+        .unwrap_or_default();
+    if repos.is_empty() {
+        "the shared models hold no model yet; add one: POST /api/admin/models {\"path\": \
+         \"<model directory, .tar or .gsnap>\"} or POST /api/admin/models/download {\"repo\": \"<repo>\"}"
+            .to_string()
+    } else {
+        format!(
+            "the shared models hold: {}; GET /api/admin/models lists them",
+            repos.into_iter().collect::<Vec<_>>().join(", ")
+        )
+    }
+}
+
 /// The help of a refused default-model change.
 fn default_model_help(name: &str, err: &ServerError) -> Option<String> {
     match err {
         ServerError::InvalidInput { .. } => Some(format!(
-            "GET /api/admin/databases/{}/settings lists the models its Store holds",
+            "GET /api/admin/databases/{0}/settings lists the models its Store holds; give it a \
+             model of the shared models: POST /api/admin/databases/{0}/models {{\"repo\": \
+             \"<repo>\", \"default\": true}}",
             fold(name)
         )),
         ServerError::Refused { message, .. } if message.starts_with("it is read-only") => {

@@ -170,6 +170,9 @@ pub(crate) struct Manifest {
     pub(crate) repo: Option<String>,
     pub(crate) identity: Option<String>,
     pub(crate) license: Option<String>,
+    /// Where its `LICENSE` came from: `file` (the repository's), `template` (written by the
+    /// engine from the licence the card names), `none`.
+    pub(crate) license_text: Option<String>,
 }
 
 /// The `models/` directory of a server directory (module docs).
@@ -537,6 +540,24 @@ impl ModelsDir {
         repo: &str,
         identity: Option<&str>,
     ) -> Result<(), String> {
+        self.import_files_with(repo, identity, &mut |source, options| {
+            Store::import_model_dir(store_dir, source, options).map(drop)
+        })
+    }
+
+    /// The import of the repository `repo`'s model from `models/` by `import` (the closed
+    /// Store's `import_model_dir` or an open Store's `import_model`): its blob's files unpacked
+    /// into `tmp/` (removed afterwards), the import options carrying the repository and the
+    /// licence of its manifest.
+    fn import_files_with(
+        &self,
+        repo: &str,
+        identity: Option<&str>,
+        import: &mut dyn FnMut(
+            ModelSource,
+            ImportModelOptions,
+        ) -> Result<(), graphersal::persist::PersistError>,
+    ) -> Result<(), String> {
         let Some((blob, manifest)) = self.blob_of(repo, identity)? else {
             return Err(format!("models/ has no model of '{repo}'"));
         };
@@ -552,12 +573,119 @@ impl ModelsDir {
                 if let Some(license) = manifest.license.filter(|l| l != "unknown") {
                     options = options.with_license(license);
                 }
-                Store::import_model_dir(store_dir, ModelSource::Dir(unpacked.clone()), options)
-                    .map(drop)
+                import(ModelSource::Dir(unpacked.clone()), options)
                     .map_err(|err| format!("cannot import the model '{repo}': {err}"))
             });
         let _ = fs::remove_dir_all(&unpacked);
         result
+    }
+
+    /// Imports the repository `repo`'s model from `models/` into the OPEN Store `store` (its
+    /// directory `store_dir`) of a loaded plain database (`Admin::attach_model`): the engine's
+    /// `Store::import_model`, ONE commit whose hook rebuilds the graph's model registry, so the
+    /// database's next queries can use the model. The shared blob is hard-linked into the
+    /// Store's `blobs/` FIRST, under the name the import writes (the engine keeps a blob of
+    /// the same content that is there already): the served Store's files are never renamed
+    /// over. When the import wrote another blob (other bytes), the link is removed again and
+    /// the new blob is linked INTO `models/` (a file of the Store gains a name; nothing of it
+    /// is replaced). Answers the warnings (a link that failed: the Store keeps its own copy).
+    ///
+    /// `Err`: the import's failure as text (nothing was committed).
+    pub(crate) fn attach_to_open(
+        &self,
+        store: &Store,
+        store_dir: &Path,
+        repo: &str,
+    ) -> Result<Vec<String>, String> {
+        let mut warnings = Vec::new();
+        let placed = self.place_link(store_dir, repo, &mut warnings)?;
+        let imported = self.import_files_with(repo, None, &mut |source, options| {
+            store.import_model(source, options).map(drop)
+        });
+        let held = store
+            .models()
+            .ok()
+            .and_then(|models| models.into_iter().find(|m| m.repo == repo))
+            .map(|m| m.blob_hash);
+        if let Some(placed) = &placed
+            && (imported.is_err() || held.as_deref() != Some(placed.0.as_str()))
+        {
+            // Not the blob the import kept: an orphan otherwise (the next prune's).
+            let _ = fs::remove_file(&placed.1);
+        }
+        imported?;
+        if let Some(hash) = held.filter(|h| is_hash(h)) {
+            let _guard = MODELS_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+            let path = store_dir.join("blobs").join(&hash[..2]).join(&hash);
+            let shared = self.blob_path(&hash);
+            if shared.exists() {
+                if cfg!(unix) && !same_file(&shared, &path) {
+                    warnings.push(format!(
+                        "blob {hash} of {}: the database keeps its own copy (the shared copy \
+                         is linked at its next adoption, when it is not loaded)",
+                        store_dir.display()
+                    ));
+                }
+            } else if let Ok(meta) = fs::metadata(&path) {
+                // A new blob: `models/` takes a name of the Store's file.
+                match self.adopt_one(&hash, &path, meta.len()) {
+                    Ok(Adopted::Linked) => {}
+                    Ok(Adopted::Copied(why)) => warnings.push(format!(
+                        "blob {hash}: copied into models/, not linked ({why})"
+                    )),
+                    Err(why) => warnings.push(format!("blob {hash}: not shared: {why}")),
+                }
+            }
+        }
+        for warning in &warnings {
+            tracing::warn!(target: "graphersal_server", "{warning}");
+        }
+        Ok(warnings)
+    }
+
+    /// Hard-links the shared blob of the repository `repo` into the Store's `blobs/` under its
+    /// own name, when the Store lacks that file: `Some((hash, path))` of the new link. A link
+    /// that fails is a warning (the import writes its own copy).
+    fn place_link(
+        &self,
+        store_dir: &Path,
+        repo: &str,
+        warnings: &mut Vec<String>,
+    ) -> Result<Option<(String, PathBuf)>, String> {
+        let _guard = MODELS_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let Some((blob, _)) = self.blob_of(repo, None)? else {
+            return Err(format!("models/ has no model of '{repo}'"));
+        };
+        let Some(hash) = blob
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .filter(|h| is_hash(h))
+        else {
+            return Ok(None);
+        };
+        let parent = store_dir.join("blobs").join(&hash[..2]);
+        let target = parent.join(&hash);
+        if target.exists() {
+            return Ok(None);
+        }
+        let linked = fs::create_dir_all(&parent).and_then(|()| {
+            let tmp = tmp_name(&store_dir.join("blobs"), &hash);
+            self.link(&blob, &tmp)?;
+            fs::rename(&tmp, &target).inspect_err(|_| {
+                let _ = fs::remove_file(&tmp);
+            })
+        });
+        match linked {
+            Ok(()) => Ok(Some((hash, target))),
+            Err(err) => {
+                warnings.push(format!(
+                    "blob {hash} of {}: copied, not linked ({err}): the file system has no hard \
+                     links here, no disk saving",
+                    store_dir.display()
+                ));
+                Ok(None)
+            }
+        }
     }
 }
 
@@ -741,12 +869,17 @@ pub(crate) fn manifest_of(path: &Path) -> io::Result<Option<Manifest>> {
         repo: text("repo").filter(|r| !r.is_empty()),
         identity: text("identity"),
         license: text("license"),
+        license_text: text("license_text"),
     }))
 }
 
 /// Unpacks the model blob at `blob` into the new directory `dir`: every file (plain names
-/// only), its manifest as the directory manifest [`DIR_MANIFEST`].
+/// only), its manifest as the directory manifest [`DIR_MANIFEST`]. A `LICENSE` the engine
+/// wrote from a template (manifest `license_text = "template"`) is left out: the import
+/// writes it again, so the blob it makes has the same bytes as `blob` (with the file, the
+/// engine would record `license_text = "file"`: another blob of the same model).
 fn unpack(blob: &Path, dir: &Path) -> io::Result<()> {
+    let template = manifest_of(blob)?.and_then(|m| m.license_text).as_deref() == Some("template");
     let mut file = File::open(blob)?;
     let entries = tar_entries(&mut file)?;
     fs::create_dir_all(dir)?;
@@ -755,7 +888,8 @@ fn unpack(blob: &Path, dir: &Path) -> io::Result<()> {
             && !entry.name.contains(['/', '\\'])
             && entry.name != "."
             && entry.name != ".."
-            && entry.name != DIR_MANIFEST;
+            && entry.name != DIR_MANIFEST
+            && !(template && entry.name == "LICENSE");
         if !plain {
             continue;
         }

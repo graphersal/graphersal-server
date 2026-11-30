@@ -10,7 +10,7 @@
 //! (`{"path"}` or `{"repo"}`), `POST import?name=&role=`, `GET imports`, `GET users`, `POST users`
 //! (`{"name", "admin"}`), `POST|DELETE users/<n>/token`, `PUT users/<n>/admin` (`{"admin"}`),
 //! `PUT databases/<n>/read-only` (`{"readOnly"}`), `PUT databases/<n>/default-model`
-//! (`{"model"}`), `GET mcp`, `PUT mcp` (`{"enabled"}`), `PUT mcp/databases/<n>` (`{"exposed"}`
+//! (`{"model"}`), `POST databases/<n>/models` (`{"repo"}`), `GET mcp`, `PUT mcp` (`{"enabled"}`), `PUT mcp/databases/<n>` (`{"exposed"}`
 //! or `{"readOnly"}`), `GET|PUT|DELETE mcp/profile` and `mcp/databases/<n>/profile`, `POST
 //! mcp/preview` (`{"name"?}`).
 
@@ -137,6 +137,15 @@ fn command(method: &str, path: &str, body: Option<&Value>, dir_arg: &str) -> Opt
             Some(Value::String(repo)) => models(format!("default {} {}", word(name), word(repo))),
             _ => models(format!("default {} MODEL", word(name))),
         },
+        ("POST", ["databases", name, "models"]) => {
+            let repo = field("repo").unwrap_or_else(|| "REPO".to_string());
+            let default = if flag("default") == Some(true) {
+                " --default"
+            } else {
+                ""
+            };
+            models(format!("attach {} {repo}{default}", word(name)))
+        }
         ("GET", ["databases", name, "settings"]) => db(format!("info {}", word(name))),
         ("PUT", ["databases", name, "settings"]) => db(format!("set {} ...", word(name))),
         ("GET", ["databases", name, "export"]) => {
@@ -378,6 +387,14 @@ mod tests {
             (
                 "PUT /api/admin/databases/kb/default-model {\"model\": null}",
                 "graphersal-server models default kb --none --dir srv",
+            ),
+            (
+                "POST /api/admin/databases/kb/models {\"repo\": \"acme/tiny\"}",
+                "graphersal-server models attach kb acme/tiny --dir srv",
+            ),
+            (
+                "POST /api/admin/databases/kb/models {\"repo\": \"<repo>\", \"default\": true}",
+                "graphersal-server models attach kb REPO --default --dir srv",
             ),
             (
                 "PUT /api/admin/databases/kb/read-only {\"readOnly\": false}",

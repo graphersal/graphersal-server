@@ -100,7 +100,7 @@ pub use models::{Adoption, ModelBlob, ModelsDir, ModelsIndex};
 pub use ops::{
     Admin, BackupInfo, CreateSpec, DefaultModelSet, Deleted, DiscardedChanges, ExportSpec,
     Exported, ImportFormat, ImportSource, Imported, JobOutside, LayerResetDone, ModelAddSpec,
-    ModelAdded, ModelDownloadSpec, ModelRemoved, Restored,
+    ModelAdded, ModelAttached, ModelDownloadSpec, ModelRemoved, Restored,
 };
 pub use registry::{DatabaseEntry, DbState, Registry};
 pub use run_file::RunInfo;

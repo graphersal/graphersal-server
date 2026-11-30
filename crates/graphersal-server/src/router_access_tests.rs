@@ -5485,3 +5485,43 @@ fn mcp_directory_guidance_obeys_the_answer_limit() {
         "{block}"
     );
 }
+
+#[test]
+fn attaching_a_model_to_a_database_is_for_admins_only() {
+    let fx = fixture("access-model-attach");
+    let (alice, bob) = (fx.alice.as_str(), fx.bob.as_str());
+    let url = "/api/admin/databases/w/models";
+    let body = json!({"repo": "acme/tiny", "default": true});
+    assert_unauthorized(&post(&fx, Who::Anonymous, url, body.clone()), url);
+    assert_eq!(post(&fx, Who::Bearer(bob), url, body.clone()).status(), 404);
+    // An admin reaches the core: the shared models hold nothing yet (404 with the way to add
+    // one); a bad body is 400.
+    let refused = post(&fx, Who::Bearer(alice), url, body.clone());
+    assert_eq!(refused.status(), 404, "{}", json_of(&refused));
+    let answer = json_of(&refused);
+    assert!(
+        answer["help"]
+            .as_str()
+            .unwrap()
+            .contains("hold no model yet"),
+        "{answer}"
+    );
+    let bad = post(&fx, Who::Bearer(alice), url, json!({"model": "acme/tiny"}));
+    assert_eq!(bad.status(), 400, "{}", json_of(&bad));
+    // The create body's models: the same rules.
+    let refused = post(
+        &fx,
+        Who::Bearer(bob),
+        "/api/admin/databases",
+        json!({"name": "n", "models": ["acme/tiny"]}),
+    );
+    assert_eq!(refused.status(), 404);
+    let refused = post(
+        &fx,
+        Who::Bearer(alice),
+        "/api/admin/databases",
+        json!({"name": "n", "models": ["acme/tiny"]}),
+    );
+    assert_eq!(refused.status(), 404, "{}", json_of(&refused));
+    assert!(fx.loader.registry().get("n").is_err());
+}

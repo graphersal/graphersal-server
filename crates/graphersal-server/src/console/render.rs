@@ -300,6 +300,7 @@ fn render_with(command: &DbCommand, answer: &Value, dir: &Path, server: Option<&
         DbCommand::ModelsDownload { .. } => render_models_download(&answer["download"], &dir_arg),
         DbCommand::ModelsDownloadCancel => render_download_cancel(answer),
         DbCommand::ModelsDefault { .. } => render_default_model(answer),
+        DbCommand::ModelsAttach { .. } => render_attach_model(answer),
         DbCommand::ModelsRemove { .. } => Note::new(format!(
             "Removed model '{}' from the shared models",
             s("model")
@@ -2445,6 +2446,49 @@ fn render_default_model(answer: &Value) -> String {
     note.text()
 }
 
+/// `models attach NAME REPO [--default]`.
+fn render_attach_model(answer: &Value) -> String {
+    let name = answer["name"].as_str().unwrap_or_default();
+    let repo = answer["model"].as_str().unwrap_or_default();
+    let attached = answer["attached"] == Value::Bool(true);
+    let headline = if attached {
+        format!("Added the model {repo} to '{name}'")
+    } else {
+        format!("'{name}' holds the model {repo} already")
+    };
+    let models: Vec<&str> = answer["models"]
+        .as_array()
+        .map(|m| m.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let mut note = Note::new(headline);
+    if !models.is_empty() {
+        note = note.detail("models", models.join(", "));
+    }
+    let default = answer["defaultModel"].as_str().unwrap_or("none");
+    note = if answer["defaultChanged"] == Value::Bool(true) {
+        note.detail("default", format!("{default} (changed now)"))
+    } else {
+        note.detail("default", default)
+    };
+    if attached || answer["defaultChanged"] == Value::Bool(true) {
+        let applies = if answer["loaded"] == Value::Bool(true) {
+            "at once: its next queries can use it"
+        } else {
+            "at its next load"
+        };
+        note = note.detail("applies", applies);
+    }
+    for warning in answer["warnings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        note = note.detail("warning", warning);
+    }
+    note.text()
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -2744,6 +2788,33 @@ mod tests {
         assert!(text.starts_with("'kb' has no default model now"), "{text}");
         assert!(text.contains("at its next load"), "{text}");
         assert!(text.contains("hash-ngram/1"), "{text}");
+    }
+
+    #[test]
+    fn the_attach_model_answer_names_the_models_the_default_and_when_it_applies() {
+        let command = DbCommand::ModelsAttach {
+            name: "kb".to_string(),
+            repo: "acme/tiny".to_string(),
+            default: true,
+        };
+        let answer = json!({"name": "kb", "model": "acme/tiny", "attached": true,
+            "defaultChanged": true, "defaultModel": "acme/tiny", "loaded": false,
+            "models": ["acme/tiny"], "warnings": []});
+        assert_eq!(
+            render(&command, &answer, &dir()),
+            "Added the model acme/tiny to 'kb'\n  models:  acme/tiny\n  default: acme/tiny \
+             (changed now)\n  applies: at its next load"
+        );
+        let held = json!({"name": "kb", "model": "acme/tiny", "attached": false,
+            "defaultChanged": false, "defaultModel": null, "loaded": true,
+            "models": ["acme/tiny"]});
+        let text = render(&command, &held, &dir());
+        assert!(
+            text.starts_with("'kb' holds the model acme/tiny already"),
+            "{text}"
+        );
+        assert!(text.contains("default: none"), "{text}");
+        assert!(!text.contains("applies"), "{text}");
     }
 
     #[test]

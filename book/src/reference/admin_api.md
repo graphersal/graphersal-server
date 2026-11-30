@@ -135,7 +135,7 @@ A `failed` database whose `database.toml` cannot be read has only `name`, `state
 | Method | Path | Body | Answer |
 |---|---|---|---|
 | GET | `/api/admin/databases` | | `200 {"databases": [entry...], "aliases": {alias: database}, "aliasesRevision", "problems": [string...], "newDatabases": {"autoLoad", "readOnly", "durability", "mcp"}}` (rows sorted by name, alias rows included; `newDatabases`: what a create or import gets when it does not say: `server.toml [defaults]` and `mcp.toml expose_new`) |
-| POST | `/api/admin/databases` | `{"name", "kind"?, "role"?, "base"?, "schema"?, "description"?, "autoLoad"?, "readOnly"?, "mcp"?}` (`autoLoad`/`readOnly` left out: `server.toml [defaults]`) | `201` entry (state `unloaded`) + `"mcpExposed"` |
+| POST | `/api/admin/databases` | `{"name", "kind"?, "role"?, "base"?, "schema"?, "description"?, "autoLoad"?, "readOnly"?, "mcp"?, "models"?, "defaultModel"?}` (`autoLoad`/`readOnly` left out: `server.toml [defaults]`; `models`/`defaultModel`: [Give a database a model](#give-a-database-a-model)) | `201` entry (state `unloaded`) + `"mcpExposed"` |
 | GET | `/api/admin/databases/<name>` | | `200` entry (`<name>` may be an alias: an alias row); `ETag`: its `revision` |
 | DELETE | `/api/admin/databases/<name>` | | `200 {"name", "trash": "trash/<name>-<UTC time>", "grantsRemoved"}` (every grant on the database goes with it; a restore does not bring them back) |
 | POST | `/api/admin/databases/<name>/clone` | `{"name", "mcp"?}` | `201` entry of the new database + `"mcpExposed"` |
@@ -146,6 +146,7 @@ A `failed` database whose `database.toml` cannot be read has only `name`, `state
 | PUT | `/api/admin/databases/<name>/read-only` | `{"readOnly": bool, "revision"?}` | `200` entry (with its new `revision`) |
 | PUT | `/api/admin/databases/<name>/auto-load` | `{"autoLoad": bool, "revision"?}` | `200` entry (with its new `revision`) |
 | PUT | `/api/admin/databases/<name>/default-model` | `{"model": "<repo>" \| null}` | `200` entry + `"defaultModel"`, `"previousDefaultModel"`, `"changed"`, `"loaded"`, `"models"` ([The default model](#the-default-model)) |
+| POST | `/api/admin/databases/<name>/models` | `{"repo", "default"?: bool}` | `200` entry + `"model"`, `"attached"`, `"defaultChanged"`, `"changed"`, `"defaultModel"`, `"loaded"`, `"models"`, `"warnings"` ([Give a database a model](#give-a-database-a-model)) |
 | GET | `/api/admin/databases/<name>/settings` | | `200` the settings: everything about the database (see Database settings; `<name>` may be an alias; `ETag`: its `revision`) |
 | PUT | `/api/admin/databases/<name>/settings` | `{"description"?, "readOnly"?, "autoLoad"?, "durability"?, "limits"?: {key: n \| null}, "revision"?}` | `200` the settings + `"changed": [field...]` |
 | POST | `/api/admin/databases/<name>/backup` | | `201` backup |
@@ -353,6 +354,38 @@ create it again; nothing changed). Audited as `LayerReset`.
 applied at once: writes through its API and MCP endpoint are refused with a read-only error;
 a running request finishes. A base refuses `false` (`409`). `auto-load` is persisted only.
 
+### Give a database a model
+
+`POST /api/admin/databases/<name>/models` with `{"repo": "<repo>"}` adds the embedding model
+`repo` of the shared models (`models/`) to the plain database's own Store: ONE commit of its
+Store defining it, from the files of its shared blob; the blob is hard-linked to the shared copy
+afterwards (copied with a warning in `warnings` where the file system has no hard links). With
+`"default": true` the model then becomes the default model, as [The default
+model](#the-default-model) (its own commit, only when it changes). A model its Store holds
+already is not imported again (`"attached": false`).
+
+- A loaded database takes the model through its open Store: its next queries can use it
+  (`"loaded": true`).
+- An unloaded database (also `needs-model`, or offline through the console) is changed on its
+  closed Store, without loading its graph.
+
+| Status | When |
+|---|---|
+| `200` | the entry + `model`, `attached`, `defaultChanged`, `changed` (`attached` or `defaultChanged`), `defaultModel` (now), `loaded`, `models` (the repositories its Store holds now), `warnings` |
+| `400` | `repo` missing, empty or not a string; an unknown field |
+| `404` | no such database; a repository the shared models lack (help: the repositories they hold, or how to add one) |
+| `409` | a layer (its base's models serve it), a base (frozen), a read-only database (help: `PUT .../read-only {"readOnly": false}` first), one being loaded or unloaded |
+
+The create body (`POST /api/admin/databases`) takes `"models": ["<repo>", ...]` and
+`"defaultModel": "<repo>"` (one of `models`, or a repository the shared models hold: it is added
+to `models`): the models go into the new Store in `tmp/` before the database appears; `400` for a
+layer or base (before anything is built), `404` for a repository the shared models lack; a
+failure leaves no database.
+
+Audited: `database '<n>': embedding model <repo> added from the shared models` (and the default
+model's line when it changes). The console: `models attach NAME REPO [--default]`, `db create
+NAME --model REPO --default-model REPO`.
+
 ### The default model
 
 `PUT /api/admin/databases/<name>/default-model` with `{"model": "<repo>"}` makes that embedding
@@ -370,7 +403,7 @@ nothing is committed when it is the default already (`"changed": false`).
 | Status | When |
 |---|---|
 | `200` | the entry + `defaultModel` (now), `previousDefaultModel`, `changed`, `loaded`, `models` (the repositories its Store holds) |
-| `400` | `model` missing or neither a string nor `null`; a model its Store does not hold (the error names the ones it holds; help: the settings list them) |
+| `400` | `model` missing or neither a string nor `null`; a model its Store does not hold (the error names the ones it holds; help: the settings list them, and `POST .../models` adds one of the shared models) |
 | `404` | no such database |
 | `409` | a layer (its base's models serve it), a base (frozen), a read-only database (help: `PUT .../read-only {"readOnly": false}` first), one being loaded or unloaded |
 
@@ -1144,7 +1177,9 @@ above; the text names the format, the kind and the state, lists the notes and, u
 each stored job writing outside the backup root with whether it runs; `--rebase-jobs` sends
 `"rebaseJobs": true` (when a job will not run, the text prints the `db delete` and `import
 ... --rebase-jobs` commands that keep it). `models default NAME MODEL|--none` is `PUT
-databases/NAME/default-model` (`{"model": MODEL|null}`).
+databases/NAME/default-model` (`{"model": MODEL|null}`); `models attach NAME REPO [--default]`
+is `POST databases/NAME/models` (`{"repo": REPO, "default": bool}`); `db create ... --model REPO
+--default-model REPO` adds `models`/`defaultModel` to the create body.
 `import DIR --inbox FILE` sends the inbox form (`{"inbox": FILE}`), `import DIR --list` is
 `GET /api/admin/imports` (a table of name, size, kind, modified).
 

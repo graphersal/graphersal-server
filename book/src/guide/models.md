@@ -120,6 +120,40 @@ import. The Settings tab shows the last verify and the missing model.
 that neither it nor `models/` carries is refused. Add the model first and import again, or
 import it as an ordinary database, add the model, then promote it.
 
+## Give a database a model
+
+A model in the shared models is not yet part of any database. Give a plain database one of
+them (its Store gets the model in one commit; the blob is hard-linked to the shared copy, not
+copied):
+
+```bash
+graphersal-server models attach acme org/model --dir ./srv
+graphersal-server models attach acme org/model --default --dir ./srv   # ... and make it the default model
+```
+
+Or create a new database with it:
+
+```bash
+graphersal-server db create kb --model org/model --default-model org/model --dir ./srv
+```
+
+- REPO is the repository of a model `models list` shows; another is refused (`404`) and the
+  refusal names the ones the shared models hold. Add it first ([Add a model](#add-a-model)).
+- A **loaded** database takes the model through its open Store: its next queries can use it.
+  An **unloaded** one is changed on disk without loading it.
+- A model the database's Store holds already is not added again; `--default` still makes it the
+  default.
+- Refused for a layer (its base's models serve it), a base (frozen for good) and a read-only
+  database (turn read-only off, add the model, turn it on again); also while the database is
+  being loaded or unloaded. `db create` refuses `--model` for a layer or base before it builds
+  anything, and a create that fails leaves no database.
+- In the web UI: Databases tab, the row's "…" menu, "Add model…" (it lists the shared models the
+  database's Store does not hold yet, with "Make it the default model"); the "New database"
+  form's "Embedding models" picks models and a default for a new plain database.
+- The admin API: `POST /api/admin/databases/<name>/models` with `{"repo": "org/model",
+  "default": true}`, and `models`/`defaultModel` in the body of `POST /api/admin/databases`
+  ([Admin API](../reference/admin_api.md#give-a-database-a-model)).
+
 ## The default model
 
 A database's Store may hold several models; one of them can be its **default model**, the one
@@ -133,10 +167,12 @@ graphersal-server models default acme --none --dir ./srv
 ```
 
 In the web UI: Databases tab, the row's "…" menu, "Default model…" (it lists the models the
-database's Store holds). `db info acme` shows them and the default under "Store".
+database's Store holds; a Store without models offers "Add model…" instead, see [Give a database
+a model](#give-a-database-a-model)). `db info acme` shows them and the default under "Store".
 
 - MODEL is the repository of a model the database's Store holds; another is refused (`400`) and
-  the refusal names the ones it holds.
+  the refusal names the ones it holds. A model of the shared models it does not hold yet:
+  `models attach acme org/model --default`.
 - The change is one commit of the database's own Store, so it follows the Store's history
   (a rollback or a restored backup brings the earlier default back).
 - A **loaded** database changes at once: its next queries use the new default. A model already

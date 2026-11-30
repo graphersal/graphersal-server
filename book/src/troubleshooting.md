@@ -566,6 +566,26 @@ Or in the web UI: Databases tab, the row's "…" menu, "Default model…" ([The 
 model](guide/models.md#the-default-model)). A layer takes its base's default; a read-only
 database needs read-only off for the change.
 
+## A database has no embedding model
+
+`models default` (or "Default model…") answers:
+
+```text
+Error: 'kb': its Store holds no embedding model at all (asked for 'org/model')
+```
+
+The model is in the server's shared models (`models list`) but not in the database's own Store.
+Give it to the database, as its default (it may stay loaded):
+
+```bash
+graphersal-server models attach kb org/model --default --dir ./srv
+```
+
+Or in the web UI: Databases tab, the row's "…" menu, "Add model…" ([Give a database a
+model](guide/models.md#give-a-database-a-model)). When `models attach` answers "the server's
+shared models hold no model 'org/model'", add the model first (`models add` or `models
+download`, [Add a model](guide/models.md#add-a-model)); the help lists the ones they hold.
+
 ## Model blobs are copied, not linked
 
 A `linkWarning` in a model's or database's row, and a warning in the log: the file system

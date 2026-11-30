@@ -178,7 +178,9 @@ const based = (request, revision) => (typeof revision === 'string' && revision ?
  * or last Hugging Face download), startModelDownload(repo, revision?), cancelModelDownload,
  * promote(name) (no body;
  * one way: a base is frozen forever), resetLayer(name) (a layer's changes discarded, confirmed),
- * defaultModel(name, model) (the default embedding model of a plain database; null/'' = none), runs(name?) (one loaded database's queued and running runs,
+ * defaultModel(name, model) (the default embedding model of a plain database; null/'' = none),
+ * attachModel(name, repo, makeDefault?) (a model of the shared models added to a plain
+ * database's Store, optionally made its default), runs(name?) (one loaded database's queued and running runs,
  * or every loaded database's without a name), cancelRun(name, id) (the run administration: a
  * run id is unique within its database only), the users and grants: users, addUser(name,
  * admin?) (its answer carries the new token, shown once), removeUser(name), newToken(name),
@@ -233,6 +235,11 @@ export const adminRequest = Object.freeze({
   promote: (name) => ({ method: 'POST', path: `api/admin/databases/${seg(name)}/promote` }),
   resetLayer: (name) => ({ method: 'POST', path: `api/admin/databases/${seg(name)}/reset-layer`, body: { confirm: true } }),
   defaultModel: (name, model) => ({ method: 'PUT', path: `api/admin/databases/${seg(name)}/default-model`, body: { model: model || null } }),
+  attachModel: (name, repo, makeDefault) => ({
+    method: 'POST',
+    path: `api/admin/databases/${seg(name)}/models`,
+    body: makeDefault ? { repo, default: true } : { repo },
+  }),
   users: () => ({ method: 'GET', path: 'api/admin/users' }),
   addUser: (name, isAdmin = false) => ({ method: 'POST', path: 'api/admin/users', body: isAdmin ? { name, admin: true } : { name } }),
   removeUser: (name, revision) => based({ method: 'DELETE', path: `api/admin/users/${seg(name)}` }, revision),
@@ -350,6 +357,9 @@ export function renameProblem(alias, newName) {
  * gives a new database when the request does not say (the listing's `newDatabases`, ./databases.js
  * `newDatabaseDefaults`): an unchecked box whose default is on sends `false`.
  */
+/** The create form's problem with models for a layer or a base. */
+export const CREATE_MODELS_REFUSED = 'Only a plain, ordinary database is created with embedding models (a layer serves its base\'s models; a base is frozen).';
+
 export function createBody(form, defaults = {}) {
   const d = defaults || {};
   const problems = [];
@@ -389,6 +399,18 @@ export function createBody(form, defaults = {}) {
   // A base is always read-only on the server; the flag is sent only for a normal database.
   if (f.readOnly === true && body.role !== 'base') body.readOnly = true;
   else if (f.readOnly !== true && d.readOnly === true && body.role !== 'base') body.readOnly = false;
+  // Embedding models of the shared models (a plain, ordinary database only); the default is
+  // one of them (the server adds a default not listed).
+  const models = Array.isArray(f.models) ? [...new Set(f.models.filter((m) => typeof m === 'string' && m.trim()).map((m) => m.trim()))] : [];
+  const defaultModel = typeof f.defaultModel === 'string' ? f.defaultModel.trim() : '';
+  if (models.length || defaultModel) {
+    if (body.kind === 'layer' || body.role === 'base') {
+      problems.push(CREATE_MODELS_REFUSED);
+    } else {
+      if (models.length) body.models = models;
+      if (defaultModel) body.defaultModel = defaultModel;
+    }
+  }
   return problems.length ? { problems } : { body };
 }
 
@@ -852,6 +874,7 @@ function baseOutcomeText(action, subject, answer) {
     case 'verify': return verifyText(answer);
     case 'resetLayer': return resetLayerOutcomeText(subject, answer);
     case 'defaultModel': return defaultModelOutcomeText(subject, answer);
+    case 'attachModel': return attachModelOutcomeText(subject, answer);
     case 'swap': return `"${answer.swappedWith || ''}" took the name "${answer.name || subject}"; the old one moved to ${answer.trash || "the server's trash/ directory"}${answer.reloaded ? '; loaded again' : ''}.`;
     default: return '';
   }
@@ -1501,15 +1524,60 @@ export function resetLayerOutcomeText(name, answer = {}) {
  * (the server refuses the same with `409`).
  */
 export function defaultModelAction(row, { busy = false } = {}) {
+  return modelChangeAction(row, busy, 'set the default')
+    || { enabled: true, title: 'The embedding model embed() and text queries use without a model name (one of the models its Store holds)' };
+}
+
+/**
+ * Whether a model of the shared models may be added to a row's Store (`POST
+ * .../models`): the same rules as `defaultModelAction`.
+ */
+export function attachModelAction(row, { busy = false } = {}) {
+  return modelChangeAction(row, busy, 'add the model')
+    || { enabled: true, title: "Add one of the server's shared models to its Store (hard-linked, no second copy), optionally as its default" };
+}
+
+/** The disabled state of a change of a row's models (`doing`: the read-only text's step), or null. */
+function modelChangeAction(row, busy, doing) {
   const off = (title) => ({ enabled: false, title });
   if (row.aliasOf) return off(`An alias of ${row.aliasOf}: use that database's row`);
   if (busy) return off('Wait until the running action ends');
   if (row.state === 'failed' || !row.kind) return off('A failed database cannot be changed');
   if (row.kind === 'layer') return off("A layer keeps no model of its own: its base's models (and their default) serve it");
   if (row.role === 'base') return off('A base is frozen: its models and their default cannot change');
-  if (row.readOnly) return off('Read-only: turn read-only off first, set the default, then turn it on again');
+  if (row.readOnly) return off(`Read-only: turn read-only off first, ${doing}, then turn it on again`);
   if (row.state === 'loading' || row.state === 'unloading') return off('Try again once it is loaded or unloaded');
-  return { enabled: true, title: 'The embedding model embed() and text queries use without a model name (one of the models its Store holds)' };
+  return null;
+}
+
+/**
+ * The repositories of the shared models (`GET api/admin/models` answer), sorted, each once
+ * (a blob without a readable repository is left out).
+ */
+export function sharedModelRepos(answer) {
+  const models = answer && Array.isArray(answer.models) ? answer.models : [];
+  return [...new Set(models.map((m) => (m && typeof m.repo === 'string' ? m.repo : '')).filter(Boolean))].sort();
+}
+
+/**
+ * The choices of the "Add model" dialog: the shared models (`GET api/admin/models`) its Store
+ * does not hold yet (the settings view's `store.models`): `{models, held, error}`.
+ */
+export function attachModelChoices(modelsAnswer, view) {
+  const held = defaultModelChoices(view);
+  const models = sharedModelRepos(modelsAnswer).filter((repo) => !held.models.includes(repo));
+  return { models, held: held.models, current: held.current, error: held.error };
+}
+
+/** The outcome of an attach (`POST .../models` answer). */
+export function attachModelOutcomeText(name, answer = {}) {
+  const db = answer.name || name;
+  const model = typeof answer.model === 'string' ? answer.model : 'the model';
+  const head = answer.attached === false ? `"${db}" holds ${model} already` : `Added ${model} to "${db}"`;
+  const def = answer.defaultChanged ? `; it is the default model now` : '';
+  const when = answer.attached === false && !answer.defaultChanged ? '' : answer.loaded ? ' Its next queries can use it.' : ' It applies at its next load.';
+  const warn = Array.isArray(answer.warnings) && answer.warnings.length ? ` Note: ${answer.warnings.join(' ')}` : '';
+  return `${head}${def}.${when}${warn}`;
 }
 
 /**

@@ -298,6 +298,17 @@ pub enum DbCommand {
         /// The model's repository; `None`: no default.
         model: Option<String>,
     },
+    /// `models attach NAME REPO [--default]`: the model of the shared models `repo` added to
+    /// the plain database `name`'s Store, optionally made its default
+    /// ([`crate::ops::Admin::attach_model`]).
+    ModelsAttach {
+        /// The database.
+        name: String,
+        /// The model's repository (one the shared models hold).
+        repo: String,
+        /// Also make it the default model.
+        default: bool,
+    },
     /// `models remove REPO`.
     ModelsRemove {
         /// The repository (or blob hash).
@@ -497,6 +508,12 @@ impl DbCommand {
                 if let Some(mcp) = spec.mcp {
                     body.insert("mcp".into(), json!(mcp));
                 }
+                if !spec.models.is_empty() {
+                    body.insert("models".into(), json!(spec.models));
+                }
+                if let Some(default) = &spec.default_model {
+                    body.insert("defaultModel".into(), json!(default));
+                }
                 (Method::Post, "databases".into(), Some(Value::Object(body)))
             }
             DbCommand::Delete { name } => (Method::Delete, format!("databases/{name}"), None),
@@ -648,6 +665,15 @@ impl DbCommand {
                 Method::Put,
                 format!("databases/{name}/default-model"),
                 Some(json!({ "model": model })),
+            ),
+            DbCommand::ModelsAttach {
+                name,
+                repo,
+                default,
+            } => (
+                Method::Post,
+                format!("databases/{}/models", segment(name)),
+                Some(json!({ "repo": repo, "default": default })),
             ),
             DbCommand::ModelsDownload { repo, revision } => {
                 let mut body = json!({ "repo": repo });

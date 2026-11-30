@@ -53,6 +53,7 @@ graphersal-server db create acme --auto-load --dir ./srv               # ... loa
 graphersal-server db create acme --no-read-only --dir ./srv            # ... writable even when defaults.read_only is on
 graphersal-server db create acme --schema schema.json --dir ./srv      # ... with a schema
 graphersal-server db create acme --mcp --dir ./srv                     # ... offered to MCP at once (also clone, alias set, restore, import)
+graphersal-server db create kb --model org/model --default-model org/model --dir ./srv   # ... with a shared model as its default
 graphersal-server db load acme --dir ./srv                             # load (running server only), waits
 graphersal-server db load acme --no-wait --dir ./srv                   # load without waiting
 graphersal-server db unload acme --dir ./srv                           # unload (running server only)
@@ -142,6 +143,8 @@ graphersal-server models add /models/model.tar.gz --repo org/model --license mit
 graphersal-server models add /data/with-models.gsnap --dir ./srv                 # the models a .gsnap carries
 graphersal-server models add org/model --dir ./srv                               # a model models/ already holds
 graphersal-server models remove org/model --dir ./srv                            # refused while a database uses it
+graphersal-server models attach acme org/model --dir ./srv                      # give acme a model of the shared models
+graphersal-server models attach acme org/model --default --dir ./srv            # ... and make it its default model
 graphersal-server models default acme org/model --dir ./srv                     # the default model of the database acme
 graphersal-server models default acme --none --dir ./srv                         # no default model
 graphersal-server models download minishlab/potion-base-8M --dir ./srv          # from Hugging Face, by the server; shows the licence
