@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Agent guidance for **graphersal-server** (EXPERIMENTAL, public repository): one process serving
+Agent guidance for **graphersal-server** (public repository): one process serving
 many Graphersal graph databases from one server directory over HTTP. Design notes and plans are
 the maintainer's local working files outside this repository (git-ignored, never committed or
 cited from tracked files). When this file disagrees with the code, the code wins: say so.
