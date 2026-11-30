@@ -1,0 +1,18 @@
+# MCP settings (written by graphersal-server: the web UI's MCP tab, the admin API,
+# `graphersal-server mcp ...`). enabled = false: the MCP endpoints answer 503.
+# expose_new: whether a new database or alias is offered to MCP (each new name
+# gets its own entry below; a name without an entry is offered).
+# [databases.<name>] exposed = false hides a database or alias from MCP;
+# read_only = true serves it read-only to MCP whatever the caller's grant.
+# [default_profile] / [databases.<name>.profile]: MCP profiles (the format of
+# graphersal's --mcp-config file, instructions inline; the MCP tab edits them).
+enabled = true
+expose_new = true
+
+[databases.frozen]
+exposed = false
+read_only = false
+
+[databases.plain]
+exposed = true
+read_only = true

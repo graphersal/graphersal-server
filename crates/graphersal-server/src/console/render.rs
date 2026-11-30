@@ -2333,6 +2333,28 @@ pub fn error_text(err: &ServerError) -> String {
             }
             text
         }
+        ServerError::DirectoryFormat {
+            dir,
+            found,
+            supported,
+            ..
+        } => {
+            if found > supported {
+                format!(
+                    "Error: {err}\nHelp: run the graphersal-server that upgraded it (or a newer \
+                     one) on it; to go back to this version, undo the upgrade from the copy it \
+                     left in upgrades/ (the book's troubleshooting: \"Undo a directory \
+                     upgrade\")\n  # this binary's version\n  {BIN} --version\n  # the copies \
+                     the upgrades left\n  ls {}",
+                    shell_word(&dir.join(crate::dir_format::UPGRADES_DIR))
+                )
+            } else {
+                format!(
+                    "Error: {err}\nHelp: upgrade it with an older graphersal-server first (one \
+                     that reads format {found}), then open it with this one"
+                )
+            }
+        }
         ServerError::Service { help, log_tail, .. } => {
             let mut text = format!("Error: {err}");
             if let Some(help) = help {
@@ -2363,6 +2385,23 @@ pub fn command_error_text(err: &ServerError, dir: &Path) -> String {
         ),
         _ => error_text(err),
     }
+}
+
+/// The note of a directory format upgrade a command or start ran ([`crate::dir_format`]):
+/// one line for stderr.
+pub fn upgrade_note(upgrade: &crate::dir_format::DirectoryUpgrade) -> String {
+    format!(
+        "note: the server directory was upgraded from format {} to {}{}; the files it changed \
+         were copied first into {}",
+        upgrade.from,
+        upgrade.to,
+        if upgrade.resumed {
+            " (an interrupted upgrade, undone and run again)"
+        } else {
+            ""
+        },
+        upgrade.backup.display()
+    )
 }
 
 /// The text of an invalid invocation: `Error: <message>`, then the command that shows the

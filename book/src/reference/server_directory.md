@@ -37,6 +37,8 @@ another user or open to group or others ([Security Model](../guide/security.md#t
     mcp.json           MCP sessions (hashes only, mode 0600): they survive a restart
   logs/                (mode 0700, made by the first `start`)
     server.log         stdout and stderr of a server `start` runs in the background (mode 0600)
+  upgrades/            (mode 0700, made by the first directory format upgrade)
+    <from>-<to>-<UTC time>/   the files an upgrade changed, as they were, and upgrade.json
 ```
 
 `serve` logs to stderr (redirect it to keep a log file). `graphersal-server start` runs
@@ -48,6 +50,50 @@ version's `init` created is reused.
 
 `init DIR` accepts a missing or empty directory, or an existing server directory (then it only
 creates the missing parts and keeps `server.toml` as it is).
+
+## Format version
+
+The server directory has ONE format version for every file the server keeps in it
+(`server.toml`, `access.toml`, `aliases.toml`, `mcp.toml`, every `database.toml` and the JSON
+state files; each Store has its own format, which the engine upgrades). It is the top-level key
+`format` of `server.toml`. A `server.toml` without it is format 1: every directory written up
+to graphersal-server 0.3.x, and every directory of this version (format 1 is still the current
+one, so nothing writes the key yet).
+
+| The directory's format | What happens |
+|---|---|
+| this version's | opened as it is |
+| newer (written by a newer graphersal-server) | refused by every command that opens the directory: `serve`, `start`, `status`, every console command, `openapi --dir`, `backup`, `init`, and `restore` of an archive of such a directory. Nothing is changed ([recipe](../troubleshooting.md#the-server-directory-was-written-by-a-newer-graphersal-server)) |
+| older (from format 1) | upgraded automatically by `serve` (and so `start`) and by the first console command that acts on the directory without a server (`db list`, `user list`, `backup`, ...), with the server lock held, before anything else reads it. `status` of a stopped server reports `format: 1 (upgraded to N at the next start or console command)`; `openapi --dir` refuses until it is upgraded (a look never upgrades) |
+
+`stop` works on a directory of any format (it only asks the running server to stop).
+
+An upgrade, step by step:
+
+1. Every file the upgrade will change (always `server.toml`) is copied into
+   `upgrades/<from>-<to>-<UTC time>/` (same relative paths, same modes), with `upgrade.json`:
+   the formats, the copied files, the files that did not exist yet (`absent`), the state.
+2. The migrations run, one per format, oldest first.
+3. `format = <new>` is written into `server.toml`, last.
+4. The record says `done`. The upgrade is logged, audited (`server directory upgraded from
+   format 1 to 2 ...`), shown in the `serve` start block (a warning row and the section
+   "Directory upgrade"), in the note of the console command that ran it, and in `status` (`last
+   upgrade`). `GET /api/admin/server` answers it as `directoryFormat`.
+
+A crash or an error before step 3 leaves the old format in `server.toml`: the next start (or
+console command) puts the copied files back, removes the `absent` ones, and runs the upgrade
+again from the original files. A copy interrupted before it was complete is a directory
+`upgrades/.partial-*`, removed by the next upgrade (nothing was changed yet).
+
+The copies stay until you remove them: they are how an upgrade is undone by hand
+([recipe](../troubleshooting.md#undo-a-directory-upgrade)). Once you know the new version is
+the one you keep, delete them (while no server runs). `upgrades/` holds a copy of
+`access.toml`, so it is owner only (`0700`) and checked like `sessions/`; a server backup
+leaves it out.
+
+The format changes when a release changes the meaning or shape of one of these files; its
+release notes say so. graphersal-server 0.3.x refuses a directory upgraded past format 1 (an
+unknown key in `server.toml`).
 
 ## The configuration files
 
@@ -305,6 +351,7 @@ What writes which file at runtime, and under which lock:
 | `backups/jobs/` | backup jobs of the engine | the engine's job runner |
 | `tmp/` | builds, uploads, exports, unpacked models, server backups being downloaded | none needed: every name is unique (a counter) |
 | `imports/` | nothing (created only; the admin fills it) | |
+| `upgrades/`, and the files a directory format upgrade migrates (`server.toml` last) | the directory format upgrade of `serve` at start (before the scan), of the offline console (before its scan) and at the end of a server backup's restore | the server lock, held across the copy, the migrations and the `format` write; no other writer runs then |
 | `logs/server.log` | `start` (one line, appended), then the server's stdout and stderr | append mode |
 
 Lock order (a thread holding one lock takes only those after it, so no two requests can

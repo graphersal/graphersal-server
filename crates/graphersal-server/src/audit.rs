@@ -305,6 +305,17 @@ pub enum AuditEvent {
     /// `POST /api/admin/shutdown`).
     #[non_exhaustive]
     ShutdownRequested {},
+    /// The server directory was upgraded to a newer format ([`crate::dir_format`]) by `serve`
+    /// or the offline console.
+    #[non_exhaustive]
+    DirectoryUpgraded {
+        /// The format before.
+        from: u32,
+        /// The format after.
+        to: u32,
+        /// The copy of the files the upgrade changed (`upgrades/<from>-<to>-<stamp>/`).
+        backup: PathBuf,
+    },
     /// The server found at its start that the last server did not stop cleanly (round 3
     /// B-CRASH, [`crate::recovery`]): the databases it checks.
     #[non_exhaustive]
@@ -647,6 +658,12 @@ impl fmt::Display for AuditEvent {
             AuditEvent::ModelAttached { name, repo } => write!(
                 f,
                 "database '{name}': embedding model {repo} added from the shared models"
+            ),
+            AuditEvent::DirectoryUpgraded { from, to, backup } => write!(
+                f,
+                "server directory upgraded from format {from} to {to} (the files it changed \
+                 were copied first into {})",
+                backup.display()
             ),
             AuditEvent::LayerReset { name, base } => write!(
                 f,

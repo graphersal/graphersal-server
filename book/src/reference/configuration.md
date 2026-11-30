@@ -82,6 +82,7 @@ next load).
 
 | Key | Default | Read | Meaning |
 |---|---|---|---|
+| `format` (top level) | none (format 1) | at every open | the server directory's format, written by the server when it creates or upgrades a directory of format 2 or later; never edit it. Not a setting: `config set`/`config get` and the Settings tab do not offer it, and a settings change keeps it. `init --config FILE` accepts a file with this version's format (or without the key) and refuses another. A newer format than the binary's is refused ([Format version](server_directory.md#format-version)) |
 | `listen` (top level) | `127.0.0.1:8484` | restart | the listen address; `serve --listen ADDR` overrides it. Any address that is not a loopback address gets a warning in the `serve` start block: tokens travel in clear text over plain HTTP |
 | `[mcp] enabled` | `true` | restart (the MCP tab's runtime switch is `mcp.toml`) | serve the MCP endpoints (MCP) |
 | `[mcp] max_sessions` | `256` | restart | MCP sessions remembered (at least 1) |

@@ -1075,6 +1075,7 @@ fn print_outcome(dir: &str, command: &DbCommand, json: bool, remote: Option<Remo
     };
     match result {
         Ok(outcome) => {
+            note_upgrade(&outcome);
             if let Via::Server(address) = outcome.via {
                 err(&format!(
                     "note: a server runs on {}; sent to its admin API at {address}",
@@ -1096,6 +1097,13 @@ fn print_outcome(dir: &str, command: &DbCommand, json: bool, remote: Option<Remo
             err(&console::command_error_text(&error, dir.root()));
             ExitCode::from(EXIT_FAILED)
         }
+    }
+}
+
+/// The note on stderr of a console command that upgraded the directory's format first.
+fn note_upgrade(outcome: &console::Outcome) {
+    if let Some(upgrade) = &outcome.directory_upgrade {
+        err(&console::upgrade_note(upgrade));
     }
 }
 
@@ -2053,6 +2061,7 @@ fn backup_command(args: &[String]) -> ExitCode {
     };
     match result {
         Ok(outcome) => {
+            note_upgrade(&outcome);
             if let Via::Server(address) = outcome.via {
                 err(&format!(
                     "note: a server runs on {dir}; the backup came from its admin API at {address}"

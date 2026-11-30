@@ -64,7 +64,8 @@ pub use backup::{
 pub use first_admin::first_admin_text;
 pub(crate) use render::shell_word;
 pub use render::{
-    command_error_text, error_text, failed, init_text, render, render_outcome, usage_error_text,
+    command_error_text, error_text, failed, init_text, render, render_outcome, upgrade_note,
+    usage_error_text,
 };
 pub use service::{
     started_note, started_output, status_json, status_json_of, status_text, stop_text,
@@ -842,6 +843,9 @@ pub struct Outcome {
     /// The URL of the server it went through (`server.run`'s, e.g. `http://127.0.0.1:8484/`),
     /// `None` on the directory itself.
     pub server_url: Option<String>,
+    /// The directory format upgrade the command ran before it acted on the directory
+    /// ([`Admin::open_offline`]; `None`: none was needed, or it went through a server).
+    pub directory_upgrade: Option<crate::dir_format::DirectoryUpgrade>,
 }
 
 /// Runs `command` on the server directory `dir` (module docs).
@@ -861,17 +865,23 @@ pub fn run(dir: &ServerDir, command: &DbCommand) -> Result<Outcome, ServerError>
         .with_actor(Some(crate::access::OPERATOR.to_string()))
         .with_os_user(crate::security::os_user());
     match Admin::open_offline(dir) {
-        Ok((admin, _lock)) if matches!(command, DbCommand::Export { .. }) => Ok(Outcome {
-            body: export_offline(&admin.with_audit(audit), command)?,
-            via: Via::Directory,
-            server_url: None,
-        }),
+        Ok((admin, _lock)) if matches!(command, DbCommand::Export { .. }) => {
+            let directory_upgrade = admin.directory_upgrade().cloned();
+            Ok(Outcome {
+                body: export_offline(&admin.with_audit(audit), command)?,
+                via: Via::Directory,
+                server_url: None,
+                directory_upgrade,
+            })
+        }
         Ok((admin, _lock)) => {
+            let directory_upgrade = admin.directory_upgrade().cloned();
             let body = offline(&admin.with_audit(audit), &method, &path, body.as_ref())?;
             Ok(Outcome {
                 body,
                 via: Via::Directory,
                 server_url: None,
+                directory_upgrade,
             })
         }
         Err(ServerError::Locked { .. }) => through_server(server_info(dir)?, command),
@@ -947,6 +957,7 @@ fn through_server(server: RunInfo, command: &DbCommand) -> Result<Outcome, Serve
         body: answer,
         via: Via::Server(address),
         server_url: Some(server.url),
+        directory_upgrade: None,
     })
 }
 

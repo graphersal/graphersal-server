@@ -13,6 +13,7 @@
 //!   imports/         the import inbox: files an admin imports by name (crate::ops::InboxFile)
 //!   backups/         the admin's backups (backups/<name>/) and, by default, the backup root
 //!                    of backup jobs (backups/jobs/, `server.toml [jobs] backup_root`)
+//!   upgrades/        copies of the files each directory format upgrade changed (crate::dir_format)
 //!   trash/  tmp/
 //! ```
 //!
@@ -154,7 +155,21 @@ impl ServerDir {
         config: &str,
     ) -> Result<InitReport, ServerError> {
         let root = root.into();
-        ServerConfig::parse(config, &root.join(CONFIG_FILE))?;
+        let path = root.join(CONFIG_FILE);
+        let parsed = ServerConfig::parse(config, &path)?;
+        // `format` is the server's: a given file may name the current format, nothing else
+        // (a newer one is refused by the parse already).
+        let current = crate::dir_format::supported_format();
+        if let Some(found) = parsed.format.filter(|found| *found != current) {
+            return Err(ServerError::Config {
+                path,
+                message: format!(
+                    "{}: written by the server, not by a configuration file; leave it out \
+                     (found {found}; this graphersal-server writes format {current})",
+                    crate::dir_format::FORMAT_KEY
+                ),
+            });
+        }
         Self::init_with(root, true, Some(config))
     }
 
@@ -208,7 +223,17 @@ impl ServerDir {
         if !existed {
             // First the configuration: it marks the directory as a server directory, so an
             // interrupted `init` is completed by the next one.
-            let text = config_text.map_or_else(default_config_text, str::to_string);
+            let mut text = config_text.map_or_else(default_config_text, str::to_string);
+            // A new directory has the current format: written from format 2 on (absent = 1).
+            let format = crate::dir_format::supported_format();
+            if format > 1 {
+                text = crate::dir_format::stamp_text(&text, format).map_err(|message| {
+                    ServerError::Config {
+                        path: dir.config_path(),
+                        message,
+                    }
+                })?;
+            }
             write_atomic(&dir.config_path(), text.as_bytes())?;
             created.push(dir.config_path());
             config = Some(ServerConfig::parse(&text, &dir.config_path())?);
@@ -365,6 +390,11 @@ impl ServerDir {
     /// `logs/server.log` (appended to; owner only).
     pub fn log_path(&self) -> PathBuf {
         self.logs().join(LOG_FILE)
+    }
+
+    /// `upgrades/` (the copies the directory format upgrades made: [`crate::dir_format`]).
+    pub fn upgrades(&self) -> PathBuf {
+        self.root.join(crate::dir_format::UPGRADES_DIR)
     }
 
     /// `imports/` (the import inbox: [`crate::ops::Admin::inbox`]).

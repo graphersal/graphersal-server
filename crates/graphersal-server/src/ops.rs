@@ -336,6 +336,8 @@ pub struct Admin {
     /// Whether an import rewrites the backup jobs writing outside the backup root under it
     /// ([`Admin::rebasing_jobs`]; default off: they are reported and dropped at load).
     rebase_jobs: bool,
+    /// The directory format upgrade [`Admin::open_offline`] ran, if any.
+    directory_upgrade: Option<crate::dir_format::DirectoryUpgrade>,
     #[cfg(test)]
     pub(crate) fail: Option<FailPoint>,
     /// Test hook: the shared models' hard links fail (the copy fallback).
@@ -355,6 +357,7 @@ impl Admin {
             expected: None,
             expose: None,
             rebase_jobs: false,
+            directory_upgrade: None,
             #[cfg(test)]
             fail: None,
             #[cfg(test)]
@@ -374,6 +377,7 @@ impl Admin {
             expected: None,
             expose: None,
             rebase_jobs: false,
+            directory_upgrade: None,
             #[cfg(test)]
             fail: None,
             #[cfg(test)]
@@ -381,13 +385,39 @@ impl Admin {
         }
     }
 
-    /// Takes the server lock of `dir` and scans its registry: the offline admin and the lock to
+    /// Takes the server lock of `dir`, upgrades an older directory format
+    /// ([`crate::dir_format::upgrade`], audited as the operator and this OS user;
+    /// [`Admin::directory_upgrade`]) and scans its registry: the offline admin and the lock to
     /// hold while it works. [`ServerError::Locked`] when a server runs on `dir` (then go
-    /// through its admin API).
+    /// through its admin API); [`ServerError::DirectoryFormat`] for a format this binary does
+    /// not open (checked before the lock).
     pub fn open_offline(dir: &ServerDir) -> Result<(Admin, ServerLock), ServerError> {
+        crate::dir_format::check(dir)?;
+        let lock = ServerLock::acquire(dir)?;
+        let audit = Audit::default()
+            .with_actor(Some(crate::access::OPERATOR.to_string()))
+            .with_os_user(crate::security::os_user());
+        let upgraded = crate::dir_format::upgrade(dir, &lock, &audit)?;
+        let registry = Registry::scan(dir)?;
+        let mut admin = Self::offline(registry);
+        admin.directory_upgrade = upgraded;
+        Ok((admin, lock))
+    }
+
+    /// [`Admin::open_offline`] without the format upgrade: the restore of a server backup
+    /// ([`crate::server_backup::restore`]) writes more of the archive's files afterwards and
+    /// upgrades the whole directory at its end. A newer format is refused all the same.
+    pub(crate) fn open_offline_as_is(dir: &ServerDir) -> Result<(Admin, ServerLock), ServerError> {
+        crate::dir_format::check(dir)?;
         let lock = ServerLock::acquire(dir)?;
         let registry = Registry::scan(dir)?;
         Ok((Self::offline(registry), lock))
+    }
+
+    /// The directory format upgrade [`Admin::open_offline`] ran (`None`: the directory had the
+    /// current format, or this admin was not opened offline).
+    pub fn directory_upgrade(&self) -> Option<&crate::dir_format::DirectoryUpgrade> {
+        self.directory_upgrade.as_ref()
     }
 
     /// The admin recording its events through `audit` (its sink and actor; default: the

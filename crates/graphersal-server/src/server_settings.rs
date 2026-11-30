@@ -963,6 +963,49 @@ mod tests {
     }
 
     #[test]
+    fn the_directory_format_is_kept_by_every_edit_and_is_no_setting() {
+        let stamped = crate::dir_format::stamp_text(&default_config_text(), 1).unwrap();
+        // Not a key: neither readable as a setting nor settable.
+        assert!(
+            KEYS.iter()
+                .all(|key| key.name != crate::dir_format::FORMAT_KEY)
+        );
+        assert!(toml_of_text("format", "2").is_err());
+        let err = edit(
+            &stamped,
+            path(),
+            &[("format".to_string(), Some(toml::Value::Integer(2)))],
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("unknown setting 'format'"),
+            "{err}"
+        );
+        // A line patch keeps it.
+        let patched = edit(&stamped, path(), &[set("limits.upload_bytes", 5.into())]).unwrap();
+        assert!(!patched.rewritten);
+        assert!(patched.text.contains("\nformat = 1\n"), "{}", patched.text);
+        assert_eq!(patched.config.format, Some(1));
+        // A rewrite from the table keeps it too.
+        let multi_line = "format = 1\n[http]\nallowed_hosts = [\n  \"a.example\",\n]\n";
+        let rewritten = edit(
+            multi_line,
+            path(),
+            &[set("http.allowed_hosts", serde_json::json!(["b.example"]))],
+        )
+        .unwrap();
+        assert!(rewritten.rewritten, "{}", rewritten.text);
+        assert_eq!(rewritten.config.format, Some(1), "{}", rewritten.text);
+        let no_comments = "format = 1\nlisten = \"127.0.0.1:0\"\n";
+        let edited = edit(no_comments, path(), &[set("listen", "127.0.0.1:1".into())]).unwrap();
+        assert_eq!(edited.config.format, Some(1), "{}", edited.text);
+        assert_eq!(
+            crate::dir_format::format_of_text(&edited.text, path()).unwrap(),
+            1
+        );
+    }
+
+    #[test]
     fn every_key_has_a_value_and_the_default_text_sets_its_defaults() {
         let config = ServerConfig::default();
         for key in KEYS {

@@ -23,7 +23,8 @@
 //! Left out by design: `sessions/` (restoring them would revive logins), `logs/`,
 //! `server.lock`, `server.run` (a run's operator token), `server.open` and `recovery.json` (the
 //! state of a run, not configuration), `tmp/`, `trash/`, `imports/`, `backups/` (the
-//! per-database backups; the job backup root too), `models/models.toml` (derived, rebuilt).
+//! per-database backups; the job backup root too), `models/models.toml` (derived, rebuilt),
+//! `upgrades/` (the copies of the directory format upgrades).
 //!
 //! A running server copies the configuration files under their writers' locks (the registry's
 //! read lock for `aliases.toml` and every `database.toml`, then the access file's lock, then the
@@ -112,6 +113,11 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "models/models.toml",
         "a derived index, rebuilt by the server from models/blobs/",
     ),
+    (
+        "upgrades/",
+        "the copies the directory format upgrades left (for undoing one by hand on this \
+         machine)",
+    ),
 ];
 
 /// The manifest of a server backup (`manifest.json`, the archive's last entry; module docs).
@@ -127,6 +133,11 @@ pub struct Manifest {
     pub format_version: u32,
     /// The version of the server that wrote it.
     pub server_version: String,
+    /// The format of the server directory it was written from ([`crate::dir_format`]; absent
+    /// in the archives of graphersal-server 0.3.x: format 1). A restore refuses a newer one
+    /// and upgrades the new directory from an older one.
+    #[serde(default = "format_1")]
+    pub directory_format: u32,
     /// When it was written (RFC 3339 UTC).
     pub created_at: String,
     /// The source server directory's NAME (its last path component; never the path).
@@ -141,6 +152,11 @@ pub struct Manifest {
     /// What was left out and why.
     #[serde(default)]
     pub excluded: Vec<Excluded>,
+}
+
+/// The directory format of a manifest that names none (graphersal-server 0.3.x).
+fn format_1() -> u32 {
+    1
 }
 
 /// One entry of the archive in the [`Manifest`].
@@ -459,6 +475,35 @@ fn check_manifest(
     }
     let manifest: Manifest = serde_json::from_value(raw)
         .map_err(|err| damaged(archive, format!("manifest.json: {err}")))?;
+    // The directory format: a newer one is refused even with --force-version (the restored
+    // directory would be one this binary refuses to open); an older one is upgraded at the
+    // end of the restore.
+    let supported = crate::dir_format::supported_format();
+    if manifest.directory_format > supported {
+        return Err(ServerError::Refused {
+            name: archive.display().to_string(),
+            message: format!(
+                "the archive is of a server directory of format {}, this graphersal-server {} \
+                 reads format {supported}: restore it with the graphersal-server that wrote it \
+                 ({}) or a newer one (--force-version does not help: this version could not \
+                 open the restored directory)",
+                manifest.directory_format,
+                env!("CARGO_PKG_VERSION"),
+                manifest.server_version
+            ),
+        });
+    }
+    if manifest.directory_format < crate::dir_format::plan().min {
+        return Err(ServerError::Refused {
+            name: archive.display().to_string(),
+            message: format!(
+                "the archive is of a server directory of format {}, older than this \
+                 graphersal-server upgrades: restore it with an older graphersal-server, start \
+                 that once, and back it up again",
+                manifest.directory_format
+            ),
+        });
+    }
     let ours = env!("CARGO_PKG_VERSION");
     if let (Some(theirs), Some(mine)) =
         (version_tuple(&manifest.server_version), version_tuple(ours))
@@ -664,6 +709,16 @@ pub fn restore(
     let config_text =
         String::from_utf8(config_text).map_err(|_| damaged(archive, "server.toml is not UTF-8"))?;
     crate::config::ServerConfig::parse(&config_text, &target.config_path())?;
+    let file_format = crate::dir_format::format_of_text(&config_text, &target.config_path())?;
+    if file_format != manifest.directory_format {
+        return Err(damaged(
+            archive,
+            format!(
+                "server.toml has directory format {file_format}, the manifest says {}",
+                manifest.directory_format
+            ),
+        ));
+    }
     if let Some(bytes) = small(ACCESS_FILE) {
         let text =
             String::from_utf8(bytes).map_err(|_| damaged(archive, "access.toml is not UTF-8"))?;
@@ -778,8 +833,9 @@ pub fn restore(
             }
         }
     }
-    // 4. The databases: bases and plain ones first, then the layers over them.
-    let (admin, lock) = crate::ops::Admin::open_offline(&target)?;
+    // 4. The databases: bases and plain ones first, then the layers over them. The directory
+    //    keeps the archive's format until every file is written (step 6 upgrades it).
+    let (admin, lock) = crate::ops::Admin::open_offline_as_is(&target)?;
     // A restored database is no NEW name: it gets no MCP entry here (none = offered); the
     // archive's `mcp.toml`, written below, brings back what the server had (round 4 B-MCPDEF).
     let admin = admin.exposing(Some(true)).with_audit(
@@ -859,6 +915,24 @@ pub fn restore(
                 crate::security::set_private_dir(&entry.path())?;
             }
         }
+    }
+    // 6. An archive of an older directory format: the new directory is upgraded now, under
+    //    the lock, as its first open would (its copy goes into upgrades/).
+    let directory_upgrade = crate::dir_format::upgrade(
+        &target,
+        &lock,
+        &crate::audit::Audit::default()
+            .with_actor(Some(crate::access::OPERATOR.to_string()))
+            .with_os_user(crate::security::os_user()),
+    )?;
+    if let Some(done) = &directory_upgrade {
+        notes.push(format!(
+            "the archive's server directory format {} was upgraded to {}; the files as \
+             restored are kept in {}",
+            done.from,
+            done.to,
+            done.backup.display()
+        ));
     }
     crate::security::tighten(&target)?;
     drop(admin);

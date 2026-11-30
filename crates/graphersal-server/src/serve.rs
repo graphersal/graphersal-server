@@ -333,6 +333,8 @@ pub struct Running {
     first_admin: Option<FirstAdmin>,
     /// The unclean shutdown found at this start, with its check as begun.
     unclean: Option<crate::recovery::UncleanShutdown>,
+    /// The directory format upgrade this start ran, if any.
+    directory_upgrade: Option<crate::dir_format::DirectoryUpgrade>,
 }
 
 /// A `ServerError::Config`-style refusal of a `serve` option that is 0.
@@ -370,6 +372,19 @@ pub fn start(
     let root = root.into();
     crate::security::check(&ServerDir::new(&root))?;
     let dir = ServerDir::open(root)?;
+    // A directory of a format this binary does not open is refused before anything else.
+    crate::dir_format::check(&dir)?;
+    // The lock before the bind (a second server is refused for what it is, not for its port)
+    // and before the configuration is read: an older directory format is upgraded under it
+    // first (crate::dir_format), audited as the operator (this process's OS user).
+    let lock = ServerLock::acquire(&dir)?;
+    let directory_upgrade = crate::dir_format::upgrade(
+        &dir,
+        &lock,
+        &Audit::default()
+            .with_actor(Some(crate::access::OPERATOR.to_string()))
+            .with_os_user(crate::security::os_user()),
+    )?;
     let config = dir.load_config()?;
     let listen = match options.listen {
         Some(listen) => listen,
@@ -377,8 +392,6 @@ pub fn start(
     };
     let limits = ConnectionLimits::of(&config.limits, &options);
     check_limits(&limits)?;
-    // The lock before the bind: a second server is refused for what it is, not for its port.
-    let lock = ServerLock::acquire(&dir)?;
     // The process memory ceiling: one setting of the whole process, only when server.toml sets
     // it (after the lock: a refused second server changes nothing).
     crate::limits::apply_memory_ceiling(config.limits.memory_limit, config.limits.memory_headroom)
@@ -422,12 +435,12 @@ pub fn start(
     let host_check = HostCheck::new(exposure, address.port(), &url)
         .with_allowed_hosts(config.http.allowed_hosts.clone())
         .with_hint(host_hint(&url));
-    let facts = crate::control::ServerFacts::now(address, url.clone()).with_memory(
-        crate::usage::MemorySettings {
+    let facts = crate::control::ServerFacts::now(address, url.clone())
+        .with_memory(crate::usage::MemorySettings {
             limit: config.limits.memory_limit,
             headroom: config.limits.memory_headroom,
-        },
-    );
+        })
+        .with_directory_upgrade(directory_upgrade.clone());
     let shared = Arc::new(Shared {
         router: Router::new(host_check.clone())
             .with_modes(Modes::of(&config))
@@ -487,6 +500,7 @@ pub fn start(
         access: None,
         first_admin: None,
         unclean: None,
+        directory_upgrade,
     };
     // The scan with the lock held and the listener up: the probes answer meanwhile.
     match Registry::scan(&running.dir) {
@@ -598,6 +612,12 @@ pub fn start(
 }
 
 impl Running {
+    /// The directory format upgrade this start ran before it read the directory
+    /// ([`crate::dir_format`]; `None`: the directory had the current format).
+    pub fn directory_upgrade(&self) -> Option<&crate::dir_format::DirectoryUpgrade> {
+        self.directory_upgrade.as_ref()
+    }
+
     /// The bound address.
     pub fn address(&self) -> SocketAddr {
         self.address

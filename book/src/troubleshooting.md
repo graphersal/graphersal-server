@@ -100,10 +100,77 @@ machine](guide/backups.md#move-a-server-to-a-new-machine).
 | a restore builds a NEW server directory and never writes over an existing one | give a new or empty directory; `restore` never writes over an existing one |
 | `... checksum mismatch` (or an entry the manifest does not list) | the archive is damaged or was changed: copy it again |
 | an archive of a newer graphersal-server or format | use that version, or try `--force-version` |
+| `the archive is of a server directory of format N` | restore it with the graphersal-server that wrote it (or newer): `--force-version` does not help ([Format version](reference/server_directory.md#format-version)) |
 
 A database whose data the archive does not hold (a configuration-only backup, or one whose
 backup failed) is skipped and reported. Copy its directory `databases/NAME/` from the old
 machine with `rsync -aH` while both servers are stopped, or restore its own backup.
+
+## The server directory was written by a newer graphersal-server
+
+You see (from `serve`, `start`, `status`, a console command, `openapi`, `backup` or `init`):
+
+```text
+Error: refused: the server directory ./srv has format 2; it was written by a newer graphersal-server (graphersal-server 0.3.3 reads format 1)
+Help: run the graphersal-server that upgraded it (or a newer one) on it; to go back to this version, undo the upgrade from the copy it left in upgrades/ (the book's troubleshooting: "Undo a directory upgrade")
+```
+
+A newer graphersal-server upgraded the directory's format ([Format
+version](reference/server_directory.md#format-version)); this one cannot read it safely, so it
+changes nothing.
+
+1. Check which version you run, and use the newer one (or a later one) on this directory:
+
+   ```bash
+   graphersal-server --version
+   ```
+
+2. To go back to the older version for good, undo the upgrade: [Undo a directory
+   upgrade](#undo-a-directory-upgrade).
+
+A server backup of such a directory is refused the same way by `restore` (`--force-version`
+does not help: this version could not open the restored directory).
+
+## Undo a directory upgrade
+
+A newer graphersal-server upgraded the directory's format at its first start or console command,
+and you want the older version back. The upgrade kept the files it changed, as they were, in
+`upgrades/<from>-<to>-<UTC time>/`.
+
+1. Stop the server:
+
+   ```bash
+   graphersal-server stop --dir ./srv
+   ```
+
+2. Find the copy (the newest for the format you go back to) and read its record:
+
+   ```bash
+   ls ./srv/upgrades
+   cat ./srv/upgrades/1-2-2026-12-01T10-00-00Z/upgrade.json
+   ```
+
+3. Copy every file it lists under `files` back over the directory's (`upgrade.json` itself is
+   not one of them), keeping the modes, and remove every file listed under `absent`:
+
+   ```bash
+   cd ./srv/upgrades/1-2-2026-12-01T10-00-00Z
+   cp -p server.toml ../../server.toml
+   ```
+
+   (One `cp -p FILE ../../FILE` per listed file; `rm ../../FILE` per `absent` one.)
+
+4. Run the older graphersal-server on the directory:
+
+   ```bash
+   graphersal-server status --dir ./srv
+   graphersal-server start --dir ./srv
+   ```
+
+What the newer version changed after the upgrade in those files is lost (a user added, a
+setting changed); the databases' data is not part of the copy and stays as it is. A Store the
+newer engine upgraded is not undone by this (see that version's release notes). Starting the
+newer version again upgrades the directory again.
 
 ## The directory is refused by the permission check
 
