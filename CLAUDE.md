@@ -841,6 +841,25 @@ cited from tracked files). When this file disagrees with the code, the code wins
   (payload kept, path + file effects replaced); import option `--rebase-jobs` /
   `rebaseJobs`; tests at the end of `ops_import_tests.rs`). `loader::note_text` replaces the
   engine's `graphersal store models default` hint with the server's command.
+- Model attach (0.3.3): `ops_model_attach.rs` (`Admin::attach_model(name, repo, make_default)` ->
+  `ModelAttached`: the default model's rules (`ops_model_default::default_refusal(entry, doing)`);
+  a repo `models/` lacks = `ModelNotFound` 404 (help `admin_api::shared_models_help` names the
+  held ones); held already (defined, blob present) = `attached: false`; loaded = the open Store's
+  `Store::import_model` via `ModelsDir::attach_to_open` (the shared blob hard-linked into the
+  Store's `blobs/` FIRST, the engine keeps it: a served Store's file is never renamed over),
+  unloaded = `ModelsDir::resolve` (import from the unpacked blob + adopt) under
+  `Loader::while_idle` (a `needs-model` marker for that repo cleared); index rebuilt; default via
+  `set_default_model`; audited `ModelAttached`; `CreateSpec::models`/`default_model`
+  (`with_models`, `with_default_model`; checked before building: layer/base 400, unknown 404;
+  `attach_at_create` on the build in `tmp/` before commit); `models::unpack` leaves out a
+  `LICENSE` of `license_text = "template"` so a re-import gives the SAME blob as `models/`;
+  `POST databases/<n>/models {"repo", "default"?}`, create body `models`/`defaultModel`; console
+  `models attach NAME REPO [--default]` (`DbCommand::ModelsAttach`), `db create --model REPO
+  (repeatable, collected in `main.rs` `db_command`) --default-model REPO`; UI "Add model…"
+  (`attachModelAction`, `attachModelChoices`, `sharedModelRepos`), the create form's models,
+  "Default model…" on a Store without models leads to it; tests at the end of `models_tests.rs`,
+  `router_access_tests.rs` `attaching_a_model_*`, `server_tests.rs` `models_attach_*`,
+  `ui/tests/model-attach.test.mjs`).
 - `crates/graphersal-server/ui/`: the server's web UI, the playground UI profile `server`
   (the graphersal-memory `memory` profile's pattern; the engine's playground mechanism: its
   `playground/CLAUDE.md` "UI profiles"): `profile.json` (the admin's: module tabs Databases, Backups, Import,

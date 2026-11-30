@@ -28,7 +28,7 @@ use crate::loader::OpenStoreRef;
 use crate::registry::DatabaseEntry;
 
 /// The principal the closed-store commit is recorded with (the Store's journal).
-const PRINCIPAL: &str = "graphersal-server";
+pub(super) const PRINCIPAL: &str = "graphersal-server";
 
 /// What [`Admin::set_default_model`] did.
 ///
@@ -66,7 +66,7 @@ impl Admin {
     ) -> Result<DefaultModelSet, ServerError> {
         let entry = self.registry.get(name)?;
         let key = entry.name.clone();
-        default_refusal(&entry)?;
+        default_refusal(&entry, "set the default")?;
         let open = self.loader.as_ref().and_then(|l| l.open_store_of(&key));
         let (previous, models, changed, loaded) = match open {
             Some((_context, OpenStoreRef::Plain(store))) => {
@@ -121,7 +121,7 @@ impl Admin {
     ) -> Result<(Option<String>, Vec<String>, bool), ServerError> {
         let entry = self.registry.get(key)?;
         // Checked again: the database may have changed before the loader's lock was taken.
-        default_refusal(&entry)?;
+        default_refusal(&entry, "set the default")?;
         let dir = entry.store_dir();
         let info = Store::inspect(dir.as_path())
             .map_err(|err| store_error(key, &format!("cannot read its Store: {err}")))?;
@@ -137,8 +137,9 @@ impl Admin {
     }
 }
 
-/// Why the default model of `entry` cannot be changed (the refusal).
-fn default_refusal(entry: &DatabaseEntry) -> Result<(), ServerError> {
+/// Why the models of `entry` (or their default) cannot be changed (the refusal); `doing`
+/// names the change in the read-only refusal ("set the default", "add the model").
+pub(super) fn default_refusal(entry: &DatabaseEntry, doing: &str) -> Result<(), ServerError> {
     let refuse = |message: &str| ServerError::Refused {
         name: entry.name.clone(),
         message: message.to_string(),
@@ -157,15 +158,15 @@ fn default_refusal(entry: &DatabaseEntry) -> Result<(), ServerError> {
         ));
     }
     if config.read_only {
-        return Err(refuse(
-            "it is read-only: turn read-only off first, set the default, then turn it on again",
-        ));
+        return Err(refuse(&format!(
+            "it is read-only: turn read-only off first, {doing}, then turn it on again"
+        )));
     }
     Ok(())
 }
 
 /// The refusal of a layer database: its models are its base's.
-fn layer_refusal(name: &str) -> ServerError {
+pub(super) fn layer_refusal(name: &str) -> ServerError {
     ServerError::Refused {
         name: name.to_string(),
         message: "it is a layer: it keeps no embedding model of its own (its base's models \

@@ -837,6 +837,23 @@ try {
     Expect-Json added.0.repo smoke/tiny
     Ok
 
+    $script:step = "a database created with a shared model, a model attached as the default"
+    Req POST /api/admin/databases -Json '{"name": "kb-model", "models": ["smoke/tiny"], "defaultModel": "smoke/tiny"}'
+    Expect-Status 201
+    Req GET /api/admin/databases/kb-model/settings
+    Expect-Json store.defaultModel smoke/tiny
+    Req POST /api/admin/databases -Json '{"name": "kb-attach"}'
+    Expect-Status 201
+    Req POST /api/admin/databases/kb-attach/models -Json '{"repo": "smoke/tiny", "default": true}'
+    Expect-Status 200
+    Expect-Json attached true
+    Expect-Json defaultModel smoke/tiny
+    Req POST /api/admin/databases/kb-attach/models -Json '{"repo": "smoke/none"}'
+    Expect-Status 404
+    Req GET /api/admin/databases/kb-attach/settings
+    Expect-Json store.defaultModel smoke/tiny
+    Ok
+
     $script:step = "a local stand-in for Hugging Face (the restarted server downloads from it)"
     # The tiny model as the repository acme/tiny at main, the way the hub lays out its URLs.
     $files = Join-Path $work "hub/acme/tiny/resolve/main"

@@ -158,7 +158,9 @@ are content-addressed and immutable, so for the engine the link is an ordinary b
 database's delete or prune removes only its link, an export embeds the bytes. Every create,
 clone, import and restore links the new database's model blobs before the database appears; at
 start the server does it for every idle database. An import whose source names a model without
-carrying it gets the model from `models/` (linked the same way) when `models/` holds it. A
+carrying it gets the model from `models/` (linked the same way) when `models/` holds it; so does a
+database given a model with `models attach` or `db create --model` (a loaded one gets the link
+before the engine's import, which keeps it). A
 Store import whose source lacks a model blob gets the blob filled into its copy from
 `models/blobs/` (checked by its hash), and the filled file is then replaced by a hard link like
 any other; a blob `models/` lacks too refuses the import (add the model first), one `models/`
@@ -294,11 +296,11 @@ What writes which file at runtime, and under which lock:
 | `mcp.toml` | the MCP switches and profiles (admin API, MCP tab, console `mcp`), alias rename (settings move) and remove, database delete and a new name (settings dropped) | the MCP settings' write lock (a leaf: it takes no other lock; a change of a name's settings holds the registry's read lock around it while the name must exist) |
 | `databases/<name>/database.toml` | read-only, auto-load, promote, the `needs_model` marker, the settings change (description, read-only, auto-load and the `[limits.query]` overrides in ONE write: `PUT /api/admin/databases/<name>/settings`, `db set`, the Settings tab); a new database's file is written in its build in `tmp/` before the rename into `databases/` | the registry's write lock, held across the revision check, the read of the file's current limits, the write and the memory update (read-only, also through the settings, also the loader's flip lock, taken before the registry) |
 | `databases/<name>/verify.json` | every verify of the database (the last one replaces it) | none needed: each write is one whole file (`write_atomic`), the last verify wins |
-| `databases/<name>/store/` | the graphersal engine (the Store, its WAL, the database's job definitions); a layer reset (`db reset-layer`, `POST .../reset-layer`) is one commit of it | the engine's own (one open Store per database; the reset holds the graph's write lock; an unloaded layer's reset also the loader's lock, so nothing loads it meanwhile) |
+| `databases/<name>/store/` | the graphersal engine (the Store, its WAL, the database's job definitions); a layer reset (`db reset-layer`, `POST .../reset-layer`), the default model (`models default`) and a model attach (`models attach`, `POST .../models`: the model's commit, its blob hard-linked from `models/blobs/`) are commits of it | the engine's own (one open Store per database; the reset holds the graph's write lock; an unloaded database's reset, default model or attach also the loader's lock, so nothing loads it meanwhile; the attach's link into `blobs/` takes the models lock) |
 | `databases/` (add, remove), `trash/` | create, clone, import, restore (rename of a build), repair (a new database built in `tmp/`), delete, restore over a database, swap (the old directory to `trash/`, the copy renamed) | the registry's write lock; delete, promote and a restore over a database also hold the loader's lock (nothing loads meanwhile) |
 | `sessions/browser.json` | login, logout, a session touched or ended | the browser session table's mutex |
 | `sessions/mcp.json` | MCP sessions (new, `use_graph`, rename note, end), token changes | its writer's mutex (the MCP endpoint writes snapshots in order) |
-| `models/blobs/`, `models/models.toml` | adopting blobs, the models listing (rebuilds the index), model add/remove | the models lock |
+| `models/blobs/`, `models/models.toml` | adopting blobs, the models listing (rebuilds the index), model add/remove, a model attach (rebuilds the index) | the models lock |
 | `backups/<name>/<time>.zip`, `<time>.toml` | backups (built in `tmp/`, then renamed) | the backup naming lock (two backups in one second get `-2`) |
 | `backups/jobs/` | backup jobs of the engine | the engine's job runner |
 | `tmp/` | builds, uploads, exports, unpacked models, server backups being downloaded | none needed: every name is unique (a counter) |

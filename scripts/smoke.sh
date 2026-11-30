@@ -4,7 +4,8 @@
 # Builds the binary, makes a server directory in a temporary directory, serves it on
 # 127.0.0.1:0 (the URL read from server.run) and walks through the admin API, the database
 # pages (with a promotion to a base and a layer over it), users and a read-only user, the run
-# administration, the import inbox, a model upload (.tar, .tar.gz), a model download from a
+# administration, the import inbox, a model upload (.tar, .tar.gz), a database with a shared model
+# (create with models, attach), a model download from a
 # local stand-in for Hugging Face (python3 -m http.server), the MCP endpoint, a clean
 # stop, a restart that keeps the browser and MCP sessions, and start/status/stop in the
 # background.
@@ -738,6 +739,23 @@ req POST "/api/admin/models?repo=smoke%2Ftiny&license=mit" \
   -H 'Content-Type: application/octet-stream' --data-binary "@$WORK/tiny-model.tar.gz"
 expect_status 201
 expect_json added.0.repo smoke/tiny
+ok
+
+STEP="a database created with a shared model, a model attached as the default"
+jreq POST /api/admin/databases '{"name": "kb-model", "models": ["smoke/tiny"], "defaultModel": "smoke/tiny"}'
+expect_status 201
+req GET /api/admin/databases/kb-model/settings
+expect_json store.defaultModel smoke/tiny
+jreq POST /api/admin/databases '{"name": "kb-attach"}'
+expect_status 201
+jreq POST /api/admin/databases/kb-attach/models '{"repo": "smoke/tiny", "default": true}'
+expect_status 200
+expect_json attached true
+expect_json defaultModel smoke/tiny
+jreq POST /api/admin/databases/kb-attach/models '{"repo": "smoke/none"}'
+expect_status 404
+req GET /api/admin/databases/kb-attach/settings
+expect_json store.defaultModel smoke/tiny
 ok
 
 STEP="a local stand-in for Hugging Face (the restarted server downloads from it)"

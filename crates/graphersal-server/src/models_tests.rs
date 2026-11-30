@@ -1949,3 +1949,395 @@ fn the_loader_counts_a_loaded_embedding_model_once_beside_the_databases() {
     assert!(memory.models[0].bytes > 0, "{memory:?}");
     loader.shutdown().unwrap();
 }
+
+// ------------------------------------------------- a model of models/ given to a database
+
+/// `models/` holding the tiny model `acme/dir` (from a model directory): its blob hash.
+fn shared_tiny(temp: &TempDir, admin: &Admin) -> String {
+    let source = temp.path().join("tiny-dir");
+    crate::test_models::tiny_model_dir(2, &source);
+    let added = admin
+        .model_add(
+            &ModelAddSpec::path(&source)
+                .with_repo(Some("acme/dir".to_string()))
+                .with_license(Some("mit".to_string())),
+        )
+        .expect("added to models/");
+    added.added[0].blob.clone()
+}
+
+/// The database `name` holds the shared blob `hash` as the SAME file (a hard link, unix).
+#[cfg(unix)]
+fn assert_linked(admin: &Admin, name: &str, hash: &str) {
+    use std::os::unix::fs::MetadataExt;
+    let shared = fs::metadata(admin.models().blob_path(hash)).unwrap();
+    let blobs = db_blobs(admin, name);
+    let own = blobs
+        .iter()
+        .find(|(h, _, _)| h == hash)
+        .unwrap_or_else(|| panic!("{name} holds {hash}: {blobs:?}"));
+    assert_eq!(
+        fs::metadata(&own.1).unwrap().ino(),
+        shared.ino(),
+        "{name} links the shared blob"
+    );
+    assert!(shared.nlink() >= 2);
+}
+
+#[test]
+fn a_model_of_models_is_attached_to_an_unloaded_database_and_made_its_default() {
+    let temp = TempDir::new("models-attach-offline");
+    let dir = server(&temp);
+    let memory = Arc::new(crate::audit::MemoryAudit::default());
+    let admin = offline(&dir).with_audit(
+        crate::audit::Audit::new(memory.clone()).with_actor(Some("operator".to_string())),
+    );
+    let hash = shared_tiny(&temp, &admin);
+    admin.create("kb", &CreateSpec::plain()).unwrap();
+
+    let done = admin.attach_model("KB", "acme/dir", false).unwrap();
+    assert!(done.attached);
+    assert!(!done.loaded);
+    assert!(!done.default_changed);
+    assert_eq!(done.models, ["acme/dir"]);
+    assert_eq!(done.default_model, None);
+    assert_eq!(done.entry.name, "kb");
+    assert_eq!(
+        model_state(&admin, "kb", "acme/dir"),
+        Some(ModelState::NotLoaded)
+    );
+    #[cfg(unix)]
+    assert_linked(&admin, "kb", &hash);
+    assert!(tmp_is_empty(&dir), "no scratch left in tmp/");
+    // The index names it as a user.
+    let index = admin.models_index().unwrap();
+    let row = index.of_repo("acme/dir").next().unwrap();
+    assert_eq!(row.users, ["kb"]);
+    assert!(row.copied.is_empty(), "{row:?}");
+
+    // Held already: no new import; the default may still be set.
+    let again = admin.attach_model("kb", "acme/dir", true).unwrap();
+    assert!(!again.attached);
+    assert!(again.default_changed);
+    assert_eq!(again.default_model.as_deref(), Some("acme/dir"));
+    assert_eq!(default_on_disk(&admin, "kb").as_deref(), Some("acme/dir"));
+    let third = admin.attach_model("kb", "acme/dir", true).unwrap();
+    assert!(!third.attached && !third.default_changed);
+
+    let lines = memory.lines();
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|l| l.contains("embedding model acme/dir added"))
+            .count(),
+        1,
+        "{lines:#?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("default embedding model acme/dir")),
+        "{lines:#?}"
+    );
+
+    // Over HTTP: the answer's fields; attach + default in one call on another database.
+    admin.create("kb2", &CreateSpec::plain()).unwrap();
+    let (status, answer) = route(
+        &admin,
+        Method::Post,
+        "databases/kb2/models",
+        Some(json!({"repo": "acme/dir", "default": true})),
+    );
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["name"], "kb2");
+    assert_eq!(answer["model"], "acme/dir");
+    assert_eq!(answer["attached"], true);
+    assert_eq!(answer["defaultChanged"], true);
+    assert_eq!(answer["changed"], true);
+    assert_eq!(answer["defaultModel"], "acme/dir");
+    assert_eq!(answer["loaded"], false);
+    assert_eq!(answer["models"], json!(["acme/dir"]));
+    assert_eq!(answer["warnings"], json!([]));
+    #[cfg(unix)]
+    assert_linked(&admin, "kb2", &hash);
+    // The settings view shows it as the default.
+    let (_, view) = route(&admin, Method::Get, "databases/kb2/settings", None);
+    assert_eq!(view["store"]["defaultModel"], "acme/dir", "{view}");
+}
+
+#[test]
+fn attaching_a_model_is_refused_for_layers_bases_read_only_and_unknown_repositories() {
+    let temp = TempDir::new("models-attach-refused");
+    let dir = server(&temp);
+    let admin = offline(&dir);
+    shared_tiny(&temp, &admin);
+    admin.create("kb", &CreateSpec::plain()).unwrap();
+
+    // A repository models/ lacks: 404 naming the ones it holds.
+    let err = admin.attach_model("kb", "nobody/none", false).unwrap_err();
+    assert!(matches!(err, ServerError::ModelNotFound { .. }), "{err}");
+    let (status, answer) = route(
+        &admin,
+        Method::Post,
+        "databases/kb/models",
+        Some(json!({"repo": "nobody/none"})),
+    );
+    assert_eq!(status, 404, "{answer}");
+    assert!(
+        answer["help"].as_str().unwrap().contains("acme/dir"),
+        "{answer}"
+    );
+    // Bad bodies: 400; an unknown database: 404.
+    for body in [
+        json!({}),
+        json!({"repo": 3}),
+        json!({"repo": "a/b", "x": 1}),
+    ] {
+        let (status, answer) = route(&admin, Method::Post, "databases/kb/models", Some(body));
+        assert_eq!(status, 400, "{answer}");
+    }
+    let (status, _) = route(
+        &admin,
+        Method::Post,
+        "databases/nope/models",
+        Some(json!({"repo": "acme/dir"})),
+    );
+    assert_eq!(status, 404);
+    let (status, _) = route(
+        &admin,
+        Method::Post,
+        "databases/kb/models",
+        Some(json!({"repo": "  "})),
+    );
+    assert_eq!(status, 400);
+    let (status, _) = route(&admin, Method::Get, "databases/kb/models", None);
+    assert_eq!(status, 405);
+
+    // Read-only: 409 with the way out.
+    admin.set_read_only("kb", true).unwrap();
+    let (status, answer) = route(
+        &admin,
+        Method::Post,
+        "databases/kb/models",
+        Some(json!({"repo": "acme/dir"})),
+    );
+    assert_eq!(status, 409, "{answer}");
+    assert!(
+        answer["error"].as_str().unwrap().contains("add the model"),
+        "{answer}"
+    );
+    assert!(
+        answer["help"].as_str().unwrap().contains("/read-only"),
+        "{answer}"
+    );
+    assert_eq!(model_state(&admin, "kb", "acme/dir"), None);
+
+    admin
+        .create("frozen", &CreateSpec::plain().with_role(DatabaseRole::Base))
+        .unwrap();
+    let err = admin.attach_model("frozen", "acme/dir", false).unwrap_err();
+    assert!(matches!(err, ServerError::Refused { .. }), "{err}");
+    assert!(err.to_string().contains("base"), "{err}");
+    admin.create("lay", &CreateSpec::layer("frozen")).unwrap();
+    let err = admin.attach_model("lay", "acme/dir", true).unwrap_err();
+    assert!(err.to_string().contains("layer"), "{err}");
+    let (status, _) = route(
+        &admin,
+        Method::Post,
+        "databases/lay/models",
+        Some(json!({"repo": "acme/dir"})),
+    );
+    assert_eq!(status, 409);
+    assert!(tmp_is_empty(&dir));
+}
+
+#[test]
+fn a_model_of_models_is_attached_to_a_loaded_database_through_its_open_store() {
+    let temp = TempDir::new("models-attach-loaded");
+    let dir = server(&temp);
+    let hash = {
+        let admin = offline(&dir);
+        let hash = shared_tiny(&temp, &admin);
+        admin.create("kb", &CreateSpec::plain()).unwrap();
+        hash
+    };
+    let loader = loader_of(&dir);
+    let online = Admin::online(loader.clone());
+    loader.load("kb").unwrap();
+    assert_eq!(loader.wait("kb", WAIT).unwrap(), DbState::Loaded);
+
+    let done = online.attach_model("kb", "acme/dir", true).unwrap();
+    assert!(done.attached, "{done:?}");
+    assert!(done.loaded);
+    assert!(done.default_changed);
+    assert_eq!(done.default_model.as_deref(), Some("acme/dir"));
+    assert_eq!(done.entry.state, DbState::Loaded);
+    assert!(done.warnings.is_empty(), "{:?}", done.warnings);
+    #[cfg(unix)]
+    assert_linked(&online, "kb", &hash);
+    assert!(tmp_is_empty(&dir), "no scratch left in tmp/");
+    // Its next query embeds with it as the default (no model name).
+    let context = loader.context("kb").unwrap();
+    let text = context
+        .call(|session| {
+            session.execute(
+                r#"g.inject("graph vector").embed().to_list()"#,
+                &graphersal_session::RunOptions::default(),
+            )
+        })
+        .unwrap();
+    assert!(!text.contains("\"ok\":false"), "{text}");
+    drop(context);
+    let memory = loader.memory();
+    assert!(
+        memory
+            .models
+            .iter()
+            .any(|m| m.identity.contains("acme/dir")),
+        "{memory:?}"
+    );
+    // Held already: nothing new.
+    let again = online.attach_model("kb", "acme/dir", false).unwrap();
+    assert!(!again.attached && !again.default_changed);
+    // It stays across an unload and a load.
+    loader.unload("kb").unwrap();
+    loader.load("kb").unwrap();
+    assert_eq!(loader.wait("kb", WAIT).unwrap(), DbState::Loaded);
+    assert_eq!(default_on_disk(&online, "kb").as_deref(), Some("acme/dir"));
+    loader.shutdown().unwrap();
+}
+
+#[test]
+fn a_database_is_created_with_models_of_models_and_its_default() {
+    let temp = TempDir::new("models-attach-create");
+    let dir = server(&temp);
+    let memory = Arc::new(crate::audit::MemoryAudit::default());
+    let mut admin = offline(&dir).with_audit(
+        crate::audit::Audit::new(memory.clone()).with_actor(Some("operator".to_string())),
+    );
+    let hash = shared_tiny(&temp, &admin);
+
+    let entry = admin
+        .create(
+            "kb",
+            &CreateSpec::plain()
+                .with_models(["acme/dir", " acme/dir "])
+                .with_default_model(Some("acme/dir".to_string())),
+        )
+        .unwrap();
+    assert_eq!(entry.state, DbState::Unloaded);
+    assert_eq!(default_on_disk(&admin, "kb").as_deref(), Some("acme/dir"));
+    assert_eq!(
+        model_state(&admin, "kb", "acme/dir"),
+        Some(ModelState::NotLoaded)
+    );
+    #[cfg(unix)]
+    assert_linked(&admin, "kb", &hash);
+    let lines = memory.lines();
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("'kb': embedding model acme/dir added")),
+        "{lines:#?}"
+    );
+    // The default alone is enough.
+    admin
+        .create(
+            "kb2",
+            &CreateSpec::plain().with_default_model(Some("acme/dir".to_string())),
+        )
+        .unwrap();
+    assert_eq!(default_on_disk(&admin, "kb2").as_deref(), Some("acme/dir"));
+    // Models without a default: none is the default.
+    admin
+        .create("kb3", &CreateSpec::plain().with_models(["acme/dir"]))
+        .unwrap();
+    assert_eq!(default_on_disk(&admin, "kb3"), None);
+    assert_eq!(
+        model_state(&admin, "kb3", "acme/dir"),
+        Some(ModelState::NotLoaded)
+    );
+
+    // Refused before building: a layer, a base, a repository models/ lacks.
+    admin
+        .create("frozen", &CreateSpec::plain().with_role(DatabaseRole::Base))
+        .unwrap();
+    let err = admin
+        .create("l1", &CreateSpec::layer("frozen").with_models(["acme/dir"]))
+        .unwrap_err();
+    assert!(matches!(err, ServerError::InvalidInput { .. }), "{err}");
+    let err = admin
+        .create(
+            "b2",
+            &CreateSpec::plain()
+                .with_role(DatabaseRole::Base)
+                .with_models(["acme/dir"]),
+        )
+        .unwrap_err();
+    assert!(matches!(err, ServerError::InvalidInput { .. }), "{err}");
+    let err = admin
+        .create("x", &CreateSpec::plain().with_models(["nobody/none"]))
+        .unwrap_err();
+    assert!(matches!(err, ServerError::ModelNotFound { .. }), "{err}");
+    for name in ["l1", "b2", "x"] {
+        assert!(admin.registry().get(name).is_err(), "{name}");
+        assert!(!dir.databases().join(name).exists(), "{name}");
+    }
+    assert!(tmp_is_empty(&dir));
+
+    // A failure after the models went in leaves no database (and no extra link).
+    #[cfg(unix)]
+    let links = {
+        use std::os::unix::fs::MetadataExt;
+        fs::metadata(admin.models().blob_path(&hash))
+            .unwrap()
+            .nlink()
+    };
+    admin.fail = Some(crate::ops::FailPoint::AfterStore);
+    let err = admin
+        .create("y", &CreateSpec::plain().with_models(["acme/dir"]))
+        .unwrap_err();
+    assert!(err.to_string().contains("injected failure"), "{err}");
+    admin.fail = None;
+    assert!(admin.registry().get("y").is_err());
+    assert!(!dir.databases().join("y").exists());
+    assert!(tmp_is_empty(&dir));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(
+            fs::metadata(admin.models().blob_path(&hash))
+                .unwrap()
+                .nlink(),
+            links
+        );
+    }
+
+    // Over HTTP: the create body's fields; a layer is 400, an unknown model 404 with help.
+    let (status, answer) = route(
+        &admin,
+        Method::Post,
+        "databases",
+        Some(json!({"name": "kb4", "models": ["acme/dir"], "defaultModel": "acme/dir"})),
+    );
+    assert_eq!(status, 201, "{answer}");
+    assert_eq!(default_on_disk(&admin, "kb4").as_deref(), Some("acme/dir"));
+    let (status, answer) = route(
+        &admin,
+        Method::Post,
+        "databases",
+        Some(json!({"name": "l2", "base": "frozen", "models": ["acme/dir"]})),
+    );
+    assert_eq!(status, 400, "{answer}");
+    let (status, answer) = route(
+        &admin,
+        Method::Post,
+        "databases",
+        Some(json!({"name": "z", "defaultModel": "nobody/none"})),
+    );
+    assert_eq!(status, 404, "{answer}");
+    assert!(
+        answer["help"].as_str().unwrap().contains("acme/dir"),
+        "{answer}"
+    );
+}

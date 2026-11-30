@@ -368,6 +368,15 @@ pub enum AuditEvent {
         /// The default before.
         previous: Option<String>,
     },
+    /// An embedding model of the shared models (`models/`) was added to a database's Store
+    /// (`models attach`, or a create with models): one commit of its Store.
+    #[non_exhaustive]
+    ModelAttached {
+        /// The database.
+        name: String,
+        /// The model's repository.
+        repo: String,
+    },
     /// A model download from Hugging Face started (S1, `models download`).
     #[non_exhaustive]
     ModelDownloadStarted {
@@ -634,6 +643,10 @@ impl fmt::Display for AuditEvent {
                 "database '{name}': default embedding model {} (was {})",
                 model.as_deref().unwrap_or("none"),
                 previous.as_deref().unwrap_or("none")
+            ),
+            AuditEvent::ModelAttached { name, repo } => write!(
+                f,
+                "database '{name}': embedding model {repo} added from the shared models"
             ),
             AuditEvent::LayerReset { name, base } => write!(
                 f,

@@ -3,6 +3,8 @@
 What each version changes. The release workflow uses the page of the tagged version
 (`book/src/release_notes/<version>.md`) as the text of the GitHub release.
 
+- [0.3.3 (draft)](0.3.3.md): give a database a model of the shared models (`models attach`,
+  `db create --model`, "Add model…").
 - [0.3.2](0.3.2.md): on Graphersal 0.10.1 (large filtered counts within the memory limit,
   `LIMIT` stops the scan, GQL plans reused); journal durability per database; the loaded
   embedding models in the memory summary; the online book and the project site.

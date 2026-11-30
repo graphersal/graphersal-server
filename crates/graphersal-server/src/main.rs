@@ -10,7 +10,7 @@
 //! graphersal-server db list|create|delete|clone|load|unload|promote|reset-layer|read-only|auto-load|alias|backup|backups|restore|verify|repair|swap|export ... --dir DIR [--json]
 //! graphersal-server import DIR SOURCE --name NAME [--base BASE] [--format F] [--description TEXT] [--role normal|base] [--mcp|--no-mcp] [--json]
 //! graphersal-server import DIR --inbox FILE --name NAME [...] | import DIR --list [--json]
-//! graphersal-server models list|add|remove|download ... --dir DIR [--json]
+//! graphersal-server models list|add|remove|default|attach|download ... --dir DIR [--json]
 //! graphersal-server user ... --dir DIR [--json]
 //! graphersal-server mcp status|on|off | mcp expose-new on|off | mcp db NAME [read-only] on|off --dir DIR [--json]
 //! graphersal-server backup --dir DIR [--out FILE] [--with-databases] [--json]
@@ -123,7 +123,12 @@ Usage:
         db create NAME [--base BASE] [--kind plain|layer] [--role normal|base]
                   [--schema FILE.json] [--description TEXT] [--auto-load|--no-auto-load]
                   [--read-only|--no-read-only] [--mcp|--no-mcp]
+                  [--model REPO]... [--default-model REPO]
             A new empty database; --base makes a layer over a role=base database.
+            Each --model REPO puts that embedding model of the shared models (models list)
+            into the new plain database's Store before it appears; --default-model REPO
+            makes it its default model (added when not among the --model ones). Refused
+            for a layer or base.
             Without the auto-load/read-only flags it takes server.toml's [defaults]
             auto_load and read_only (so does an import).
             --mcp offers it to MCP (a new database or alias is hidden from MCP unless
@@ -229,6 +234,13 @@ Usage:
             name them), or the repository of a model the shared models hold. Every needs-model database whose model is then there
             gets it and can be loaded.
         models remove REPO       refused while a database uses it
+        models attach NAME REPO [--default]
+            Gives the plain database NAME the embedding model REPO of the shared models
+            (one commit of NAME's Store; the blob is hard-linked, not copied); --default
+            also makes it NAME's default model. A loaded database takes it at once (its
+            next queries can use it), an unloaded one on disk. A model NAME holds
+            already is not added again. Refused for a layer, a base and a read-only
+            database.
         models default NAME MODEL | models default NAME --none
             Makes the embedding model MODEL (its repository; the database must hold it)
             the default model of the plain database NAME (the one embed() and text
@@ -830,6 +842,8 @@ fn db_command(args: &[String]) -> ExitCode {
     let mut positional: Vec<String> = Vec::new();
     let mut values: Vec<(String, String)> = Vec::new();
     let mut switches: Vec<String> = Vec::new();
+    // `--model REPO`, repeatable (db create).
+    let mut models: Vec<String> = Vec::new();
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         if !arg.starts_with("--") {
@@ -841,8 +855,14 @@ fn db_command(args: &[String]) -> ExitCode {
             None => (arg.clone(), None),
         };
         match flag.as_str() {
+            "--model" => {
+                let Some(value) = inline.or_else(|| rest.next().cloned()) else {
+                    return usage_error("db: --model needs a value");
+                };
+                models.push(value);
+            }
             "--dir" | "--kind" | "--role" | "--base" | "--schema" | "--description" | "--out"
-            | "--name" | "--token" | "--server" => {
+            | "--name" | "--token" | "--server" | "--default-model" => {
                 let Some(value) = inline.or_else(|| rest.next().cloned()) else {
                     return usage_error(&format!("db: {flag} needs a value"));
                 };
@@ -875,6 +895,18 @@ fn db_command(args: &[String]) -> ExitCode {
         Ok(command) => command,
         Err(Problem::Usage(message)) => return usage_error(&format!("db: {message}")),
         Err(Problem::Failed(message)) => return failure_text(&message),
+    };
+    let default_model = value("--default-model");
+    let command = match command {
+        DbCommand::Create { name, spec } => DbCommand::Create {
+            name,
+            spec: spec.with_models(models).with_default_model(default_model),
+        },
+        _ if !models.is_empty() => return usage_error("db: --model belongs to db create"),
+        _ if default_model.is_some() => {
+            return usage_error("db: --default-model belongs to db create");
+        }
+        other => other,
     };
     let remote = match Remote::of(value("--token"), value("--server")) {
         Ok(remote) => remote,
@@ -1197,6 +1229,7 @@ fn models_command(args: &[String]) -> ExitCode {
     let mut json = false;
     let mut cancel = false;
     let mut none = false;
+    let mut default = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         if !arg.starts_with("--") {
@@ -1218,6 +1251,7 @@ fn models_command(args: &[String]) -> ExitCode {
                 values.push((flag, value));
             }
             "--json" if inline.is_none() => json = true,
+            "--default" if inline.is_none() => default = true,
             "--cancel" if inline.is_none() => cancel = true,
             "--none" if inline.is_none() => none = true,
             _ => return usage_error(&format!("models: unknown argument {arg:?}")),
@@ -1241,7 +1275,15 @@ fn models_command(args: &[String]) -> ExitCode {
     if none && words.first() != Some(&"default") {
         return usage_error("--none belongs to models default");
     }
+    if default && words.first() != Some(&"attach") {
+        return usage_error("--default belongs to models attach");
+    }
     let command = match words.as_slice() {
+        ["attach", name, repo] if !add_flags => DbCommand::ModelsAttach {
+            name: name.to_string(),
+            repo: repo.to_string(),
+            default,
+        },
         ["default", name] if none && !add_flags => DbCommand::ModelsDefault {
             name: name.to_string(),
             model: None,
@@ -1289,8 +1331,8 @@ fn models_command(args: &[String]) -> ExitCode {
         _ => {
             return usage_error(&format!(
                 "unknown command or wrong arguments: models {} (list, add SOURCE [--repo R] \
-                 [--license L], remove REPO, default NAME MODEL, default NAME --none, download \
-                 REPO [--revision REV], download --cancel)",
+                 [--license L], remove REPO, default NAME MODEL, default NAME --none, attach \
+                 NAME REPO [--default], download REPO [--revision REV], download --cancel)",
                 words.join(" ")
             ));
         }

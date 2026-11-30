@@ -32,13 +32,18 @@
 // KBFIX: "Default model…" (plain, not base rows; `defaultModelAction`) picks which of the models
 // the database's Store holds (read from its settings view) is the default, or none
 // (`PUT api/admin/databases/<name>/default-model`).
+// "Add model…" (same rows and rules, `attachModelAction`) adds one of the server's shared models
+// (`GET api/admin/models`) the Store does not hold yet, optionally as its default
+// (`POST api/admin/databases/<name>/models`); "Default model…" on a Store without models offers
+// it. The create form (plain, ordinary databases) picks shared models and a default for the new
+// database (`models`, `defaultModel` of `POST api/admin/databases`).
 
 import { reactive, ref, computed, nextTick } from 'vue';
 import {
   createBody, nameProblem, existingNameProblem, renameProblem, NAME_HINT, rowActions, confirmText, outcomeText, outcomeTone, loadAndWatch, baseNames, realRows,
   bytesText, transferActions, needsModelHint, poolText, promoteAction, resetLayerAction, isConflict, kindHelp, kindCell, BASE_HELP, PROMOTE_HELP, KIND_HELP,
   isOpenState, damageActions, verifyText, verifyVerdict, verifyHelp, verifyAllText, verifyAllLabel, runVerifyAll, verifyBadge, repairSummary, repairedName, uncleanRows, REPAIR_HELP, RESTORE_HINT,
-  MCP_NEW_HELP, defaultModelAction, defaultModelChoices,
+  MCP_NEW_HELP, defaultModelAction, defaultModelChoices, attachModelAction, attachModelChoices, sharedModelRepos,
 } from './admin-api.js';
 import { createSettings } from './settings-api.js';
 import {
@@ -67,13 +72,13 @@ const BUSY_TEXT = Object.freeze({
 /** The sortable columns of the alias table. */
 const ALIAS_COLUMNS = Object.freeze({ alias: { type: 'text' }, target: { type: 'text' } });
 
-const emptyCreate = () => ({ name: '', kind: 'plain', role: 'normal', base: '', description: '', schema: '', readOnly: false, autoLoad: false, mcp: false });
+const emptyCreate = () => ({ name: '', kind: 'plain', role: 'normal', base: '', description: '', schema: '', readOnly: false, autoLoad: false, mcp: false, models: [], defaultModel: '' });
 /** The create form's flags from the server's defaults for new databases. */
 const newDefaults = () => {
   const d = list.newDatabases || {};
   return { readOnly: d.readOnly === true, autoLoad: d.autoLoad === true, mcp: d.mcp === true };
 };
-const freshDialog = () => ({ mode: null, source: '', form: emptyCreate(), alias: '', target: '', newName: '', existing: false, mcp: false, problems: [], error: null, busy: false, repaired: null, models: [], current: '', loadingModels: false });
+const freshDialog = () => ({ mode: null, source: '', form: emptyCreate(), alias: '', target: '', newName: '', existing: false, mcp: false, problems: [], error: null, busy: false, repaired: null, models: [], current: '', loadingModels: false, shared: [], makeDefault: false });
 
 export default {
   components: { SortTh, ActionMenu, FormError },
@@ -111,6 +116,7 @@ export default {
     const resetAct = (row) => resetLayerAction(row, { busy: !!busy[row.name] });
     const dmg = (row) => damageActions(row, { busy: !!busy[row.name] });
     const defAct = (row) => defaultModelAction(row, { busy: !!busy[row.name] });
+    const attachAct = (row) => attachModelAction(row, { busy: !!busy[row.name] });
     const databaseNames = computed(() => realRows(list.rows).map((r) => r.name));
     const bases = computed(() => baseNames(list.rows));
     const showSize = computed(() => list.rows.some((r) => r.sizeBytes !== null));
@@ -244,9 +250,21 @@ export default {
     }
     // The create form starts from what the server gives a new database (server.toml [defaults],
     // mcp.toml expose_new: the listing's `newDatabases`).
-    const openCreate = () => openDialog('create', {
-      form: { ...emptyCreate(), ...newDefaults(), base: bases.value[0] || '' },
-    });
+    async function openCreate() {
+      await openDialog('create', {
+        form: { ...emptyCreate(), ...newDefaults(), base: bases.value[0] || '' },
+        loadingModels: true,
+      });
+      // The shared models a new plain database may start with (none shown when unreadable).
+      try {
+        const shared = sharedModelRepos(await admin.models());
+        if (dialog.mode === 'create') dialog.shared = shared;
+      } catch {
+        if (dialog.mode === 'create') dialog.shared = [];
+      } finally {
+        dialog.loadingModels = false;
+      }
+    }
     const openClone = (row) => openDialog('clone', { source: row.name, form: { ...emptyCreate(), name: `${row.name}-copy` } });
     const openAlias = (alias) => openDialog('alias', alias
       ? { alias: alias.alias, target: alias.target, existing: true }
@@ -267,10 +285,37 @@ export default {
       }
     }
 
+    /**
+     * "Add model…": the dialog lists the shared models its Store does not hold yet (`GET
+     * api/admin/models` beside its settings view's `store.models`).
+     */
+    async function openAttachModel(row, init = {}) {
+      await openDialog('attachModel', { source: row.name, loadingModels: true, ...init });
+      try {
+        const [shared, view] = await Promise.all([admin.models(), settings.view(row.name)]);
+        if (dialog.mode !== 'attachModel' || dialog.source !== row.name) return;
+        const choices = attachModelChoices(shared, view);
+        Object.assign(dialog, { models: choices.models, current: choices.current, target: choices.models[0] || '' });
+        if (choices.error) dialog.error = { text: `Its Store cannot be read: ${choices.error}`, help: '' };
+      } catch (err) {
+        dialog.error = errorNotice(err);
+      } finally {
+        dialog.loadingModels = false;
+      }
+    }
+    /** From the "Default model" dialog of a Store without models: "Add model…" as its default. */
+    const switchToAttach = () => {
+      const row = { name: dialog.source };
+      openAttachModel(row, { makeDefault: true });
+    };
+
     /** The request of the open dialog, or `{problems}` (shown in the dialog, nothing sent). */
     function dialogRequest() {
       if (dialog.mode === 'create') {
-        const built = createBody(dialog.form, list.newDatabases);
+        // The models section is hidden for a layer or a base: what it held is not sent.
+        const plain = dialog.form.kind !== 'layer' && dialog.form.role !== 'base';
+        const form = plain ? dialog.form : { ...dialog.form, models: [], defaultModel: '' };
+        const built = createBody(form, list.newDatabases);
         if (built.problems) return { problems: built.problems };
         return { subject: built.body.name, action: 'create', send: () => admin.create(built.body) };
       }
@@ -307,6 +352,14 @@ export default {
         const subject = dialog.source;
         const model = dialog.target || null;
         return { subject, action: 'defaultModel', send: () => admin.defaultModel(subject, model) };
+      }
+      if (dialog.mode === 'attachModel') {
+        if (dialog.loadingModels) return { problems: ['Wait until the models are read.'] };
+        if (!dialog.target) return { problems: ['Choose a model of the shared models.'] };
+        const subject = dialog.source;
+        const repo = dialog.target;
+        const makeDefault = dialog.makeDefault === true;
+        return { subject, action: 'attachModel', send: () => admin.attachModel(subject, repo, makeDefault) };
       }
       if (dialog.mode === 'rename') {
         const problem = renameProblem(dialog.alias, dialog.newName);
@@ -374,6 +427,7 @@ export default {
         { key: 'verify', text: 'Verify', enabled: d.verify.enabled, title: d.verify.title, run: () => verifyDb(row) },
         { key: 'repair', text: 'Repair…', enabled: d.repair.enabled, title: d.repair.title, run: () => openRepair(row) },
         ...(row.kind === 'layer' || row.role === 'base' ? [] : [{ key: 'defaultModel', text: 'Default model…', enabled: defAct(row).enabled, title: defAct(row).title, run: () => openDefaultModel(row) }]),
+        ...(row.kind === 'layer' || row.role === 'base' ? [] : [{ key: 'attachModel', text: 'Add model…', enabled: attachAct(row).enabled, title: attachAct(row).title, run: () => openAttachModel(row) }]),
         { key: 'promote', text: 'Promote to base…', enabled: p.enabled, title: p.title, run: () => promoteDb(row) },
         ...(row.kind === 'layer' ? [{ key: 'resetLayer', text: 'Reset layer…', danger: true, enabled: r.enabled, title: r.title, run: () => resetLayerDb(row) }] : []),
         { key: 'sep-api', separator: true },
@@ -405,7 +459,7 @@ export default {
       list, rows, aliases, memory, diskTitle, memoryText, memoryTitle, dbSort, aliasSort, kindHelp, baseHelp: BASE_HELP, mcpHelp: MCP_NEW_HELP, promoteHelp: PROMOTE_HELP, kindHelpOf: KIND_HELP, busy, dlg, dialog, acts, bases, databaseNames, showSize, showMemory,
       bytesText, needsModelHint, poolText, badgeText, rowItems, href: pageHref, reload, nameHint: NAME_HINT,
       unclean, hideUnclean, isOpenState, verifyDb, verifyAll, verifyingAll, verifyRun, cancelVerifyAll, verifyAllLabel, verifyBadge, openRepair, swapRepaired, keepBoth, repairHelp: REPAIR_HELP, restoreHint: RESTORE_HINT,
-      loadDb, unloadDb, deleteDb, promoteDb, setFlag, openCreate, openClone, openAlias, openRename, closeDialog, submitDialog, removeAlias,
+      loadDb, unloadDb, deleteDb, promoteDb, setFlag, openCreate, switchToAttach, openClone, openAlias, openRename, closeDialog, submitDialog, removeAlias,
       openBackups: (name) => props.api.navigate('backups', name ? { db: name } : {}),
       openExport: (row) => props.api.navigate('export', { db: row.name }),
       openRuns: (row) => props.api.navigate('runs', { db: row.name }),
@@ -419,6 +473,7 @@ export default {
         alias: dialog.existing ? `Alias "${dialog.alias}"` : 'New alias',
         rename: `Rename alias "${dialog.alias}"`,
         defaultModel: `Default model of "${dialog.source}"`,
+        attachModel: `Add a model to "${dialog.source}"`,
         repair: dialog.repaired ? `Repaired "${dialog.source}"` : `Repair "${dialog.source}"`,
       })[dialog.mode] || ''),
     };
@@ -550,6 +605,19 @@ export default {
             <label class="inline" v-if="dialog.form.role !== 'base' || dialog.form.kind === 'layer'"><input type="checkbox" name="readOnly" v-model="dialog.form.readOnly"> Read-only</label>
             <label class="inline"><input type="checkbox" name="autoLoad" v-model="dialog.form.autoLoad"> Load when the server starts</label>
             <label class="inline" :title="mcpHelp"><input type="checkbox" name="mcp" v-model="dialog.form.mcp" data-create-mcp> Expose through MCP</label>
+            <fieldset v-if="dialog.form.kind !== 'layer' && dialog.form.role !== 'base'" data-create-models>
+              <legend>Embedding models (optional)</legend>
+              <p v-if="dialog.loadingModels" class="muted">Reading the shared models…</p>
+              <p v-else-if="!dialog.shared.length" class="muted">The server holds no shared model yet (the Models tab adds one).</p>
+              <template v-else>
+                <label v-for="m in dialog.shared" :key="m" class="inline"><input type="checkbox" name="models" :value="m" v-model="dialog.form.models"> <span class="mono">{{ m }}</span></label>
+                <label>Default model
+                  <select v-model="dialog.form.defaultModel" name="defaultModel" data-create-default-model>
+                    <option value="">(none)</option>
+                    <option v-for="m in dialog.form.models" :key="m" :value="m">{{ m }}</option>
+                  </select></label>
+              </template>
+            </fieldset>
           </template>
           <template v-else-if="dialog.mode === 'clone'">
             <p>A copy of the latest state of "{{ dialog.source }}" with the same kind, base, description and read-only flag; auto-load off. It is independent afterwards.</p>
@@ -576,12 +644,24 @@ export default {
           <template v-else-if="dialog.mode === 'defaultModel'">
             <p>The embedding model that <span class="mono">embed()</span> and text queries use when they name no model. One commit of the database's Store: a loaded database uses it from its next query on (a model already loaded stays loaded), an unloaded one at its next load.</p>
             <p v-if="dialog.loadingModels" class="muted">Reading its models…</p>
-            <p v-else-if="!dialog.models.length && !dialog.error" class="muted">Its Store holds no embedding model. A model comes with an import or a restore, or is added to its Store by the engine's tools.</p>
+            <p v-else-if="!dialog.models.length && !dialog.error" class="muted">Its Store holds no embedding model yet. Give it one of the server's shared models first: <button type="button" class="btn" data-default-attach @click="switchToAttach">Add model…</button></p>
             <label v-else-if="dialog.models.length">Default model
               <select v-model="dialog.target" name="model" data-default-model>
                 <option value="">(none: embed() without a name uses hash-ngram/1)</option>
                 <option v-for="m in dialog.models" :key="m" :value="m">{{ m }}{{ m === dialog.current ? ' (current)' : '' }}</option>
               </select></label>
+          </template>
+          <template v-else-if="dialog.mode === 'attachModel'">
+            <p>One of the server's shared models goes into the database's own Store (one commit; the model file is hard-linked to the shared copy, not copied). A loaded database can use it from its next query on, an unloaded one at its next load.</p>
+            <p v-if="dialog.loadingModels" class="muted">Reading the models…</p>
+            <p v-else-if="!dialog.models.length && !dialog.error" class="muted">The shared models hold no model its Store lacks. Add one in the <a href="#" @click.prevent="openModels(); closeDialog()">Models tab</a> (a directory, an archive or a Hugging Face download).</p>
+            <template v-else-if="dialog.models.length">
+              <label>Model
+                <select v-model="dialog.target" name="model" data-attach-model>
+                  <option v-for="m in dialog.models" :key="m" :value="m">{{ m }}</option>
+                </select></label>
+              <label class="inline"><input type="checkbox" name="makeDefault" v-model="dialog.makeDefault" data-attach-default> Make it the default model (embed() and text queries without a model name use it)</label>
+            </template>
           </template>
           <template v-else-if="dialog.mode === 'rename'">
             <p>The alias "{{ dialog.alias }}" (database "{{ dialog.target }}") gets a new name. Links to db/{{ dialog.alias }}/ stop working; open MCP sessions that selected it move to the new name.</p>
@@ -592,7 +672,7 @@ export default {
             <button type="button" class="btn" data-keep :disabled="dialog.busy" @click="keepBoth">Keep both</button>
           </div>
           <div v-else class="store-dialog-buttons">
-            <button type="submit" class="btn primary" :disabled="dialog.busy">{{ dialog.busy ? 'Working…' : dialog.mode === 'create' ? 'Create' : dialog.mode === 'clone' ? 'Clone' : dialog.mode === 'rename' ? 'Rename' : dialog.mode === 'repair' ? 'Repair' : dialog.mode === 'defaultModel' ? 'Set' : 'Save' }}</button>
+            <button type="submit" class="btn primary" :disabled="dialog.busy">{{ dialog.busy ? 'Working…' : dialog.mode === 'create' ? 'Create' : dialog.mode === 'clone' ? 'Clone' : dialog.mode === 'rename' ? 'Rename' : dialog.mode === 'repair' ? 'Repair' : dialog.mode === 'defaultModel' ? 'Set' : dialog.mode === 'attachModel' ? 'Add' : 'Save' }}</button>
             <button type="button" class="btn" :disabled="dialog.busy" @click="closeDialog">Cancel</button>
           </div>
           <form-error :error="dialog.error" :problems="dialog.problems"></form-error>

@@ -1936,6 +1936,117 @@ fn models_commands_offline_and_through_a_server() {
     stop_and_wait(&mut server);
 }
 
+/// `db create --model/--default-model` and `models attach NAME REPO [--default]`, offline and
+/// through a running server (a loaded database takes the model at once).
+#[test]
+fn models_attach_and_db_create_with_a_model_offline_and_through_a_server() {
+    let temp = TempDir::new("console-models-attach");
+    let dir = ServerDir::init(temp.path().join("srv")).unwrap().dir;
+    let root = dir.root().to_str().unwrap().to_string();
+    let model = temp.path().join("tiny");
+    tiny_model_dir(&model);
+    let (code, _, err) = models(
+        dir.root(),
+        &[
+            "add",
+            model.to_str().unwrap(),
+            "--repo",
+            "acme/e2e",
+            "--license",
+            "mit",
+        ],
+    );
+    assert_eq!(code, 0, "{err}");
+
+    // Offline: a database created with the model as its default.
+    let (code, out, err) = db(
+        dir.root(),
+        &["create", "kb", "--default-model", "acme/e2e", "--json"],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(json(&out)["name"], "kb");
+    let (code, out, err) = db(dir.root(), &["info", "kb", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(json(&out)["store"]["defaultModel"], "acme/e2e", "{out}");
+    // Usage errors: --model outside create, --default outside attach, attach without a repo.
+    let (code, _, err) = db(dir.root(), &["list", "--model", "acme/e2e"]);
+    assert_eq!(code, 2, "{err}");
+    let (code, _, err) = models(dir.root(), &["list", "--default"]);
+    assert_eq!(code, 2, "{err}");
+    let (code, _, err) = models(dir.root(), &["attach", "kb"]);
+    assert_eq!(code, 2, "{err}");
+    // A model the shared models lack: the help names the ones they hold.
+    let (code, _, err) = db(dir.root(), &["create", "x", "--model", "nobody/none"]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("no model 'nobody/none'"), "{err}");
+    assert!(err.contains("acme/e2e"), "{err}");
+    // Attach offline to an empty database.
+    let (code, _, err) = db(dir.root(), &["create", "plain"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, out, err) = models(dir.root(), &["attach", "plain", "acme/e2e"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.starts_with("Added the model acme/e2e to 'plain'\n"),
+        "{out}"
+    );
+    assert!(out.contains("default: none"), "{out}");
+    let (code, out, _) = models(dir.root(), &["attach", "plain", "acme/e2e"]);
+    assert_eq!(code, 0);
+    assert!(
+        out.starts_with("'plain' holds the model acme/e2e already"),
+        "{out}"
+    );
+
+    // Through a running server: a loaded database takes the model at once.
+    let mut server = ServerProcess::spawn(
+        Command::new(BIN)
+            .args(["serve", "--dir", &root, "--listen", "127.0.0.1:0"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped()),
+    );
+    let info = wait_for_run_file(&dir);
+    wait_ready(info.address);
+    let (code, _, err) = db(dir.root(), &["create", "live"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = db(dir.root(), &["load", "live"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, out, err) = models(
+        dir.root(),
+        &["attach", "live", "acme/e2e", "--default", "--json"],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.contains("sent to its admin API"), "{err}");
+    let answer = json(&out);
+    assert_eq!(answer["attached"], true, "{answer}");
+    assert_eq!(answer["loaded"], true, "{answer}");
+    assert_eq!(answer["defaultModel"], "acme/e2e", "{answer}");
+    let (code, out, err) = db(dir.root(), &["info", "live", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(json(&out)["store"]["defaultModel"], "acme/e2e", "{out}");
+    let (code, out, err) = db(
+        dir.root(),
+        &["create", "kb2", "--model", "acme/e2e", "--json"],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    let (code, out, _) = models(dir.root(), &["list", "--json"]);
+    assert_eq!(code, 0);
+    let users = &json(&out)["models"][0]["users"];
+    for name in ["kb", "plain", "live", "kb2"] {
+        assert!(
+            users.as_array().unwrap().iter().any(|u| u == name),
+            "{name}: {users}"
+        );
+    }
+    assert_eq!(
+        json(&out)["models"].as_array().unwrap().len(),
+        1,
+        "one blob for every database: {out}"
+    );
+    let (code, _, err) = models(dir.root(), &["attach", "nope", "acme/e2e"]);
+    assert_eq!(code, 1, "{err}");
+    stop_and_wait(&mut server);
+}
+
 /// Posts one JSON-RPC message to the MCP endpoint `path` (in the MCP session `session`):
 /// (status, head, body).
 fn mcp_post(

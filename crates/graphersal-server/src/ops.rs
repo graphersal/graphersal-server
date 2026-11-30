@@ -112,6 +112,12 @@ pub struct CreateSpec {
     /// Whether MCP offers it (`None`: `mcp.toml`'s `expose_new`, default off; an
     /// [`Admin::exposing`] choice wins over this one).
     pub mcp: Option<bool>,
+    /// The embedding models (repositories) it gets from the server's shared models
+    /// (`models/`) before it appears (a plain, ordinary database only).
+    pub models: Vec<String>,
+    /// Its default model (a repository of `models`, or one `models/` holds: it is added to
+    /// `models` then).
+    pub default_model: Option<String>,
 }
 
 impl CreateSpec {
@@ -176,6 +182,78 @@ impl CreateSpec {
     pub fn with_mcp(mut self, mcp: Option<bool>) -> Self {
         self.mcp = mcp;
         self
+    }
+
+    /// The spec with the embedding models `repos` from the server's shared models
+    /// (`models/`).
+    pub fn with_models<I, S>(mut self, repos: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.models = repos.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// The spec with the default model `repo` (`None`: none).
+    pub fn with_default_model(mut self, repo: Option<String>) -> Self {
+        self.default_model = repo;
+        self
+    }
+
+    /// The models to attach (trimmed, without duplicates, the default added when missing)
+    /// and the default, checked against the kind and role and `models/` (module docs of
+    /// `ops_model_attach.rs`).
+    fn models_to_attach(
+        &self,
+        name: &str,
+        models_dir: &crate::models::ModelsDir,
+    ) -> Result<(Vec<String>, Option<String>), ServerError> {
+        let mut repos: Vec<String> = Vec::new();
+        let default = self
+            .default_model
+            .as_deref()
+            .map(str::trim)
+            .filter(|r| !r.is_empty())
+            .map(str::to_string);
+        for repo in self
+            .models
+            .iter()
+            .map(|r| r.trim())
+            .chain(default.as_deref())
+        {
+            if repo.is_empty() {
+                return Err(ServerError::InvalidInput {
+                    name: name.to_string(),
+                    message: "models: an empty repository; name each as owner/name".to_string(),
+                });
+            }
+            if !repos.iter().any(|r| r == repo) {
+                repos.push(repo.to_string());
+            }
+        }
+        if repos.is_empty() {
+            return Ok((repos, None));
+        }
+        let refuse = |what: &str| ServerError::InvalidInput {
+            name: name.to_string(),
+            message: format!(
+                "models: {what} keeps no embedding model of its own; only a plain, ordinary \
+                 database is created with models"
+            ),
+        };
+        if self.kind == DatabaseKind::Layer {
+            return Err(refuse("a layer (its base's models serve it)"));
+        }
+        if self.role == DatabaseRole::Base {
+            return Err(refuse("a base made by create (empty and frozen for good)"));
+        }
+        for repo in &repos {
+            if !models_dir.holds(repo) {
+                return Err(ServerError::ModelNotFound { repo: repo.clone() });
+            }
+        }
+        Ok((repos, default))
     }
 
     /// The `database.toml` of the new database; `defaults` (`server.toml`'s `[defaults]`) fill
@@ -423,6 +501,7 @@ impl Admin {
             })?),
             None => None,
         };
+        let (models, default_model) = spec.models_to_attach(name, &self.models())?;
         let server = self.registry.dir().load_config()?;
         let options = store_options_of(&server)?;
         let build = self
@@ -439,6 +518,9 @@ impl Admin {
             }
         };
         built.map_err(|err| err.for_database(name))?;
+        if !models.is_empty() {
+            self.attach_at_create(name, &store_dir, &models, default_model.as_deref())?;
+        }
         #[cfg(test)]
         match self.fail {
             Some(FailPoint::AfterStore) => return Err(store_error(name, "injected failure")),
@@ -458,6 +540,24 @@ impl Admin {
             name: entry.name.clone(),
             detail: describe(entry.config.as_ref()),
         });
+        for repo in &models {
+            self.audit.record(AuditEvent::ModelAttached {
+                name: entry.name.clone(),
+                repo: repo.clone(),
+            });
+        }
+        if default_model.is_some() {
+            self.audit.record(AuditEvent::DefaultModelSet {
+                name: entry.name.clone(),
+                model: default_model.clone(),
+                previous: None,
+            });
+        }
+        if !models.is_empty()
+            && let Err(err) = self.models_index()
+        {
+            tracing::warn!(target: "graphersal_server", "models: {err}");
+        }
         Ok((entry, leftover))
     }
 
@@ -923,6 +1023,10 @@ pub use models::{ModelAddSpec, ModelAdded, ModelDownloadSpec, ModelRemoved};
 #[path = "ops_model_default.rs"]
 mod model_default;
 pub use model_default::DefaultModelSet;
+
+#[path = "ops_model_attach.rs"]
+mod model_attach;
+pub use model_attach::ModelAttached;
 
 #[path = "ops_runs.rs"]
 mod runs;

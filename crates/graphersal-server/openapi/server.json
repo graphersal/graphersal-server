@@ -557,6 +557,17 @@
                   },
                   "readOnly": {
                     "type": "boolean"
+                  },
+                  "models": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Embedding models (repositories, `owner/name`) of the server's shared models (`models/`) put into the new database's Store before it appears (a plain, ordinary database only: `400` for a layer or base; `404` for a repository the shared models lack)."
+                  },
+                  "defaultModel": {
+                    "type": "string",
+                    "description": "The new database's default embedding model: one of `models`, or a repository the shared models hold (it is added to `models` then)."
                   }
                 },
                 "required": [
@@ -1295,6 +1306,133 @@
                             "type": "string"
                           },
                           "description": "The repositories of the models its Store holds."
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/HostRefused"
+          },
+          "404": {
+            "$ref": "#/components/responses/AdminNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Refused"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/admin/databases/{name}/models": {
+      "post": {
+        "operationId": "attachModel",
+        "summary": "Give a database a model of the shared models",
+        "description": "Adds the embedding model `repo` of the server's shared models (`models/`) to the plain database's own Store (one commit; its blob is shared with `models/` by hard link), and with `default: true` makes it the default model (a second commit). A loaded database takes it through its open Store (its next queries can use it); an unloaded one (also `needs-model`) is changed on disk without loading it. A model its Store holds already is not imported again (`attached: false`). Refused (`409`) for a layer (its base's models serve it), a base (frozen), a read-only database or one being loaded or unloaded; a repository the shared models lack is `404` (the help names those they hold).",
+        "tags": [
+          "databases"
+        ],
+        "x-graphersal-access": "admin",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A database's real name (case-insensitive; an alias is not followed unless the operation says so)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string",
+                    "description": "The model's repository (`owner/name`), one the shared models hold."
+                  },
+                  "default": {
+                    "type": "boolean",
+                    "description": "Also make it the database's default model."
+                  }
+                },
+                "required": [
+                  "repo"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The row with the database's models.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Entry"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "model": {
+                          "type": "string"
+                        },
+                        "attached": {
+                          "type": "boolean",
+                          "description": "false: its Store held the model already (no import)."
+                        },
+                        "defaultChanged": {
+                          "type": "boolean",
+                          "description": "The default model changed."
+                        },
+                        "changed": {
+                          "type": "boolean",
+                          "description": "attached or defaultChanged."
+                        },
+                        "defaultModel": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "loaded": {
+                          "type": "boolean",
+                          "description": "The database is loaded: its open Store took the model."
+                        },
+                        "models": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "The repositories of the models its Store holds."
+                        },
+                        "warnings": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "A blob that could not be shared by hard link (the database keeps its own copy)."
                         }
                       }
                     }
