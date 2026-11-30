@@ -2,8 +2,11 @@
 //! fixture `tests/data/v0.3.2/srv` (written by the RELEASED graphersal-server 0.3.2 through
 //! `tests/data/v0.3.2/make.sh`: format 1) opens with this binary unchanged, everything listed
 //! and loadable; a directory of a newer format is refused by every command that opens one.
-//! The regression net of every future directory format upgrade: a new migration gets a test
-//! here, against a copy of the fixture.
+//! The golden server backup `tests/data/v0.3.2/server-backup.zip` (0.3.2's backup of that
+//! directory, without databases) restores with this binary and opens. The regression net of
+//! every future directory format migration: a new migration gets a test through both paths
+//! (the directory's upgrade and the archive's restore) in `src/dir_format_fixture_tests.rs`
+//! (the test plans are `cfg(test)`), against copies of these fixtures.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -246,6 +249,51 @@ fn the_0_3_2_fixture_opens_as_format_1_listed_and_loadable_without_an_upgrade() 
             |all: &[(String, Vec<u8>)]| all.iter().find(|(n, _)| n == name).map(|(_, b)| b.clone());
         assert_eq!(of(&fixture_files), of(&now), "{name}");
     }
+}
+
+/// The golden server backup of 0.3.2 (`tests/data/v0.3.2/server-backup.zip`, written by
+/// `make.sh` with the released 0.3.2 from the fixture directory, without databases).
+fn golden_archive() -> PathBuf {
+    fixture().with_file_name("server-backup.zip")
+}
+
+#[test]
+fn the_0_3_2_server_backup_restores_with_the_fixtures_configuration_and_opens() {
+    let temp = TempDir::new("archive");
+    let new = temp.path().join("restored");
+    let out = run(&[
+        "restore",
+        golden_archive().to_str().unwrap(),
+        "--dir",
+        new.to_str().unwrap(),
+        "--json",
+    ]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["serverVersion"], "0.3.2", "{report}");
+    // The configuration files are the fixture's, byte for byte (format 1: nothing migrated).
+    let fixture_files = files(&fixture());
+    let restored = files(&new);
+    for name in ["server.toml", "aliases.toml", "access.toml", "mcp.toml"] {
+        let of =
+            |all: &[(String, Vec<u8>)]| all.iter().find(|(n, _)| n == name).map(|(_, b)| b.clone());
+        assert!(of(&restored).is_some(), "{name}");
+        assert_eq!(of(&fixture_files), of(&restored), "{name}");
+    }
+    // It opens: the users and grants, the MCP settings, the server settings.
+    let users = json(&new, &["user", "list"]).to_string();
+    assert!(users.contains("\"alice\""), "{users}");
+    assert!(users.contains("\"current\""), "{users}");
+    let mcp = json(&new, &["mcp", "status"]);
+    assert_eq!(mcp["enabled"], true, "{mcp}");
+    let config = json(&new, &["config", "get"]);
+    assert!(config.to_string().contains("30000"), "{config}");
+    let status = run(&["status", "--dir", new.to_str().unwrap()]);
+    assert!(
+        has_row(&text(&status.stdout), "format", "1"),
+        "{}",
+        text(&status.stdout)
+    );
 }
 
 /// A directory of a newer format than this binary's: `init DIR`, then `format = 99` on top of

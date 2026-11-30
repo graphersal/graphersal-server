@@ -528,7 +528,8 @@ fn a_restored_server_keeps_its_mcp_exposure_without_mcp_toml() {
 
 /// The directory format ([`crate::dir_format`]): the manifest records it; a newer one is
 /// refused (also with --force-version), one disagreeing with `server.toml` is damage, an
-/// archive of 0.3.x (no key) is format 1, and an older one is restored and then upgraded.
+/// archive of 0.3.x (no key) is format 1, and an older one has its files migrated before they
+/// are read (no copy in `upgrades/`: the archive is the original).
 #[test]
 fn the_directory_format_is_recorded_a_newer_one_refused_and_an_older_one_upgraded() {
     use crate::dir_format::testing::{MARK_2, PLAN_2, use_plan};
@@ -607,22 +608,31 @@ fn the_directory_format_is_recorded_a_newer_one_refused_and_an_older_one_upgrade
     );
     assert!(!plain.join(crate::dir_format::UPGRADES_DIR).exists());
 
-    // A binary of format 2 restores the format 1 archive, then upgrades the new directory.
+    // A binary of format 2 migrates the format 1 archive's files, then restores them.
     let _plan = use_plan(PLAN_2);
     let new = temp.path().join("upgraded");
-    let report = restore(&archive, &new, RestoreOptions::new()).expect("restored and upgraded");
+    let report = restore(&archive, &new, RestoreOptions::new()).expect("restored and migrated");
     assert_eq!(report.databases, ["acme"]);
     let new_dir = ServerDir::new(&new);
     assert_eq!(crate::dir_format::format_of(&new_dir).unwrap(), 2);
     let config = read(new_dir.databases().join("acme").join("database.toml"));
     assert!(config.contains(&format!("Acme{MARK_2}")), "{config}");
     assert!(
-        report.notes.iter().any(|n| n.contains("upgraded to 2")),
+        report
+            .notes
+            .iter()
+            .any(|n| n.contains("format 1 were migrated to format 2")),
         "{:?}",
         report.notes
     );
-    let last = crate::dir_format::last_upgrade(&new_dir).expect("its copy");
-    assert!(last.backup.starts_with(new_dir.upgrades()));
+    assert!(
+        new_dir
+            .root()
+            .join(crate::dir_format::testing::FILE_2)
+            .is_file()
+    );
+    assert!(crate::dir_format::last_upgrade(&new_dir).is_none());
+    assert!(!new_dir.upgrades().exists());
     crate::security::check(&new_dir).unwrap();
     assert_eq!(plain_count(&new_dir, "acme"), 2);
 }

@@ -1,12 +1,16 @@
-//! The format version of a server directory, and its automatic upgrade.
+//! The format version of a server directory, and its migrations.
 //!
-//! ONE format version covers every file the server keeps in a server directory: `server.toml`,
-//! `access.toml`, `aliases.toml`, `mcp.toml`, `databases/*/database.toml` and the JSON state
-//! files (the Stores have their own format versions, upgraded by the engine). It is the
-//! top-level key `format` of `server.toml` ([`FORMAT_KEY`]); a `server.toml` without it is
-//! format 1, the layout of every graphersal-server up to 0.3.x. The key is written only from
-//! format 2 on, so today's directories stay unchanged on disk, and a graphersal-server 0.3.x
-//! (whose `server.toml` parser refuses unknown keys) refuses a directory upgraded past 1.
+//! ONE format version covers the server's OWN files in a server directory: `server.toml`,
+//! `access.toml`, `aliases.toml`, `mcp.toml`, each database's `databases/<name>/database.toml`
+//! and the per-database backups' sidecars `backups/<name>/<stamp>.toml` (the patterns of
+//! `files::SERVER_FILES`). The JSON state files (`databases/*/verify.json`, `sessions/*.json`,
+//! `recovery.json`, `server.open`, ...) carry their own `version` and are ignored when unknown,
+//! so they are not migrated. Nothing below `databases/*/store/` belongs to it: the Stores are
+//! the engine's, which versions and upgrades them itself. The format is the top-level key
+//! `format` of `server.toml` ([`FORMAT_KEY`]); a `server.toml` without it is format 1, the
+//! layout of every graphersal-server up to 0.3.x. The key is written only from format 2 on, so
+//! today's directories stay unchanged on disk, and a graphersal-server 0.3.x (whose
+//! `server.toml` parser refuses unknown keys) refuses a directory upgraded past 1.
 //!
 //! - A directory of a NEWER format than this binary knows ([`CURRENT_FORMAT`]), or one older
 //!   than the oldest it upgrades ([`MIN_FORMAT`]), is refused by everything that opens it:
@@ -20,34 +24,61 @@
 //!   scan. The read-only looks (`openapi --dir`, `status` of a stopped server) never upgrade:
 //!   `openapi --dir` refuses with a help naming the upgrade ([`require_current`]), `status`
 //!   reports it as pending.
+//! - The restore of a server backup ([`crate::server_backup::restore`]) runs the SAME
+//!   migrations over the archive's files, in memory, BEFORE it parses them (module docs
+//!   there).
 //!
-//! # The upgrade sequence
+//! # Migrations
+//!
+//! A migration (one row of `UPGRADES`, from format `from` to `from + 1`) is a function over an
+//! in-memory `FileSet` (path -> bytes, plus the paths it removes): the server's own files of a
+//! directory read from the disk (an upgrade) or from a server backup (a restore). It declares
+//! the paths it may read, change, create or remove (`Migration::paths`, patterns: `*` is one
+//! name, `*.toml` one name ending in `.toml`); the set refuses every other path. The rules:
+//!
+//! - A migration reads and writes UNTYPED values only: `toml::Table` / `toml::Value`,
+//!   `serde_json::Value` or text. It never uses the current typed structs (`ServerConfig`,
+//!   `AccessFile`, `DatabaseConfig`, ...): those describe the CURRENT format, so a 1 -> 2
+//!   migration written with them would stop compiling, or change its meaning, when a later
+//!   format changes them. Written with untyped values it keeps meaning the same forever.
+//! - It names only the server's own files (never `upgrades/`, never a database's `store/`).
+//! - It need not be idempotent: every run starts from the original files (crash safety below).
+//! - It is tested through BOTH paths against the golden fixtures of 0.3.2:
+//!   `tests/data/v0.3.2/srv` (a directory) and `tests/data/v0.3.2/server-backup.zip` (its
+//!   server backup), with the same migrated files.
+//!
+//! After the migrations, `format = <current>` is written into the set's `server.toml`
+//! (`stamp_text`), by both paths.
+//!
+//! # The upgrade sequence (on disk)
 //!
 //! 1. Under `upgrades/` (mode `0700`): an interrupted copy phase's staging directory
 //!    (`upgrades/.partial-*`) is removed (the files were not touched yet).
-//! 2. A copy of every file the migrations will change, create or remove (`Migration::files`,
-//!    and always `server.toml`) is made into `upgrades/.partial-<from>-<to>-<stamp>/` (the
-//!    same relative paths; each file keeps its mode), with the record `upgrade.json` (from,
-//!    to, the copied files, the files that did not exist, state `running`); the staging
-//!    directory is then renamed to `upgrades/<from>-<to>-<stamp>/` (`<stamp>` = the UTC time
-//!    with `-` for `:`). Until this rename nothing was changed.
-//! 3. The migrations of `UPGRADES` run in order, `from` to the current format. Each writes
-//!    its files with `crate::layout::write_atomic` (or its private form).
-//! 4. `format = <current>` is written into `server.toml` LAST (atomically).
-//! 5. The record's state becomes `done`; the upgrade is logged and audited
+//! 2. The server's own files are read into a `FileSet` (with their modes).
+//! 3. A copy of every file the migrations may change or remove (the set's files their declared
+//!    paths match, and always `server.toml`) is made into
+//!    `upgrades/.partial-<from>-<to>-<stamp>/` (the same relative paths; each file keeps its
+//!    mode), with the record `upgrade.json` (from, to, the copied files, the declared files
+//!    that did not exist, state `running`); the staging directory is then renamed to
+//!    `upgrades/<from>-<to>-<stamp>/` (`<stamp>` = the UTC time with `-` for `:`). Until this
+//!    rename nothing was changed.
+//! 4. The migrations of `UPGRADES` run in order, `from` to the current format, IN MEMORY;
+//!    `format` is written into the set's `server.toml`. The files they create are added to the
+//!    record's `absent` list (before anything is written).
+//! 5. The changed and created files are written (atomically, each with its mode; a new file
+//!    owner only) and the removed ones removed; `server.toml` LAST (it carries `format`).
+//! 6. The record's state becomes `done`; the upgrade is logged and audited
 //!    ([`crate::audit::AuditEvent::DirectoryUpgraded`]).
 //!
 //! # Crash safety
 //!
-//! A crash (or an error) before step 4 leaves `server.toml` at the old format, so the next open
-//! upgrades again. It finds the record of the unfinished upgrade from that format and first
-//! puts every copied file back (atomically, with its mode) and removes every recorded file
-//! that did not exist, then runs the migrations again: each run starts from the original
-//! files, so a migration need NOT be idempotent; it must only touch the files its
-//! `Migration::files` names (paths known from the directory before the upgrade). A
-//! migration that moves or creates DIRECTORIES must be idempotent itself (check before it
-//! acts): the copy restores files only. A crash after step 4 leaves a record in state
-//! `running` whose format is reached: the next open marks it `done`.
+//! A crash (or an error) before `server.toml` is written leaves it at the old format, so the
+//! next open upgrades again. It finds the record of the unfinished upgrade from that format and
+//! first puts every copied file back (atomically, with its mode) and removes every recorded
+//! file that did not exist, then reads the files and runs the migrations again: each run starts
+//! from the original files, so a migration need NOT be idempotent. A crash after `server.toml`
+//! was written leaves a record in state `running` whose format is reached: the next open marks
+//! it `done`.
 //!
 //! The copy in `upgrades/` is kept for the operator: to roll an upgrade back by hand (with no
 //! server running), copy its files back over the directory's, remove the files its record
@@ -56,19 +87,22 @@
 //! backup.
 //!
 //! A server backup records the directory format in its manifest
-//! ([`crate::server_backup::Manifest::directory_format`]); restoring an older one writes the
-//! archive's files as they are and upgrades the new directory at the end, as an open would. A
-//! migration whose old files the current parsers cannot read must also teach
-//! [`crate::server_backup::restore`] (which parses each configuration file before writing).
+//! ([`crate::server_backup::Manifest::directory_format`]); its restore migrates the archive's
+//! files in memory before it reads them, and keeps no copy in `upgrades/` (the archive is the
+//! original).
 //!
 //! # Changing the format
 //!
 //! A change to the meaning or shape of a server directory file bumps [`CURRENT_FORMAT`] and
-//! adds a row to `UPGRADES` (`from` = the old current format) with its migration and a test
-//! against the golden fixture `tests/data/v0.3.2/` (written by the released 0.3.2: format 1).
-//! `REVIEWED_FOR` must then be moved too: a unit test fails until it is.
+//! adds a row to `UPGRADES` (`from` = the old current format) with its migration (untyped
+//! values only) and a test through both paths against the golden fixtures
+//! `tests/data/v0.3.2/` (written by the released 0.3.2: format 1). `REVIEWED_FOR` must then be
+//! moved too: a unit test fails until it is. Raising [`MIN_FORMAT`] drops the oldest
+//! migrations: a directory or archive of an older format is then refused, with the help to
+//! open it with an intermediate graphersal-server release first.
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -77,8 +111,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::audit::{Audit, AuditEvent};
 use crate::error::ServerError;
-use crate::layout::{CONFIG_FILE, ServerDir, sync_dir, write_atomic, write_atomic_private};
+use crate::layout::{CONFIG_FILE, ServerDir, sync_dir, write_atomic_private};
 use crate::lock::ServerLock;
+
+#[path = "dir_format_files.rs"]
+pub(crate) mod files;
+
+pub(crate) use files::FileSet;
+use files::{below, in_domain, is_exact, matches, plain_relative};
 
 /// The server directory format this binary writes (and the newest it opens).
 pub const CURRENT_FORMAT: u32 = 1;
@@ -103,18 +143,20 @@ const STAGING_PREFIX: &str = ".partial-";
 const FORMAT_COMMENT: &str =
     "# The format of this server directory: written by graphersal-server, never edit it.";
 
-/// One step of the upgrade table: the migration from format `from` to `from + 1`.
+/// One step of the upgrade table: the migration from format `from` to `from + 1` (module
+/// docs, "Migrations": over a [`FileSet`], untyped values only).
 #[derive(Clone, Copy)]
 pub(crate) struct Migration {
     /// The format it upgrades from (it upgrades to `from + 1`).
     pub(crate) from: u32,
     /// What it changes, in words (logs).
     pub(crate) what: &'static str,
-    /// The files it may change, create or remove, as `/`-separated paths relative to the
-    /// server directory, determined from the directory BEFORE the upgrade (module docs).
-    pub(crate) files: fn(&ServerDir) -> Result<Vec<String>, ServerError>,
-    /// The migration itself.
-    pub(crate) run: fn(&ServerDir) -> Result<(), ServerError>,
+    /// The paths it may read, change, create or remove: `/`-separated patterns relative to
+    /// the server directory (`*` = one name, `*.toml` = one name ending in `.toml`), within
+    /// the server's own files.
+    pub(crate) paths: &'static [&'static str],
+    /// The migration itself: it changes the set in place.
+    pub(crate) run: fn(&mut FileSet) -> Result<(), ServerError>,
 }
 
 impl std::fmt::Debug for Migration {
@@ -122,6 +164,7 @@ impl std::fmt::Debug for Migration {
         f.debug_struct("Migration")
             .field("from", &self.from)
             .field("what", &self.what)
+            .field("paths", &self.paths)
             .finish()
     }
 }
@@ -351,21 +394,6 @@ struct Record {
     absent: Vec<String>,
 }
 
-/// The `/`-separated relative path `rel` below `base`, joined one component at a time.
-fn below(base: &Path, rel: &str) -> PathBuf {
-    rel.split('/')
-        .filter(|part| !part.is_empty())
-        .fold(base.to_path_buf(), |path, part| path.join(part))
-}
-
-/// Whether `rel` is a plain relative path (no `..`, no root, no empty name, no `\` or `:`).
-fn plain_relative(rel: &str) -> bool {
-    !rel.is_empty()
-        && rel.split('/').all(|part| {
-            !part.is_empty() && part != "." && part != ".." && !part.contains(['\\', ':'])
-        })
-}
-
 /// Upgrades the server directory `dir` to [`supported_format`] when it is older (module docs).
 /// `lock` is the server lock of `dir`, held by the caller. `audit` records the upgrade.
 /// `Ok(None)`: nothing to do.
@@ -407,7 +435,7 @@ fn upgrade_by(
     if found == plan.current {
         return Ok(None);
     }
-    let steps = steps(plan, found, dir)?;
+    let steps = steps(plan, found, &dir.config_path())?;
     // An interrupted upgrade from this format: its files back first.
     let mut resumed = None;
     for (path, mut record) in records(&upgrades) {
@@ -423,9 +451,10 @@ fn upgrade_by(
         }
     }
     let was_resumed = resumed.is_some();
+    let (original, modes) = FileSet::load(dir)?;
     let (backup, mut record) = match resumed {
         Some(found) => found,
-        None => copy_files(dir, &steps, found, plan.current)?,
+        None => copy_files(dir, &original, &steps, found, plan.current)?,
     };
     tracing::info!(
         target: "graphersal_server",
@@ -436,18 +465,10 @@ fn upgrade_by(
         backup.display()
     );
     fail_point(FailAt::Copied)?;
-    for step in &steps {
-        tracing::info!(
-            target: "graphersal_server",
-            "server directory upgrade {} -> {}: {}",
-            step.from,
-            step.from + 1,
-            step.what
-        );
-        (step.run)(dir)?;
-        fail_point(FailAt::Migrated(step.from))?;
-    }
-    write_format(dir, plan.current)?;
+    let mut files = original.clone();
+    run_steps(&mut files, &steps, plan.current)?;
+    note_created(dir, &original, &files, &backup, &mut record)?;
+    write_changes(dir, &original, &files, &modes)?;
     fail_point(FailAt::Stamped)?;
     record.state = RecordState::Done;
     record.finished_at = crate::database::utc_now();
@@ -473,23 +494,163 @@ fn upgrade_by(
     }))
 }
 
-/// The migrations from `found` to `plan.current`, in order.
-fn steps(plan: Plan, found: u32, dir: &ServerDir) -> Result<Vec<Migration>, ServerError> {
+/// The migrations from `found` to `plan.current`, in order, their declared paths checked
+/// (`path` names the server directory's configuration in errors).
+pub(crate) fn steps(plan: Plan, found: u32, path: &Path) -> Result<Vec<Migration>, ServerError> {
+    let defect = |message: String| ServerError::Config {
+        path: path.to_path_buf(),
+        message,
+    };
     (found..plan.current)
         .map(|from| {
             let rows: Vec<&Migration> = plan.upgrades.iter().filter(|m| m.from == from).collect();
-            match rows.as_slice() {
-                [one] => Ok(**one),
-                _ => Err(ServerError::Config {
-                    path: dir.config_path(),
-                    message: format!(
-                        "this graphersal-server has no single upgrade of a server directory \
-                         from format {from} (a defect of its upgrade table)"
-                    ),
-                }),
+            let [one] = rows.as_slice() else {
+                return Err(defect(format!(
+                    "this graphersal-server has no single upgrade of a server directory from \
+                     format {from} (a defect of its upgrade table)"
+                )));
+            };
+            for pattern in one.paths {
+                if !plain_relative(pattern) || !in_domain(pattern) {
+                    return Err(defect(format!(
+                        "the upgrade from format {from} names {pattern:?}, not a plain path of \
+                         the server's own files (a defect of its upgrade table)"
+                    )));
+                }
             }
+            Ok(**one)
         })
         .collect()
+}
+
+/// Runs the migrations `steps` over `files` in order, each limited to its declared paths, then
+/// writes `format = <to>` into the set's `server.toml` (module docs, "Migrations"). The ONE
+/// migration path of the upgrade on disk and of the restore of a server backup. Nothing to do
+/// without steps.
+///
+/// `Err`: the error of a migration; [`ServerError::Config`] for a set without `server.toml`,
+/// or one `format` cannot be written into.
+pub(crate) fn run_steps(
+    files: &mut FileSet,
+    steps: &[Migration],
+    to: u32,
+) -> Result<(), ServerError> {
+    if steps.is_empty() {
+        return Ok(());
+    }
+    for step in steps {
+        tracing::info!(
+            target: "graphersal_server",
+            "server directory upgrade {} -> {}: {}",
+            step.from,
+            step.from + 1,
+            step.what
+        );
+        files.scoped(step.from, step.paths, step.run)?;
+        fail_point(FailAt::Migrated(step.from))?;
+    }
+    let config = PathBuf::from(CONFIG_FILE);
+    let text = files
+        .text(CONFIG_FILE)?
+        .ok_or_else(|| ServerError::Config {
+            path: config.clone(),
+            message: "the migrated files have no server.toml".to_string(),
+        })?;
+    let stamped = stamp_text(text, to).map_err(|message| ServerError::Config {
+        path: config,
+        message,
+    })?;
+    files.set(CONFIG_FILE, stamped)
+}
+
+/// Adds the files the migrations created (in `files`, not in `original`) to the record's
+/// `absent` list and writes it, before any of them is written (module docs, step 4). A created
+/// file the directory has (one the set did not read) is a defect: refused.
+fn note_created(
+    dir: &ServerDir,
+    original: &FileSet,
+    files: &FileSet,
+    backup: &Path,
+    record: &mut Record,
+) -> Result<(), ServerError> {
+    let mut added = false;
+    for rel in files.changed().chain(files.removed()) {
+        if original.has(rel) {
+            if !record.files.iter().any(|f| f == rel) {
+                return Err(ServerError::Config {
+                    path: below(dir.root(), rel),
+                    message: "the upgrade changes this file but did not copy it first (a defect \
+                              of its upgrade table)"
+                        .to_string(),
+                });
+            }
+            continue;
+        }
+        if !files.has(rel) || record.absent.iter().any(|f| f == rel) {
+            // Created and removed again, or listed already.
+            continue;
+        }
+        let path = below(dir.root(), rel);
+        if fs::symlink_metadata(&path).is_ok() {
+            return Err(ServerError::Config {
+                path,
+                message: "the upgrade creates this file, but the directory has it already (a \
+                          defect of its upgrade table)"
+                    .to_string(),
+            });
+        }
+        record.absent.push(rel.to_string());
+        added = true;
+    }
+    if added {
+        record.absent.sort();
+        write_record(backup, record)?;
+    }
+    Ok(())
+}
+
+/// Writes the files the migrations changed or created and removes the removed ones (module
+/// docs, step 5): each changed file with its mode (`modes`), a new one owner only, its parent
+/// directory made when missing; `server.toml` LAST.
+fn write_changes(
+    dir: &ServerDir,
+    original: &FileSet,
+    files: &FileSet,
+    modes: &BTreeMap<String, fs::Permissions>,
+) -> Result<(), ServerError> {
+    let write = |rel: &str| -> Result<(), ServerError> {
+        let Some(bytes) = files.bytes(rel) else {
+            return Ok(());
+        };
+        if original.bytes(rel) == Some(bytes) {
+            return Ok(());
+        }
+        let target = below(dir.root(), rel);
+        if let Some(parent) = target.parent()
+            && !parent.exists()
+        {
+            crate::security::create_private_dir(parent)?;
+        }
+        // Written owner only first, then given its old mode (a secret is never wider).
+        write_atomic_private(&target, bytes)?;
+        if let Some(mode) = modes.get(rel) {
+            fs::set_permissions(&target, mode.clone())
+                .map_err(|err| ServerError::io("set the permissions of", &target, err))?;
+        }
+        Ok(())
+    };
+    for rel in files.changed().filter(|rel| *rel != CONFIG_FILE) {
+        write(rel)?;
+    }
+    for rel in files.removed().filter(|rel| original.has(rel)) {
+        let target = below(dir.root(), rel);
+        match fs::remove_file(&target) {
+            Ok(()) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+            Err(err) => return Err(ServerError::io("remove", &target, err)),
+        }
+    }
+    write(CONFIG_FILE)
 }
 
 /// Removes the staging directories an interrupted copy left (`upgrades/.partial-*`): nothing
@@ -564,32 +725,37 @@ fn write_record(copy: &Path, record: &Record) -> Result<(), ServerError> {
     write_atomic_private(&copy.join(UPGRADE_RECORD), format!("{text}\n").as_bytes())
 }
 
-/// Copies the files `steps` change into a new copy directory (module docs, step 2); answers it
-/// and its record.
+/// Copies the files of `original` that `steps` may change or remove (their declared paths
+/// match), and `server.toml`, into a new copy directory (module docs, step 3); answers it and
+/// its record (the declared exact paths that do not exist listed as absent).
 fn copy_files(
     dir: &ServerDir,
+    original: &FileSet,
     steps: &[Migration],
     from: u32,
     to: u32,
 ) -> Result<(PathBuf, Record), ServerError> {
     let mut files = vec![CONFIG_FILE.to_string()];
+    let mut absent = Vec::new();
     for step in steps {
-        for rel in (step.files)(dir)? {
-            if !plain_relative(&rel) || rel.split('/').next() == Some(UPGRADES_DIR) {
-                return Err(ServerError::Config {
-                    path: dir.config_path(),
-                    message: format!(
-                        "the upgrade from format {} names the file {rel:?}, not a plain path in \
-                         the server directory (a defect of its upgrade table)",
-                        step.from
-                    ),
-                });
+        for pattern in step.paths {
+            if is_exact(pattern) && !original.has(pattern) {
+                absent.push((*pattern).to_string());
             }
-            files.push(rel);
+        }
+    }
+    for (rel, _) in original.files() {
+        if steps
+            .iter()
+            .any(|step| step.paths.iter().any(|p| matches(p, rel)))
+        {
+            files.push(rel.to_string());
         }
     }
     files.sort();
     files.dedup();
+    absent.sort();
+    absent.dedup();
     let upgrades = dir.upgrades();
     crate::security::create_private_dir(&upgrades)?;
     let started_at = crate::database::utc_now();
@@ -598,7 +764,6 @@ fn copy_files(
     let _ = fs::remove_dir_all(&staging);
     crate::security::create_private_dir(&staging)?;
     let mut copied = Vec::new();
-    let mut absent = Vec::new();
     for rel in files {
         let source = below(dir.root(), &rel);
         match fs::metadata(&source) {
@@ -620,6 +785,8 @@ fn copy_files(
             Err(err) => return Err(ServerError::io("read", &source, err)),
         }
     }
+    absent.sort();
+    absent.dedup();
     let record = Record {
         version: 1,
         from,
@@ -690,18 +857,6 @@ fn put_back(dir: &ServerDir, copy: &Path, record: &Record) -> Result<(), ServerE
         copy.display()
     );
     Ok(())
-}
-
-/// Writes `format = <format>` into `dir`'s `server.toml` (module docs, step 4).
-fn write_format(dir: &ServerDir, format: u32) -> Result<(), ServerError> {
-    let path = dir.config_path();
-    let text =
-        crate::layout::read_replaced(&path).map_err(|err| ServerError::io("read", &path, err))?;
-    let stamped = stamp_text(&text, format).map_err(|message| ServerError::Config {
-        path: path.clone(),
-        message,
-    })?;
-    write_atomic(&path, stamped.as_bytes())
 }
 
 /// Whether `line` opens a table (`[section]`, `[[array]]`).
@@ -829,22 +984,8 @@ pub(crate) mod testing {
     /// The file [`TO_2`] creates.
     pub(crate) const FILE_2: &str = "format2.toml";
 
-    /// The `database.toml` paths of `dir`'s databases.
-    fn database_files(dir: &ServerDir) -> Result<Vec<String>, ServerError> {
-        let mut files = Vec::new();
-        let entries = fs::read_dir(dir.databases())
-            .map_err(|err| ServerError::io("read directory", dir.databases(), err))?;
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if entry.path().join(crate::database::DATABASE_FILE).is_file() {
-                files.push(format!(
-                    "databases/{name}/{}",
-                    crate::database::DATABASE_FILE
-                ));
-            }
-        }
-        Ok(files)
-    }
+    /// The pattern of every database's `database.toml`.
+    const DATABASE_FILES: &str = "databases/*/database.toml";
 
     /// The test migration 1 -> 2: every database's description gets [`MARK_2`] (NOT
     /// idempotent on purpose: a re-run after a crash must start from the copy), and the new
@@ -852,21 +993,10 @@ pub(crate) mod testing {
     pub(crate) const TO_2: Migration = Migration {
         from: 1,
         what: "test: mark every database's description, create format2.toml",
-        files: |dir| {
-            let mut files = database_files(dir)?;
-            files.push(FILE_2.to_string());
-            Ok(files)
-        },
-        run: |dir| {
-            for rel in database_files(dir)? {
-                let path = below(dir.root(), &rel);
-                let text =
-                    fs::read_to_string(&path).map_err(|err| ServerError::io("read", &path, err))?;
-                let mut table: toml::Table =
-                    toml::from_str(&text).map_err(|err| ServerError::Config {
-                        path: path.clone(),
-                        message: err.to_string(),
-                    })?;
+        paths: &[DATABASE_FILES, FILE_2],
+        run: |files| {
+            for path in files.paths(DATABASE_FILES)? {
+                let mut table = files.table(&path)?.unwrap_or_default();
                 let description = table
                     .get("description")
                     .and_then(toml::Value::as_str)
@@ -876,16 +1006,9 @@ pub(crate) mod testing {
                     "description".to_string(),
                     toml::Value::String(format!("{description}{MARK_2}")),
                 );
-                let text = toml::to_string(&table).map_err(|err| ServerError::Config {
-                    path: path.clone(),
-                    message: err.to_string(),
-                })?;
-                write_atomic(&path, text.as_bytes())?;
+                files.set_table(&path, &table)?;
             }
-            write_atomic(
-                &dir.root().join(FILE_2),
-                b"made = \"by the test migration\"\n",
-            )
+            files.set(FILE_2, "made = \"by the test migration\"\n")
         },
     };
 
@@ -893,12 +1016,47 @@ pub(crate) mod testing {
     pub(crate) const TO_3: Migration = Migration {
         from: 2,
         what: "test: a comment on top of aliases.toml",
-        files: |_| Ok(vec![crate::layout::ALIASES_FILE.to_string()]),
-        run: |dir| {
-            let path = dir.aliases_path();
-            let text = fs::read_to_string(&path).unwrap_or_default();
-            write_atomic(&path, format!("# format 3\n{text}").as_bytes())
+        paths: &[crate::layout::ALIASES_FILE],
+        run: |files| {
+            let text = files
+                .text(crate::layout::ALIASES_FILE)?
+                .unwrap_or_default()
+                .to_string();
+            files.set(crate::layout::ALIASES_FILE, format!("# format 3\n{text}"))
         },
+    };
+
+    /// The key of the OLD shape [`TO_2_SHAPE`] migrates: `[limits] upload_mebibytes` (the
+    /// current parser of `server.toml` refuses it as unknown).
+    pub(crate) const OLD_UPLOAD_KEY: &str = "upload_mebibytes";
+
+    /// A test migration 1 -> 2 that changes a file's SHAPE: `server.toml`'s `[limits]
+    /// upload_mebibytes = N` (an old shape the current parser refuses) becomes `upload_bytes =
+    /// N * 2^20`. Untyped (a `toml::Table`), as every migration.
+    pub(crate) const TO_2_SHAPE: Migration = Migration {
+        from: 1,
+        what: "test: [limits] upload_mebibytes becomes upload_bytes",
+        paths: &[CONFIG_FILE],
+        run: |files| {
+            let mut table = files.table(CONFIG_FILE)?.unwrap_or_default();
+            if let Some(toml::Value::Table(limits)) = table.get_mut("limits")
+                && let Some(value) = limits.remove(OLD_UPLOAD_KEY)
+            {
+                let mebibytes = value.as_integer().unwrap_or_default();
+                limits.insert(
+                    "upload_bytes".to_string(),
+                    toml::Value::Integer(mebibytes << 20),
+                );
+            }
+            files.set_table(CONFIG_FILE, &table)
+        },
+    };
+
+    /// A plan whose current format is 2 by the shape change [`TO_2_SHAPE`].
+    pub(crate) const PLAN_SHAPE: Plan = Plan {
+        current: 2,
+        min: 1,
+        upgrades: &[TO_2_SHAPE],
     };
 
     /// A plan whose current format is 2 (the table [`TO_2`]).
@@ -915,6 +1073,10 @@ pub(crate) mod testing {
         upgrades: &[TO_2, TO_3],
     };
 }
+
+#[cfg(test)]
+#[path = "dir_format_fixture_tests.rs"]
+mod fixture_tests;
 
 #[cfg(test)]
 mod tests {
@@ -936,7 +1098,7 @@ mod tests {
              tests/data/v0.3.2/), then move REVIEWED_FOR"
         );
         // This binary's table and the test tables: one migration per format, none else.
-        for plan in [PRODUCTION, PLAN_2, PLAN_3] {
+        for plan in [PRODUCTION, PLAN_2, PLAN_3, PLAN_SHAPE] {
             assert!(plan.min >= 1 && plan.min <= plan.current, "{plan:?}");
             for from in plan.min..plan.current {
                 let rows = plan.upgrades.iter().filter(|m| m.from == from).count();

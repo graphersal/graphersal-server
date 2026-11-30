@@ -53,36 +53,52 @@ creates the missing parts and keeps `server.toml` as it is).
 
 ## Format version
 
-The server directory has ONE format version for every file the server keeps in it
-(`server.toml`, `access.toml`, `aliases.toml`, `mcp.toml`, every `database.toml` and the JSON
-state files; each Store has its own format, which the engine upgrades). It is the top-level key
-`format` of `server.toml`. A `server.toml` without it is format 1: every directory written up
-to graphersal-server 0.3.x, and every directory of this version (format 1 is still the current
-one, so nothing writes the key yet).
+The server directory has ONE format version for the server's own files in it. It is the
+top-level key `format` of `server.toml`. A `server.toml` without it is format 1: every directory
+written up to graphersal-server 0.3.x, and every directory of this version (format 1 is still
+the current one, so nothing writes the key yet).
+
+| Belongs to the server's format | Belongs to the engine |
+|---|---|
+| `server.toml`, `access.toml`, `aliases.toml`, `mcp.toml`, each `databases/<name>/database.toml`, and each per-database backup's sidecar `backups/<name>/<UTC time>.toml` | everything below `databases/<name>/store/`: each Store has its own format, which the engine checks and upgrades itself (also when it restores a database's backup) |
+
+The JSON state files (`databases/<name>/verify.json`, `sessions/*.json`, `recovery.json`,
+`server.open`) carry their own `version`; one this version does not know is ignored (a lost
+cache or state, never configuration), so they are not part of the format.
 
 | The directory's format | What happens |
 |---|---|
 | this version's | opened as it is |
 | newer (written by a newer graphersal-server) | refused by every command that opens the directory: `serve`, `start`, `status`, every console command, `openapi --dir`, `backup`, `init`, and `restore` of an archive of such a directory. Nothing is changed ([recipe](../troubleshooting.md#the-server-directory-was-written-by-a-newer-graphersal-server)) |
-| older (from format 1) | upgraded automatically by `serve` (and so `start`) and by the first console command that acts on the directory without a server (`db list`, `user list`, `backup`, ...), with the server lock held, before anything else reads it. `status` of a stopped server reports `format: 1 (upgraded to N at the next start or console command)`; `openapi --dir` refuses until it is upgraded (a look never upgrades) |
+| older, but not older than the oldest this version upgrades (today format 1) | upgraded automatically by `serve` (and so `start`) and by the first console command that acts on the directory without a server (`db list`, `user list`, `backup`, ...), with the server lock held, before anything else reads it. `status` of a stopped server reports `format: 1 (upgraded to N at the next start or console command)`; `openapi --dir` refuses until it is upgraded (a look never upgrades) |
+
+| older than the oldest this version upgrades | refused like a newer one; open it with an intermediate graphersal-server release first (one that reads both formats), which upgrades it |
 
 `stop` works on a directory of any format (it only asks the running server to stop).
 
+A migration (one per format) works on the server's own files in memory: it reads and writes
+them as plain TOML, JSON or text, never through this version's typed settings, so the
+migration from format 1 to 2 keeps meaning the same when a later format changes the settings
+again. The same migrations serve the upgrade of a directory on disk and the
+[restore of a server backup](#restoring-a-server-backup-of-an-older-format).
+
 An upgrade, step by step:
 
-1. Every file the upgrade will change (always `server.toml`) is copied into
+1. Every file the upgrade may change (always `server.toml`) is copied into
    `upgrades/<from>-<to>-<UTC time>/` (same relative paths, same modes), with `upgrade.json`:
    the formats, the copied files, the files that did not exist yet (`absent`), the state.
-2. The migrations run, one per format, oldest first.
-3. `format = <new>` is written into `server.toml`, last.
+2. The migrations run in memory, one per format, oldest first, and `format = <new>` is set in
+   `server.toml`. The files they create are added to `absent` before anything is written.
+3. The changed files are written (each atomically, with its mode; a new file owner only), the
+   removed ones removed, and `server.toml` with its new `format` last.
 4. The record says `done`. The upgrade is logged, audited (`server directory upgraded from
    format 1 to 2 ...`), shown in the `serve` start block (a warning row and the section
    "Directory upgrade"), in the note of the console command that ran it, and in `status` (`last
    upgrade`). `GET /api/admin/server` answers it as `directoryFormat`.
 
-A crash or an error before step 3 leaves the old format in `server.toml`: the next start (or
-console command) puts the copied files back, removes the `absent` ones, and runs the upgrade
-again from the original files. A copy interrupted before it was complete is a directory
+A crash or an error before `server.toml` is written leaves the old format in it: the next
+start (or console command) puts the copied files back, removes the `absent` ones, and runs the
+upgrade again from the original files. A copy interrupted before it was complete is a directory
 `upgrades/.partial-*`, removed by the next upgrade (nothing was changed yet).
 
 The copies stay until you remove them: they are how an upgrade is undone by hand
@@ -94,6 +110,22 @@ leaves it out.
 The format changes when a release changes the meaning or shape of one of these files; its
 release notes say so. graphersal-server 0.3.x refuses a directory upgraded past format 1 (an
 unknown key in `server.toml`).
+
+### Restoring a server backup of an older format
+
+A server backup records the directory format in its manifest (`directoryFormat`; an archive of
+0.3.2 or older is format 1). `restore` checks the archive first (every checksum, the manifest),
+then its directory format:
+
+| The archive's format | What `restore` does |
+|---|---|
+| this version's | reads and writes its files as they are |
+| older, but not older than the oldest this version upgrades | runs the same migrations over the archive's configuration files in memory, BEFORE it reads them with this version's settings, then writes the migrated files. An old archive whose files this version could not read restores all the same. No copy goes into `upgrades/`: the archive is the original. The report says `the archive's files of server directory format N were migrated to format M` |
+| older than the oldest this version upgrades | refused, also with `--force-version`: restore it with an intermediate graphersal-server release, start that once (it upgrades the directory), back it up again and restore that archive ([recipe](../troubleshooting.md#a-server-backup-is-of-a-format-too-old-or-too-new)) |
+| newer | refused, also with `--force-version`: restore it with the graphersal-server that wrote it, or a newer one |
+
+The databases' data in a full backup (`databases/<name>/backup.zip`) are Stores: the engine's
+restore checks and upgrades their format.
 
 ## The configuration files
 
