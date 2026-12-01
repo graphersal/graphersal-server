@@ -3,6 +3,8 @@
 What each version changes. The release workflow uses the page of the tagged version
 (`book/src/release_notes/<version>.md`) as the text of the GitHub release.
 
+- [0.3.4](0.3.4.md) (draft): one migration path for a directory upgrade and a server backup
+  restore.
 - [0.3.3](0.3.3.md): on Graphersal 0.10.2 (GQL and Gremlin shortest path search, fast
   fixed-length GQL paths, `element_id()` point lookups); give a database a model of the shared
   models (`models attach`, `db create --model`, "Add model…"); a format version for the server
