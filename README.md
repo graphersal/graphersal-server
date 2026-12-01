@@ -195,8 +195,10 @@ the Store are documented in the [Graphersal book](https://graphersal.dev).
 
 graphersal-server follows semantic versioning. Before 1.0, a minor version (0.3 to 0.4) may
 change commands, files or routes; every such change is listed in the
-[release notes](book/src/release_notes/index.md). Each release is built on one exact Graphersal
-version.
+[release notes](book/src/release_notes/index.md). The public HTTP API (`/api/v1/`) removes
+nothing without a deprecation window of at least two minor releases; the
+[Compatibility Policy](book/src/compatibility.md) has the rules for every surface. Each release
+is built on one exact Graphersal version.
 
 ## Contributing and security
 

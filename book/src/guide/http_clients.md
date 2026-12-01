@@ -26,7 +26,8 @@ client must ignore fields it does not know. The paths of 0.3 and before (`/api/a
 `/api/databases`, `/api/login`) still answer, as deprecated aliases with the headers
 `Deprecation` and `Link: <new path>; rel="successor-version"`, for at least two minor
 releases: move a client to the path `Link` names ([Paths and
-versions](../reference/admin_api.md#paths-and-versions)). The web UI links them: "My databases" has an "OpenAPI" link per database, the
+versions](../reference/admin_api.md#paths-and-versions); what each release may change:
+[Compatibility Policy](../compatibility.md)). The web UI links them: "My databases" has an "OpenAPI" link per database, the
 admin's Databases tab "OpenAPI description" in each row's "…" menu.
 
 **`servers`** is the URL the request came to: `server.toml [http] public_scheme` (`https`

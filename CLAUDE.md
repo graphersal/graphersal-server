@@ -470,6 +470,19 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `/api/v1/admin/...` and fall back to the legacy path on `404` (an older running server);
   `JOBS_DEFINE` matches `api/jobs/define` and `api/v1/jobs/define`. Book:
   `reference/admin_api.md` "Paths and versions".
+- `openapi_compat` (COMPAT, `#[cfg(test)]`; module docs = the contract): a COPY of
+  graphersal-serve's `src/openapi_compat.rs` (engine main 14b21ed0, `pub(crate)` there): keep its
+  rules, sections and wording in step with the engine's. Compares `openapi/server.json` with the
+  last release's snapshot `openapi-released/server.json` (`README.md` beside it: 0.3.3's file
+  without the five operations now internal, `info.version` = the release); `server-ui.json` is
+  read only to tell "moved from the public API to the UI-internal file" from "removed". Report
+  `<workspace>/target/openapi-compat-report.md` (`$CARGO_TARGET_DIR` honoured) + a summary on
+  stderr past the capture: breaking changes of non-deprecated elements, removals of deprecated
+  elements, newly deprecated elements, warnings (deprecation without `x-deprecated-since` /
+  `x-replacement`); NEVER fails on a finding. Refresh at a release:
+  `GRAPHERSAL_SERVER_UPDATE_OPENAPI_SNAPSHOT=1 cargo test openapi_compat` (copies the file,
+  `info.version` stamped by `snapshot_text`). The crate's `include` packs `openapi-released/`
+  (the package carries its tests). Book: `compatibility.md` "At a release".
 - `recovery` (round 3 B-CRASH, public: after a forced kill): `server.open` = `OpenFile`
   (`pid`, `started_at_ms`, `databases`; `write_atomic` WITH the directory fsync) written by
   `OpenRecord` (a leaf mutex taken BEFORE the loader's state is read: `Loader::record_open`,
@@ -1002,6 +1015,8 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `book/CLAUDE.md`; not published, no CI: `mdbook build book`). `README.md` is only an overview,
   the quick start and a link to the book. Pages code and tests cite: `book/src/reference/
   admin_api.md` (every admin route, checked against `admin_api.rs`; the web UI's contract),
+  `book/src/compatibility.md` (the Compatibility Policy of every surface and the release steps
+  of the compat check: a change of what a surface promises goes there),
   `book/src/reference/server_directory.md` (every file of the directory, the "Concurrent
   changes" inventory), `book/src/reference/configuration.md` (every key of `server.toml`,
   `access.toml`, `aliases.toml`, `mcp.toml`, `database.toml`), `book/src/guide/mcp.md`,
@@ -1068,6 +1083,7 @@ cargo fmt --all --check                      # rustfmt.toml: max_width = 100
 node --test crates/graphersal-server/ui/tests/*.test.mjs   # the web UI's modules
 $WD cargo clippy --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p graphersal-server
+$WD cargo test openapi_compat                # public API vs openapi-released/: target/openapi-compat-report.md (never fails)
 WD_TIMEOUT=600 $WD scripts/smoke.sh   # end to end, ok/FAIL lines
 mdbook build book                            # the book (book/CLAUDE.md); must build without warnings
 ```

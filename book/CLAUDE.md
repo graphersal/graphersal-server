@@ -11,7 +11,8 @@ Agent guidance. This file is outside `book/src/` and is not part of the book.
   (`concepts/concepts.md`, `guide/*.md`: databases, backups, durability, models, access, security, web_ui,
   mcp, http_clients, service; `troubleshooting.md`); Reference (`reference/console.md`,
   `configuration.md`, `server_directory.md`, `http_routes.md`, `admin_api.md`,
-  `limitations.md`); Project (`release_notes/<version>.md`, `release_notes/index.md`).
+  `limitations.md`); Project (`compatibility.md`,
+  `release_notes/<version>.md`, `release_notes/index.md`).
 - **Page files stay where they are**: code comments, tests, `CLAUDE.md`, `openapi/server.json`
   and `release.yml` cite their paths (`book/src/reference/admin_api.md`, ...). Moving or renaming
   a page means fixing every citation (`git grep 'book/src/'`).

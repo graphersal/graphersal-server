@@ -1,10 +1,10 @@
 # Contributing to graphersal-server
 
 Thanks for your interest. graphersal-server is a multi-database HTTP and MCP server for the
-[Graphersal](https://github.com/graphersal/graphersal) graph engine. It is EXPERIMENTAL and
-changes quickly. The detailed rules and the architecture notes live in `CLAUDE.md` (written for
-coding agents, readable by humans) and `book/CLAUDE.md` (the book); this file is the short human
-version.
+[Graphersal](https://github.com/graphersal/graphersal) graph engine. It is young and changes
+quickly; what a release may change is in the [Compatibility Policy](book/src/compatibility.md).
+The detailed rules and the architecture notes live in `CLAUDE.md` (written for coding agents,
+readable by humans) and `book/CLAUDE.md` (the book); this file is the short human version.
 
 ## Before you start
 
@@ -30,6 +30,7 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 node --test crates/graphersal-server/ui/tests/*.test.mjs   # the web UI's modules
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
+cargo test --locked openapi_compat                        # the public API against the last release (never fails)
 cargo deny check                                          # cargo install --locked cargo-deny
 ```
 
@@ -66,6 +67,10 @@ Windows, cargo-deny, the MSRV). Run the checks above locally before you open one
   `book/src/reference/configuration.md`, a new admin route into
   `book/src/reference/admin_api.md` and `openapi/server.json`) and the release notes of the next
   version (`book/src/release_notes/`). A new feature also gets a step in both smoke scripts.
+- The public HTTP API (`/api/v1/`, `openapi/server.json`) changes only additively: a field or
+  route that must go is first deprecated (`deprecated: true`, `x-deprecated-since`,
+  `x-replacement`) and removed at least two minor releases later. `cargo test openapi_compat`
+  writes `target/openapi-compat-report.md`; read it after a change of `openapi/server.json`.
 - Tests never touch real data: temporary directories, synthetic data, servers on port 0.
 - A new dependency only with a one-line justification in the root `Cargo.toml`.
 - Library code logs through `tracing`, never `println!`.
