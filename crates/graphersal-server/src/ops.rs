@@ -405,8 +405,9 @@ impl Admin {
     }
 
     /// [`Admin::open_offline`] without the format upgrade: the restore of a server backup
-    /// ([`crate::server_backup::restore`]) writes more of the archive's files afterwards and
-    /// upgrades the whole directory at its end. A newer format is refused all the same.
+    /// ([`crate::server_backup::restore`]), whose files were migrated in memory before they
+    /// were written (it writes more of them afterwards). A newer format is refused all the
+    /// same.
     pub(crate) fn open_offline_as_is(dir: &ServerDir) -> Result<(Admin, ServerLock), ServerError> {
         crate::dir_format::check(dir)?;
         let lock = ServerLock::acquire(dir)?;

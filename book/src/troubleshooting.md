@@ -100,7 +100,7 @@ machine](guide/backups.md#move-a-server-to-a-new-machine).
 | a restore builds a NEW server directory and never writes over an existing one | give a new or empty directory; `restore` never writes over an existing one |
 | `... checksum mismatch` (or an entry the manifest does not list) | the archive is damaged or was changed: copy it again |
 | an archive of a newer graphersal-server or format | use that version, or try `--force-version` |
-| `the archive is of a server directory of format N` | restore it with the graphersal-server that wrote it (or newer): `--force-version` does not help ([Format version](reference/server_directory.md#format-version)) |
+| `the archive is of a server directory of format N, ...` | the archive's format is newer, or older than this version upgrades: [A server backup is of a format too old or too new](#a-server-backup-is-of-a-format-too-old-or-too-new) |
 
 A database whose data the archive does not hold (a configuration-only backup, or one whose
 backup failed) is skipped and reported. Copy its directory `databases/NAME/` from the old
@@ -130,6 +130,37 @@ changes nothing.
 
 A server backup of such a directory is refused the same way by `restore` (`--force-version`
 does not help: this version could not open the restored directory).
+
+## A server backup is of a format too old or too new
+
+`restore` refuses with one of (the formats and versions here are examples: 0.3.3 reads format
+1 only):
+
+```text
+Error: '/secure/graphs.zip': the archive is of a server directory of format 2, this graphersal-server 0.3.3 reads format 1: restore it with the graphersal-server that wrote it (0.4.0) or a newer one (--force-version does not help: this version could not open the restored directory)
+```
+
+```text
+Error: '/secure/graphs.zip': the archive is of a server directory of format 1, older than this graphersal-server 0.6.0 reads (formats 2 to 4): restore it with an intermediate graphersal-server release that reads both formats, start that once (it upgrades the directory), back it up again, and restore that archive here (--force-version does not help)
+```
+
+An archive of an older format this version still upgrades needs nothing: `restore` migrates its
+files before it reads them ([Format
+version](reference/server_directory.md#restoring-a-server-backup-of-an-older-format)).
+
+- Newer: run `restore` with the graphersal-server named in the message, or a newer one.
+- Too old: go through an intermediate release (one whose release notes say it reads the
+  archive's format) in a scratch directory, then back up again with it:
+
+  ```bash
+  graphersal-server-intermediate restore /secure/graphs.zip --dir /tmp/graphs-step
+  graphersal-server-intermediate db list --dir /tmp/graphs-step
+  graphersal-server-intermediate backup --dir /tmp/graphs-step --out /secure/graphs-step.zip --with-databases
+  graphersal-server restore /secure/graphs-step.zip --dir /srv/graphs
+  ```
+
+  The `db list` is the console command that upgrades the scratch directory to that release's
+  format. Remove `/tmp/graphs-step` afterwards: it holds the users' token hashes.
 
 ## Undo a directory upgrade
 

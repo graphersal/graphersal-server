@@ -1,11 +1,19 @@
-# Golden fixture: a server directory of graphersal-server 0.3.2
+# Golden fixtures: a server directory of graphersal-server 0.3.2 and its server backup
 
 `srv/` is a server directory written by graphersal-server **0.3.2** (server directory format 1:
 its `server.toml` has no `format` key). `tests/dir_format_tests.rs` copies it into a temporary
 directory (recreating the empty directories listed in `empty-dirs.txt`, which git cannot keep,
 and making the modes owner-only) and opens it with the current binary: it must open as format 1
-without an upgrade, with every database listed and loadable. Every future directory format
-migration gets a test against a copy of it.
+without an upgrade, with every database listed and loadable.
+
+`server-backup.zip` is the server backup **without databases** that 0.3.2 writes of `srv/`
+(`graphersal-server backup --dir <copy of srv> --out server-backup.zip`, about 12 KB): its
+configuration files are `srv/`'s, byte for byte. `tests/dir_format_tests.rs` restores it with the
+current binary (the result must have the fixture's configuration and open), and
+`src/dir_format_fixture_tests.rs` runs the migrations through both paths.
+
+Every future directory format migration gets a test through BOTH fixtures: the upgrade of a copy
+of `srv/` and the restore of `server-backup.zip`, with the same migrated files.
 
 The tests are static: they only copy these files. Nothing downloads or runs another binary.
 
@@ -26,4 +34,7 @@ layer `over` on it, the alias `current` -> `plain`, a user `alice` with a read g
 `current` and a write grant on `over`, `plain` read-only to MCP and `frozen` hidden from it.
 Then it removes what is not meaningful at rest (`server.lock`, `server.run`, logs, sessions,
 `tmp/`, `trash/`, the Stores' `LOCK` files). The token hashes in `access.toml` are of random
-tokens nobody kept. Regenerate it only on purpose: the tests pin its contents.
+tokens nobody kept. Last it writes `server-backup.zip` from a copy of the written directory
+(with the empty directories, owner-only modes). Regenerate them only on purpose: the tests pin
+their contents. `make.sh <binary> --archive` writes only `server-backup.zip`, from the `srv/`
+already there (how the archive was added beside the existing directory).

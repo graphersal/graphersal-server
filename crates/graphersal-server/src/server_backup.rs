@@ -34,7 +34,15 @@
 //! [`restore`] builds a NEW server directory from an archive: a missing or empty directory only
 //! (never over a live one); every entry's CRC-32 and SHA-256 against the manifest, the format
 //! version and the server version checked first (a newer one refused unless
-//! [`RestoreOptions::with_force_version`]), nothing written before; then the layout with
+//! [`RestoreOptions::with_force_version`]), and the server directory format (within
+//! [`crate::dir_format::MIN_FORMAT`]`..=`[`crate::dir_format::CURRENT_FORMAT`], whatever the
+//! options), nothing written before. The archive's configuration files (the root files, each
+//! `database.toml` and each database backup's sidecar, as `backups/<name>/<stamp>.toml`) are
+//! then MIGRATED in memory from the archive's directory format to the current one by the SAME
+//! migrations an upgrade on disk runs ([`crate::dir_format`]), and only then parsed with the
+//! current parsers and written: an old archive whose files the current parsers would refuse
+//! restores all the same. No copy goes into `upgrades/` (the archive is the original); the
+//! databases' Stores (`backup.zip`) are the engine's, upgraded by its own restore. Then the layout with
 //! owner-only modes (every directory of the layout `0700`, every file the restore writes
 //! `0600`), the databases from their embedded backups (bases and plain
 //! ones before the layers over them, each through the ordinary restore of a backup, so a
@@ -135,7 +143,7 @@ pub struct Manifest {
     pub server_version: String,
     /// The format of the server directory it was written from ([`crate::dir_format`]; absent
     /// in the archives of graphersal-server 0.3.x: format 1). A restore refuses a newer one
-    /// and upgrades the new directory from an older one.
+    /// and migrates the files of an older one before it reads them.
     #[serde(default = "format_1")]
     pub directory_format: u32,
     /// When it was written (RFC 3339 UTC).
@@ -476,8 +484,8 @@ fn check_manifest(
     let manifest: Manifest = serde_json::from_value(raw)
         .map_err(|err| damaged(archive, format!("manifest.json: {err}")))?;
     // The directory format: a newer one is refused even with --force-version (the restored
-    // directory would be one this binary refuses to open); an older one is upgraded at the
-    // end of the restore.
+    // directory would be one this binary refuses to open), as is one older than the oldest it
+    // migrates; one in between is migrated before its files are read (`archive_files`).
     let supported = crate::dir_format::supported_format();
     if manifest.directory_format > supported {
         return Err(ServerError::Refused {
@@ -498,9 +506,13 @@ fn check_manifest(
             name: archive.display().to_string(),
             message: format!(
                 "the archive is of a server directory of format {}, older than this \
-                 graphersal-server upgrades: restore it with an older graphersal-server, start \
-                 that once, and back it up again",
-                manifest.directory_format
+                 graphersal-server {} reads (formats {} to {supported}): restore it with an \
+                 intermediate graphersal-server release that reads both formats, start that \
+                 once (it upgrades the directory), back it up again, and restore that archive \
+                 here (--force-version does not help)",
+                manifest.directory_format,
+                env!("CARGO_PKG_VERSION"),
+                crate::dir_format::plan().min
             ),
         });
     }
@@ -584,6 +596,87 @@ fn check_manifest(
         return Err(damaged(archive, "the archive holds no server.toml"));
     }
     Ok((manifest, notes))
+}
+
+/// The path of a database's backup sidecar in the files of a restore: where the restore puts
+/// it for the ordinary restore of the database's backup (`backups/<name>/<stamp>.toml`, the
+/// place of every backup's sidecar in a server directory, so the migrations see it there).
+fn sidecar_path(db: &str) -> String {
+    format!("backups/{db}/{RESTORE_STAMP}.toml")
+}
+
+/// The archive's configuration files (`seen`, checked against `manifest`) as a
+/// [`crate::dir_format::FileSet`], MIGRATED from the archive's directory format to the current
+/// one (module docs); answers it and the format migrated from when it was older. `target`
+/// names the files in errors.
+fn archive_files(
+    archive: &Path,
+    target: &ServerDir,
+    seen: &BTreeMap<String, Seen>,
+    manifest: &Manifest,
+) -> Result<(crate::dir_format::FileSet, Option<u32>), ServerError> {
+    let config = seen
+        .get(CONFIG_FILE)
+        .and_then(|s| s.data.as_deref())
+        .unwrap_or_default();
+    let config =
+        std::str::from_utf8(config).map_err(|_| damaged(archive, "server.toml is not UTF-8"))?;
+    let found = crate::dir_format::format_of_text(config, &target.config_path())?;
+    if found != manifest.directory_format {
+        return Err(damaged(
+            archive,
+            format!(
+                "server.toml has directory format {found}, the manifest says {}",
+                manifest.directory_format
+            ),
+        ));
+    }
+    let mut files = crate::dir_format::FileSet::new();
+    for (name, entry) in seen {
+        let Some(data) = &entry.data else {
+            continue;
+        };
+        let path = match &entry.kind {
+            Some(EntryKind::Root | EntryKind::DatabaseConfig(_)) => name.clone(),
+            Some(EntryKind::DatabaseSidecar(db)) => sidecar_path(db),
+            _ => continue,
+        };
+        files.insert_original(&path, data.clone())?;
+    }
+    let plan = crate::dir_format::plan();
+    if found > plan.current || found < plan.min {
+        return Err(crate::dir_format::unsupported(target.root(), found));
+    }
+    let steps = crate::dir_format::steps(plan, found, &target.config_path())?;
+    crate::dir_format::run_steps(&mut files, &steps, plan.current)?;
+    Ok((files, (found < plan.current).then_some(found)))
+}
+
+/// The configuration files of the server backup `archive` after its checks and the
+/// migrations, as [`restore`] reads them (tests compare them with an upgraded directory's).
+///
+/// `Err`: as the checks of [`restore`].
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn read_archive_files(
+    archive: &Path,
+    options: RestoreOptions,
+) -> Result<crate::dir_format::FileSet, ServerError> {
+    let mut seen = read_entries(archive)?;
+    let (manifest, _) = check_manifest(archive, &mut seen, options)?;
+    let target = ServerDir::new(Path::new("restored"));
+    Ok(archive_files(archive, &target, &seen, &manifest)?.0)
+}
+
+/// Writes the file `bytes` of the restore's files at `rel` below `dir` (owner only, its parent
+/// made when missing).
+fn write_restored(dir: &ServerDir, rel: &str, bytes: &[u8]) -> Result<(), ServerError> {
+    let path = crate::dir_format::files::below(dir.root(), rel);
+    if let Some(parent) = path.parent()
+        && !parent.exists()
+    {
+        crate::security::create_private_dir(parent)?;
+    }
+    write_atomic_private(&path, bytes)
 }
 
 /// Refuses `dir` unless it is missing or an empty directory of this OS user; answers whether
@@ -704,53 +797,44 @@ pub fn restore(
     // 1. Check everything before writing anything.
     let mut seen = read_entries(archive)?;
     let (manifest, mut notes) = check_manifest(archive, &mut seen, options)?;
-    let small = |name: &str| seen.get(name).and_then(|s| s.data.clone());
-    let config_text = small(CONFIG_FILE).unwrap_or_default();
-    let config_text =
-        String::from_utf8(config_text).map_err(|_| damaged(archive, "server.toml is not UTF-8"))?;
+    // 2. The configuration files, migrated to the current directory format, then read with
+    //    the current parsers.
+    let (files, migrated_from) = archive_files(archive, &target, &seen, &manifest)?;
+    let utf8 = |rel: &str| -> Result<Option<String>, ServerError> {
+        files
+            .bytes(rel)
+            .map(|bytes| {
+                String::from_utf8(bytes.to_vec())
+                    .map_err(|_| damaged(archive, format!("{rel} is not UTF-8")))
+            })
+            .transpose()
+    };
+    let config_text = utf8(CONFIG_FILE)?.unwrap_or_default();
     crate::config::ServerConfig::parse(&config_text, &target.config_path())?;
-    let file_format = crate::dir_format::format_of_text(&config_text, &target.config_path())?;
-    if file_format != manifest.directory_format {
-        return Err(damaged(
-            archive,
-            format!(
-                "server.toml has directory format {file_format}, the manifest says {}",
-                manifest.directory_format
-            ),
-        ));
-    }
-    if let Some(bytes) = small(ACCESS_FILE) {
-        let text =
-            String::from_utf8(bytes).map_err(|_| damaged(archive, "access.toml is not UTF-8"))?;
+    if let Some(text) = utf8(ACCESS_FILE)? {
         crate::access::AccessFile::parse(&text, &target.access_path())?;
     }
-    if let Some(bytes) = small(MCP_SETTINGS_FILE) {
-        let text =
-            String::from_utf8(bytes).map_err(|_| damaged(archive, "mcp.toml is not UTF-8"))?;
+    if let Some(text) = utf8(MCP_SETTINGS_FILE)? {
         crate::mcp_control::McpSettings::parse(&text, &target.mcp_settings_path())?;
     }
-    let aliases: BTreeMap<String, String> = match small(ALIASES_FILE) {
-        Some(bytes) => {
-            let text = String::from_utf8(bytes)
-                .map_err(|_| damaged(archive, "aliases.toml is not UTF-8"))?;
-            toml::from_str(&text).map_err(|err| ServerError::Config {
-                path: target.aliases_path(),
-                message: err.message().to_string(),
-            })?
-        }
+    let aliases: BTreeMap<String, String> = match utf8(ALIASES_FILE)? {
+        Some(text) => toml::from_str(&text).map_err(|err| ServerError::Config {
+            path: target.aliases_path(),
+            message: err.message().to_string(),
+        })?,
         None => BTreeMap::new(),
     };
     // The databases: their settings, and whether the archive holds their data.
     let mut configs: BTreeMap<String, (Vec<u8>, DatabaseConfig)> = BTreeMap::new();
-    for (name, entry) in &seen {
-        if let Some(EntryKind::DatabaseConfig(db)) = &entry.kind {
-            let bytes = entry.data.clone().unwrap_or_default();
-            let text = String::from_utf8(bytes.clone())
-                .map_err(|_| damaged(archive, format!("{name} is not UTF-8")))?;
-            let path = target.databases().join(db).join(DATABASE_FILE);
-            let config = DatabaseConfig::parse(&text, &path)?;
-            configs.insert(db.clone(), (bytes, config));
-        }
+    for (rel, bytes) in files.files() {
+        let Some(EntryKind::DatabaseConfig(db)) = EntryKind::of(rel) else {
+            continue;
+        };
+        let text = String::from_utf8(bytes.to_vec())
+            .map_err(|_| damaged(archive, format!("{rel} is not UTF-8")))?;
+        let path = target.databases().join(&db).join(DATABASE_FILE);
+        let config = DatabaseConfig::parse(&text, &path)?;
+        configs.insert(db, (bytes.to_vec(), config));
     }
     let mut skipped: Vec<(String, String)> = Vec::new();
     let mut with_data: Vec<String> = Vec::new();
@@ -786,7 +870,7 @@ pub fn restore(
             ));
         }
     }
-    // 2. The layout: the root (0700), server.toml, the subdirectories, no first admin yet.
+    // 3. The layout: the root (0700), server.toml, the subdirectories, no first admin yet.
     let mut cleanup = Cleanup {
         root: target.root().to_path_buf(),
         existed,
@@ -795,7 +879,7 @@ pub fn restore(
     crate::security::create_private_dir(target.root())?;
     write_atomic_private(&target.config_path(), config_text.as_bytes())?;
     ServerDir::init_with(target.root().to_path_buf(), false, None)?;
-    // 3. The data entries: model blobs into models/blobs/, the databases' backups into
+    // 4. The data entries: model blobs into models/blobs/, the databases' backups into
     //    backups/<name>/ for the ordinary restore of a backup.
     let mut model_blobs = 0;
     {
@@ -833,8 +917,8 @@ pub fn restore(
             }
         }
     }
-    // 4. The databases: bases and plain ones first, then the layers over them. The directory
-    //    keeps the archive's format until every file is written (step 6 upgrades it).
+    // 5. The databases: bases and plain ones first, then the layers over them (their sidecars
+    //    and `database.toml` the migrated ones).
     let (admin, lock) = crate::ops::Admin::open_offline_as_is(&target)?;
     // A restored database is no NEW name: it gets no MCP entry here (none = offered); the
     // archive's `mcp.toml`, written below, brings back what the server had (round 4 B-MCPDEF).
@@ -852,8 +936,8 @@ pub fn restore(
     let mut restored = Vec::new();
     for db in &with_data {
         let backups = target.backups().join(db);
-        if let Some(sidecar) = small(&format!("databases/{db}/{DB_SIDECAR}")) {
-            write_atomic(&backups.join(format!("{RESTORE_STAMP}.toml")), &sidecar)?;
+        if let Some(sidecar) = files.bytes(&sidecar_path(db)) {
+            write_atomic(&backups.join(format!("{RESTORE_STAMP}.toml")), sidecar)?;
         }
         let outcome = admin.restore(db, RESTORE_STAMP, None);
         // The copy of the backup is not kept: the archive is the backup.
@@ -885,20 +969,16 @@ pub fn restore(
             }
         }
     }
-    // 5. The configuration that names databases and users, last.
-    let mut files = vec![CONFIG_FILE.to_string()];
-    if let Some(bytes) = small(ALIASES_FILE) {
-        write_atomic_private(&target.aliases_path(), &bytes)?;
-        files.push(ALIASES_FILE.to_string());
+    // 6. The configuration that names databases and users, last; then any other file the
+    //    migrations made.
+    let mut written = vec![CONFIG_FILE.to_string()];
+    for rel in [ALIASES_FILE, MCP_SETTINGS_FILE, ACCESS_FILE] {
+        if let Some(bytes) = files.bytes(rel) {
+            write_restored(&target, rel, bytes)?;
+            written.push(rel.to_string());
+        }
     }
-    if let Some(bytes) = small(MCP_SETTINGS_FILE) {
-        write_atomic_private(&target.mcp_settings_path(), &bytes)?;
-        files.push(MCP_SETTINGS_FILE.to_string());
-    }
-    if let Some(bytes) = small(ACCESS_FILE) {
-        write_atomic_private(&target.access_path(), &bytes)?;
-        files.push(ACCESS_FILE.to_string());
-    } else {
+    if !files.has(ACCESS_FILE) {
         notes.push(
             "the archive has no access.toml: the first serve makes a first admin and prints its \
              token"
@@ -906,7 +986,19 @@ pub fn restore(
         );
     }
     for db in &restored {
-        files.push(format!("databases/{db}/{DATABASE_FILE}"));
+        written.push(format!("databases/{db}/{DATABASE_FILE}"));
+    }
+    for (rel, bytes) in files.files() {
+        let known = ROOT_FILES.contains(&rel)
+            || matches!(
+                EntryKind::of(rel),
+                Some(EntryKind::DatabaseConfig(_) | EntryKind::DatabaseSidecar(_))
+            )
+            || crate::dir_format::files::matches("backups/*/*.toml", rel);
+        if !known {
+            write_restored(&target, rel, bytes)?;
+            written.push(rel.to_string());
+        }
     }
     // Owner only: every directory of the layout 0700 (the files written here are 0600).
     if let Ok(entries) = fs::read_dir(target.root()) {
@@ -916,22 +1008,11 @@ pub fn restore(
             }
         }
     }
-    // 6. An archive of an older directory format: the new directory is upgraded now, under
-    //    the lock, as its first open would (its copy goes into upgrades/).
-    let directory_upgrade = crate::dir_format::upgrade(
-        &target,
-        &lock,
-        &crate::audit::Audit::default()
-            .with_actor(Some(crate::access::OPERATOR.to_string()))
-            .with_os_user(crate::security::os_user()),
-    )?;
-    if let Some(done) = &directory_upgrade {
+    if let Some(from) = migrated_from {
         notes.push(format!(
-            "the archive's server directory format {} was upgraded to {}; the files as \
-             restored are kept in {}",
-            done.from,
-            done.to,
-            done.backup.display()
+            "the archive's files of server directory format {from} were migrated to format {} \
+             before they were read (the archive itself is the original)",
+            crate::dir_format::supported_format()
         ));
     }
     crate::security::tighten(&target)?;
@@ -982,7 +1063,7 @@ pub fn restore(
     Ok(RestoreReport {
         dir: target.root().to_path_buf(),
         manifest,
-        files,
+        files: written,
         databases: restored,
         skipped,
         model_blobs,
