@@ -12,7 +12,8 @@
 // kinds mean). The list is read again on every visit of the tab and when the window gets the
 // focus back (./shared.js `useFreshData`); both tables sort by any column (`useSort`). Two size
 // columns: "On disk" (the database's directory) and "In memory" (a loaded database's graph), each
-// human-readable with the exact bytes in its tooltip; above the table a memory summary from
+// human-readable with the exact bytes in its tooltip (empty on an alias row: the figures belong to
+// its database's row, never counted twice); above the table a memory summary from
 // `GET api/admin/server` on one line (process, loaded databases, loaded embedding models, the
 // memory limit with what is free under it, machine: ./databases.js `memoryRows`), read with the list. Round 3 B-CRASH: a database in
 // `maintenance` (loaded read-only, its Store damaged) shows its damage report; "Verify" scrubs a
@@ -49,7 +50,7 @@ import { createSettings } from './settings-api.js';
 import {
   admin, list, reload, patchRow, errorNotice, notify, pageHref, openapiHref, useFreshData, useSort, SortTh, ActionMenu, FormError, requestOptions, announceApi,
 } from './shared.js';
-import { diskTitle, memoryText, memoryTitle, memoryRows, SIZE_COLUMNS } from './databases.js';
+import { diskText, diskTitle, memoryText, memoryTitle, memoryRows, SIZE_COLUMNS } from './databases.js';
 
 const settings = createSettings(requestOptions);
 
@@ -120,8 +121,8 @@ export default {
     const attachAct = (row) => attachModelAction(row, { busy: !!busy[row.name] });
     const databaseNames = computed(() => realRows(list.rows).map((r) => r.name));
     const bases = computed(() => baseNames(list.rows));
-    const showSize = computed(() => list.rows.some((r) => r.sizeBytes !== null));
-    const showMemory = computed(() => list.rows.some((r) => r.memoryReported || r.memoryBytes !== null));
+    const showSize = computed(() => list.rows.some((r) => !r.aliasOf && r.sizeBytes !== null));
+    const showMemory = computed(() => list.rows.some((r) => !r.aliasOf && (r.memoryReported || r.memoryBytes !== null)));
     const memory = ref([]);
     const unclean = ref(null);
     /** The last unclean shutdown (`GET api/admin/recovery`); an older server or a failure shows none. */
@@ -457,7 +458,7 @@ export default {
     useFreshData(() => Promise.all([reload(), readMemory(), readRecovery()]));
 
     return {
-      list, rows, aliases, memory, diskTitle, memoryText, memoryTitle, dbSort, aliasSort, kindHelp, baseHelp: BASE_HELP, mcpHelp: MCP_NEW_HELP, promoteHelp: PROMOTE_HELP, kindHelpOf: KIND_HELP, busy, dlg, dialog, acts, bases, databaseNames, showSize, showMemory,
+      list, rows, aliases, memory, diskText, diskTitle, memoryText, memoryTitle, dbSort, aliasSort, kindHelp, baseHelp: BASE_HELP, mcpHelp: MCP_NEW_HELP, promoteHelp: PROMOTE_HELP, kindHelpOf: KIND_HELP, busy, dlg, dialog, acts, bases, databaseNames, showSize, showMemory,
       bytesText, needsModelHint, poolText, badgeText, rowItems, href: pageHref, reload, nameHint: NAME_HINT,
       unclean, hideUnclean, isOpenState, verifyDb, verifyAll, verifyingAll, verifyRun, cancelVerifyAll, verifyAllLabel, verifyBadge, openRepair, swapRepaired, keepBoth, repairHelp: REPAIR_HELP, restoreHint: RESTORE_HINT,
       loadDb, unloadDb, deleteDb, promoteDb, setFlag, openCreate, switchToAttach, openClone, openAlias, openRename, closeDialog, submitDialog, removeAlias,
@@ -539,7 +540,7 @@ export default {
                      :aria-label="'Read-only: ' + row.name" @change="setFlag(row, 'readOnly', $event)"></td>
           <td><input type="checkbox" :checked="row.autoLoad" :disabled="!acts(row).autoLoad.enabled" :title="acts(row).autoLoad.title"
                      :aria-label="'Auto-load: ' + row.name" @change="setFlag(row, 'autoLoad', $event)"></td>
-          <td v-if="showSize" class="num" :title="diskTitle(row) || null">{{ bytesText(row.sizeBytes) }}</td>
+          <td v-if="showSize" class="num" :title="diskTitle(row) || null">{{ diskText(row) }}</td>
           <td v-if="showMemory" class="num" :title="memoryTitle(row) || null">{{ memoryText(row) }}</td>
           <td class="srv-menu-cell"><action-menu :items="rowItems(row)" :label="'Actions of ' + row.name"></action-menu>
           </td>

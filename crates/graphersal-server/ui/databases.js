@@ -134,26 +134,40 @@ function byteCount(n) {
 
 /**
  * The sortable size columns of the database table (./sort.js definitions): `size` (on disk) and
- * `memory` (in memory; a row that is not loaded has none and sorts last both ways).
+ * `memory` (in memory; a row that is not loaded has none and sorts last both ways). An alias row
+ * has neither (it is only a name: the figures belong to its database's row) and sorts as no
+ * value.
  */
 export const SIZE_COLUMNS = Object.freeze({
-  size: Object.freeze({ type: 'number', value: (r) => r.sizeBytes }),
-  memory: Object.freeze({ type: 'number', value: (r) => (isOpenState(r.state) ? r.memoryBytes : null) }),
+  size: Object.freeze({ type: 'number', value: (r) => (r.aliasOf ? null : r.sizeBytes) }),
+  memory: Object.freeze({ type: 'number', value: (r) => (!r.aliasOf && isOpenState(r.state) ? r.memoryBytes : null) }),
 });
+
+/** The tooltip of an alias row's size cells: where its database's figure is shown. */
+function aliasSizeTitle(row, what) {
+  return `An alias of "${row.aliasOf}": ${what} is shown once, on the row of "${row.aliasOf}"`;
+}
+
+/** The "On disk" cell of a row: '' for an alias row (its database's row shows it) or no figure. */
+export function diskText(row) {
+  return row && !row.aliasOf && row.sizeBytes !== null ? bytesText(row.sizeBytes) : '';
+}
 
 /** The tooltip of a row's "On disk" cell: the exact bytes and what they count. */
 export function diskTitle(row) {
+  if (row && row.aliasOf) return aliasSizeTitle(row, 'its disk use');
   if (!row || row.sizeBytes === null) return '';
   return `${exactBytes(row.sizeBytes)} in the database's directory (Store snapshots, journal, models)`;
 }
 
-/** The "In memory" cell of a row: '' when it is not loaded (or not measured). */
+/** The "In memory" cell of a row: '' when it is not loaded (or not measured) and for an alias. */
 export function memoryText(row) {
-  return row && isOpenState(row.state) && row.memoryBytes !== null ? bytesText(row.memoryBytes) : '';
+  return row && !row.aliasOf && isOpenState(row.state) && row.memoryBytes !== null ? bytesText(row.memoryBytes) : '';
 }
 
 /** The tooltip of a row's "In memory" cell: the exact bytes; a layer adds its shared base. */
 export function memoryTitle(row) {
+  if (row && row.aliasOf) return aliasSizeTitle(row, 'its memory');
   if (!memoryText(row)) return '';
   const own = exactBytes(row.memoryBytes);
   if (row.sharedMemoryBytes !== null) {
