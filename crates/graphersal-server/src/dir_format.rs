@@ -645,11 +645,21 @@ fn copy_files(
 }
 
 /// Copies the file `source` to the NEW file `target` with its mode, flushed to the disk.
+///
+/// The bytes go through the one handle that created `target` (owner only on Unix until the
+/// copy's mode is set on that handle), and that handle is flushed: Windows refuses to flush a
+/// handle opened read-only (`FlushFileBuffers` needs write access: "Access is denied"), and
+/// reopening `target` for writing would fail when the source, and so the copy, is read-only.
 fn copy_synced(source: &Path, target: &Path) -> Result<(), ServerError> {
-    fs::copy(source, target).map_err(|err| ServerError::io("copy", source, err))?;
-    fs::File::open(target)
-        .and_then(|file| file.sync_all())
-        .map_err(|err| ServerError::io("sync", target, err))
+    let copy = || -> io::Result<()> {
+        let mut from = fs::File::open(source)?;
+        let mode = from.metadata()?.permissions();
+        let mut to = crate::layout::create_new_file(target, true)?;
+        io::copy(&mut from, &mut to)?;
+        to.set_permissions(mode)?;
+        to.sync_all()
+    };
+    copy().map_err(|err| ServerError::io("copy", source, err))
 }
 
 /// Puts the files of the interrupted upgrade `record` (copy directory `copy`) back into `dir`
@@ -1148,6 +1158,38 @@ mod tests {
             assert_eq!(records.len(), 1, "{at:?}: {records:?}");
             assert_eq!(records[0].1.state, RecordState::Done, "{at:?}");
             assert!(last_upgrade(&dir).is_some());
+        }
+    }
+
+    #[test]
+    fn a_read_only_file_is_copied_with_its_mode_and_flushed() {
+        // The copy is flushed through its creating handle: reopening a read-only copy for
+        // writing (what Windows needs to flush it) would be refused on every platform.
+        let temp = TempDir::new("dirformat-readonly");
+        let source = temp.path().join("database.toml");
+        let target = temp.path().join("copy.toml");
+        fs::write(&source, "name = \"acme\"\n").unwrap();
+        let mut read_only = fs::metadata(&source).unwrap().permissions();
+        read_only.set_readonly(true);
+        fs::set_permissions(&source, read_only).unwrap();
+        copy_synced(&source, &target).unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "name = \"acme\"\n");
+        assert!(fs::metadata(&target).unwrap().permissions().readonly());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+            assert_eq!(mode(&target), mode(&source));
+        }
+        // An existing target is never overwritten.
+        assert!(copy_synced(&source, &target).is_err());
+        // Writable again, so the temporary directory can be removed (Windows refuses to
+        // delete a read-only file).
+        for path in [&source, &target] {
+            let mut writable = fs::metadata(path).unwrap().permissions();
+            #[allow(clippy::permissions_set_readonly_false)]
+            writable.set_readonly(false);
+            fs::set_permissions(path, writable).unwrap();
         }
     }
 
