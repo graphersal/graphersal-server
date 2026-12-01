@@ -1012,7 +1012,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `cargo metadata`; skipped when absent, failed on CI).
 - Docs: the mdBook in `book/` is the ONE place of the documentation (the contract for readers
   who did not follow the code; keep it in sync with it; its structure and style rules:
-  `book/CLAUDE.md`; not published, no CI: `mdbook build book`). `README.md` is only an overview,
+  `book/CLAUDE.md`; published at `https://server.graphersal.dev/docs/`, built with `mdbook build book`). `README.md` is only an overview,
   the quick start and a link to the book. Pages code and tests cite: `book/src/reference/
   admin_api.md` (every admin route, checked against `admin_api.rs`; the web UI's contract),
   `book/src/compatibility.md` (the Compatibility Policy of every surface and the release steps

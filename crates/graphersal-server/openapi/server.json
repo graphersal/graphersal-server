@@ -10211,7 +10211,11 @@
             "type": "string"
           },
           "experimental": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Deprecated: always `true`. The compatibility policy (deprecation of public elements with a window of at least two minor releases) replaces the label; removable from 0.6.0 at the earliest.",
+            "deprecated": true,
+            "x-deprecated-since": "0.4.0",
+            "x-replacement": "none (the compatibility policy, book page compatibility.md)"
           },
           "uploadBytes": {
             "type": "integer"

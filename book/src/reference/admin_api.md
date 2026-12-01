@@ -82,7 +82,8 @@ server restart (kept in `sessions/browser.json`, hashes only) and last until the
 change of the user's token, the user's removal, or the `[sessions]` limits of `server.toml`
 (30 days since the login and 7 days since the last request by default; [Configuration Reference](configuration.md#servertoml)); a user holds at most 32 sessions (a new login ends the oldest); an ended session's cookie answers `401` and is cleared. `GET /api/info` names the
 request's `principal` (`{id, kind, admin}`); for anonymous it answers only `server`,
-`protocol`, `dev`, `experimental`, `uiProfile`, `principal`, `login: "/"`, `openapi` and
+`protocol`, `dev`, `experimental` (deprecated since 0.4.0, always `true`: the
+[Compatibility Policy](../compatibility.md) replaces the label), `uiProfile`, `principal`, `login: "/"`, `openapi` and
 `databaseOpenapi` (every principal gets these two: `/openapi.json`, the server's API
 description, and `/db/{name}/openapi.json`, a database's). Its `uiProfile`
 follows the principal: an admin gets the management tabs and Users, a user without the admin

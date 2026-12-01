@@ -88,7 +88,8 @@ The server directory has one format version for the server's own files
 - a directory of a newer format is refused by every command, never treated as damage, and
   nothing in it is changed;
 - a server backup of an older format restores through the same migrations;
-- a format change is named in its release's notes. The Stores below `databases/<name>/store/`
+- the format changes only in a minor release, never in a patch release, and the change is
+  named in that release's notes. The Stores below `databases/<name>/store/`
   have the engine's own format versions, checked and upgraded by the engine.
 
 ### Configuration files

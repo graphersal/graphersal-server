@@ -4,8 +4,9 @@ Agent guidance. This file is outside `book/src/` and is not part of the book.
 
 - **The book is the ONE place of the documentation** (user decision 2026-11-26). `docs/` is
   gone; `README.md` keeps only an overview, the quick start and links into `book/src/`. Never
-  copy a section into a second file: link it. **Not published** anywhere (no CI, no deploy, user
-  decision 2026-11-26): readers use GitHub's Markdown view or `mdbook serve book`.
+  copy a section into a second file: link it. **Published** at <https://server.graphersal.dev/docs/>
+  (user, 2026-12-02; the deploy is outside this repository): every page is public reading, so
+  write nothing private into it; it must build without warnings (`mdbook build book`).
 - **Structure** (`src/SUMMARY.md` decides the parts): Introduction; Getting Started
   (`getting_started/installation.md`, `first_start.md`, `cheat_sheet.md`); Using the Server
   (`concepts/concepts.md`, `guide/*.md`: databases, backups, durability, models, access, security, web_ui,
