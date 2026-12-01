@@ -19,7 +19,7 @@ import {
   backupRows, restoreOverAction, nameProblem, existingNameProblem, restoredName, NAME_HINT, RESTORE_GRANTS_NOTE, confirmText, outcomeText, outcomeTone, bytesText, realRows, kindHelp, kindCell,
 } from './admin-api.js';
 import {
-  ROOT, headers, admin, list, reload, errorNotice, notify, useFreshData, useSort, SortTh, FormError,
+  ROOT, headers, admin, list, reload, errorNotice, notify, useFreshData, useSort, SortTh, FormError, announceApi,
 } from './shared.js';
 import { downloadBlob } from './databases.js';
 
@@ -34,6 +34,7 @@ export default {
   components: { SortTh, FormError },
   props: { api: { type: Object, required: true }, params: { type: Object, default: () => ({}) } },
   setup(props) {
+    announceApi(props.api);
     const s = reactive({
       name: '', typed: '', list: [], listed: false, error: null, busy: '', restoring: null, target: 'over', newName: '',
       showError: null, backupError: null, restoreError: null,

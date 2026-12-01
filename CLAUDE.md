@@ -463,7 +463,10 @@ cited from tracked files). When this file disagrees with the code, the code wins
   their successors, the answers and headers, every security check under `/api/v1/`/`/api/ui/`),
   `serve_tests.rs` `under_ui_and_v1_*`, `ops_import_tests.rs` `uploads_under_v1_*`,
   `ui/tests/api-paths.test.mjs`. The UI sends every request through `admin-api.js` `apiPath`
-  (the same table in JS; builders keep the unversioned paths); `daemon` stop/status try
+  (the same table in JS; builders keep the unversioned paths): the versioned paths ONLY when the
+  root info announces `apiPaths` (`shared.js` `announceApi(props.api)` in every tab's and the
+  header's set-up -> `setApiPaths(api.info.host.apiPaths)`, prefixes joined as announced), else
+  the unversioned ones (an older server; the existing node tests' mocks); `daemon` stop/status try
   `/api/v1/admin/...` and fall back to the legacy path on `404` (an older running server);
   `JOBS_DEFINE` matches `api/jobs/define` and `api/v1/jobs/define`. Book:
   `reference/admin_api.md` "Paths and versions".
@@ -989,7 +992,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   progress, sized against `api.info.host.uploadBytes` first; `server-ui.css` (`srv-*` classes on the playground's
   theme tokens and generic classes). Modules import ONLY `vue` and `./<own file>.js` (checked by
   `ui/tests/profile.test.mjs`) and fetch the admin API themselves with the host headers (every request through `admin-api.js`
-  `apiPath`: `/api/v1/...` or `/api/ui/...`, never a deprecated alias). A new
+  `apiPath`: `/api/v1/...` or `/api/ui/...` when the root info announces `apiPaths`). A new
   file in `ui/` goes into `ui_assets::FILES`. Tests: `ui/tests/*.test.mjs` (node:http mocks of
   the admin API; the profile checked with the engine's `validateProfile` from
   `GRAPHERSAL_PLAYGROUND`, else the registry copy of graphersal-serve's `ui/` found through

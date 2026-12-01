@@ -26,7 +26,7 @@ import {
   downloadRequest, downloadView, downloadNotice,
 } from './admin-api.js';
 import {
-  admin, ROOT, headers, list, reload, errorNotice, notify, useFreshData, useSort, SortTh, FormError,
+  admin, ROOT, headers, list, reload, errorNotice, notify, useFreshData, useSort, SortTh, FormError, announceApi,
 } from './shared.js';
 
 /** The sortable columns of the model table. */
@@ -49,6 +49,7 @@ export default {
   components: { SortTh, FormError },
   props: { api: { type: Object, required: true }, params: { type: Object, default: () => ({}) } },
   setup(props) {
+    announceApi(props.api);
     const models = ref([]);
     const missing = ref([]);
     const error = ref(null);

@@ -15,13 +15,14 @@ import { reactive, computed, watch } from 'vue';
 import { apiPath, exportPath, parseAdminError, AdminError, realRows, transferActions } from './admin-api.js';
 import { downloadBlob } from './databases.js';
 import {
-  ROOT, headers, list, reload, notify, useFreshData, FormError,
+  ROOT, headers, list, reload, notify, useFreshData, FormError, announceApi,
 } from './shared.js';
 
 export default {
   components: { FormError },
   props: { api: { type: Object, required: true }, params: { type: Object, default: () => ({}) } },
   setup(props) {
+    announceApi(props.api);
     const s = reactive({ name: '', models: true, materialize: false, busy: false, error: null });
     const rows = computed(() => realRows(list.rows));
     const row = computed(() => rows.value.find((r) => r.name === s.name) || null);

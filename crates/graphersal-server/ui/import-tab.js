@@ -21,7 +21,7 @@ import {
   MCP_NEW_HELP, REBASE_JOBS_HELP,
 } from './admin-api.js';
 import {
-  admin, ROOT, headers, list, reload, notify, useFreshData, useSort, SortTh, FormError,
+  admin, ROOT, headers, list, reload, notify, useFreshData, useSort, SortTh, FormError, announceApi,
 } from './shared.js';
 
 /** The sortable columns of the inbox table. */
@@ -39,6 +39,7 @@ export default {
   components: { SortTh, FormError },
   props: { api: { type: Object, required: true }, params: { type: Object, default: () => ({}) } },
   setup(props) {
+    announceApi(props.api);
     const form = reactive(freshForm());
     const s = reactive({ busy: false, problems: [], error: null, loaded: 0, total: 0, sent: false });
     const inbox = reactive({ dir: '', rows: [], loading: false, error: null, loaded: false });

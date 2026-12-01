@@ -9,11 +9,12 @@
 import { h, ref, onMounted } from 'vue';
 import { headerModel, logout, principalOf, rootHref } from './access-api.js';
 import { hostInfo } from './databases.js';
-import { ROOT, headers, serverState, readServerState } from './shared.js';
+import { ROOT, headers, serverState, readServerState, announceApi } from './shared.js';
 
 export default {
   props: { api: { type: Object, required: true } },
   setup(props) {
+    announceApi(props.api);
     const busy = ref(false);
     const failed = ref('');
 

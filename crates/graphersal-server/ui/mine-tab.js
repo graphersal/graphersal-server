@@ -12,7 +12,7 @@ import { reactive, computed } from 'vue';
 import { fetchMine, mineNote, emptyMineText, principalOf } from './access-api.js';
 import { hostInfo } from './databases.js';
 import {
-  requestOptions, errorNotice, pageHref, openapiHref, useFreshData, useSort, SortTh,
+  requestOptions, errorNotice, pageHref, openapiHref, useFreshData, useSort, SortTh, announceApi,
 } from './shared.js';
 
 /** The sortable columns of the table. */
@@ -26,6 +26,7 @@ export default {
   components: { SortTh },
   props: { api: { type: Object, required: true }, params: { type: Object, default: () => ({}) } },
   setup(props) {
+    announceApi(props.api);
     const s = reactive({ rows: [], read: false, loading: false, error: null });
     const principal = principalOf(hostInfo(props.api));
 

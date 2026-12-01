@@ -10,19 +10,43 @@
 // (`AdminError`). Actions take REAL database names; an alias is changed only through the alias
 // routes. Paths are relative to the server root (the base the client is created with). The
 // builders name each endpoint by its unversioned path (`api/admin/...`, `api/login`); every
-// request goes out at its versioned path (`apiPath`: `api/v1/...`, or `api/ui/...` for the
-// endpoints only this UI uses), so the deprecated unversioned aliases are never called.
+// request goes out through `apiPath`: at its versioned path (`api/v1/...`, or `api/ui/...` for
+// the endpoints only this UI uses) when the server announces them (`apiPaths` of the root
+// `/api/info`, as graphersal's playground does with an engine's), else at the unversioned path
+// (a server of 0.3 and before).
+
+/** The prefixes the server announced (`setApiPaths`), or null: the unversioned paths. */
+let announced = null;
+
+/**
+ * The prefixes the root `/api/info` announces as `apiPaths` (`{v1: "/api/v1", ui: "/api/ui"}`),
+ * kept for every later request (`apiPath`); anything else (absent, malformed) clears them, so
+ * the requests use the unversioned paths of a server of 0.3 and before. The profile calls it
+ * with `api.info.host` (./shared.js `announceApi`); the modules never fetch the root info.
+ */
+export function setApiPaths(paths) {
+  const ok = paths && typeof paths.v1 === 'string' && typeof paths.ui === 'string' && paths.v1 && paths.ui;
+  announced = ok ? { v1: paths.v1, ui: paths.ui } : null;
+}
+
+/** The announced prefixes (`setApiPaths`), or null. */
+export function announcedApiPaths() {
+  return announced;
+}
 
 /**
  * The path a request of the builders (`api/<endpoint>`, relative to the root, optionally with a
- * query) is sent to: its versioned form, as the server's table (`src/api_version.rs`
- * `class_of`) places it: the endpoints only this UI uses under `api/ui/` (the browser login and
- * logout, the settings view `GET api/admin/databases/<name>/settings`, the MCP profile editor's
- * `api/admin/mcp/builtin` and `api/admin/mcp/preview`), every other one under `api/v1/`.
- * `api/info` (the version-neutral discovery endpoint), a path already versioned and a path
- * outside `api/` stay as they are.
+ * query) is sent to. With prefixes (`paths`, by default the announced ones: `setApiPaths`) its
+ * versioned form, as the server's table (`src/api_version.rs` `class_of`) places it: the
+ * endpoints only this UI uses below `paths.ui` (the browser login and logout, the settings view
+ * `GET api/admin/databases/<name>/settings`, the MCP profile editor's `api/admin/mcp/builtin`
+ * and `api/admin/mcp/preview`), every other one below `paths.v1` (joined as given; a relative
+ * builder path stays relative, so a proxy prefix keeps working). Without prefixes, `api/info`
+ * (the version-neutral discovery endpoint), a path already versioned and a path outside `api/`:
+ * unchanged.
  */
-export function apiPath(method, path) {
+export function apiPath(method, path, paths = announced) {
+  if (!paths) return path;
   const m = /^(\/?)api\/([^?#]*)(.*)$/.exec(String(path));
   if (!m) return path;
   const [, lead, endpoint, rest] = m;
@@ -33,7 +57,8 @@ export function apiPath(method, path) {
     || (segs.length === 3 && segs[0] === 'admin' && segs[1] === 'mcp' && (segs[2] === 'builtin' || segs[2] === 'preview'))
     || (segs.length === 4 && segs[0] === 'admin' && segs[1] === 'databases' && segs[2] !== '' && segs[3] === 'settings'
       && (verb === 'GET' || verb === 'HEAD'));
-  return `${lead}api/${ui ? 'ui' : 'v1'}/${endpoint}${rest}`;
+  const prefix = String(ui ? paths.ui : paths.v1).replace(/^\/+/, '').replace(/\/+$/, '');
+  return `${lead}${prefix}/${endpoint}${rest}`;
 }
 
 /**

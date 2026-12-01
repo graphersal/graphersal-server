@@ -47,7 +47,7 @@ import {
 } from './admin-api.js';
 import { createSettings } from './settings-api.js';
 import {
-  admin, list, reload, patchRow, errorNotice, notify, pageHref, openapiHref, useFreshData, useSort, SortTh, ActionMenu, FormError, requestOptions,
+  admin, list, reload, patchRow, errorNotice, notify, pageHref, openapiHref, useFreshData, useSort, SortTh, ActionMenu, FormError, requestOptions, announceApi,
 } from './shared.js';
 import { diskTitle, memoryText, memoryTitle, memoryRows, SIZE_COLUMNS } from './databases.js';
 
@@ -84,6 +84,7 @@ export default {
   components: { SortTh, ActionMenu, FormError },
   props: { api: { type: Object, required: true }, params: { type: Object, default: () => ({}) } },
   setup(props) {
+    announceApi(props.api);
     const busy = reactive({});
     const dlg = ref(null);
     const dialog = reactive(freshDialog());
