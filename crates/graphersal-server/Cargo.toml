@@ -14,12 +14,15 @@ keywords = ["graph-database", "gql", "gremlin", "mcp", "vector-search"]
 categories = ["database-implementations", "command-line-utilities", "web-programming::http-server"]
 # What the published crate carries: the code, the embedded web UI (`ui/`, with its node tests and
 # their fixture `ui/tests/root-info.json`, which a unit test reads), the OpenAPI files the binary
-# embeds (`openapi/`), the end-to-end tests and the licence files. `readme` adds README.md.
+# embeds (`openapi/`), the snapshot of the last release's public description the compatibility
+# test reads (`openapi-released/`), the end-to-end tests and the licence files. `readme` adds
+# README.md.
 include = [
     "/Cargo.toml",
     "/src/**",
     "/ui/**",
     "/openapi/**",
+    "/openapi-released/**",
     "/tests/**",
     "/LICENSE-APACHE",
     "/NOTICE",

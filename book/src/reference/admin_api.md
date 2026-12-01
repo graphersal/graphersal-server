@@ -36,7 +36,18 @@ The server's own API is versioned in its path, the same way as each database's A
   set when it is released), `Link` names the path to call instead and the description that
   lists the alias (`deprecated: true`, `x-deprecated-since: "0.4.0"`, `x-replacement`). An
   alias stays for at least two minor releases (deprecated in 0.4, still there in 0.5,
-  removable from 0.6).
+  removable from 0.6) and is never removed in a patch release.
+- **Deprecation, then removal**: any public element (a route, a request or answer field, an
+  enum value) goes the same way: first marked deprecated in `/openapi.json` with its
+  replacement (and, for a route, the two headers), then removed in a minor release at least
+  two minor releases later, listed in that release's notes. A release that breaks a public
+  element without that window is a minor one and its notes say so. Before every release a
+  compatibility check compares `/openapi.json` with the last release's and lists every break,
+  removal and new deprecation for review. The rules for every surface of the server (the
+  console, the configuration files, the server directory, MCP):
+  [Compatibility Policy](../compatibility.md).
+- **The internal file carries no promise**: a route of `/openapi-ui.json` may change or go
+  away in any release; it is not checked.
 - **`GET /api/info` is not deprecated**: it is the version-neutral discovery endpoint (also at
   `/api/v1/info`). Its `protocol` (`graphersal/1`) names the major version of the API,
   `apiPaths` (`{"v1": "/api/v1", "ui": "/api/ui"}`) where the routes live and `openapiFiles`

@@ -63,6 +63,8 @@ pub mod models;
 mod mounts;
 pub mod names;
 pub mod openapi;
+#[cfg(test)]
+mod openapi_compat;
 pub mod ops;
 pub mod recovery;
 pub mod registry;
