@@ -1966,22 +1966,32 @@ fn shared_tiny(temp: &TempDir, admin: &Admin) -> String {
     added.added[0].blob.clone()
 }
 
-/// The database `name` holds the shared blob `hash` as the SAME file (a hard link, unix).
-#[cfg(unix)]
+/// The database `name` holds the shared blob `hash`; on unix as the SAME file (a hard link,
+/// checked by inode), elsewhere with the same bytes.
 fn assert_linked(admin: &Admin, name: &str, hash: &str) {
-    use std::os::unix::fs::MetadataExt;
-    let shared = fs::metadata(admin.models().blob_path(hash)).unwrap();
+    let shared_path = admin.models().blob_path(hash);
     let blobs = db_blobs(admin, name);
     let own = blobs
         .iter()
         .find(|(h, _, _)| h == hash)
         .unwrap_or_else(|| panic!("{name} holds {hash}: {blobs:?}"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let shared = fs::metadata(&shared_path).unwrap();
+        assert_eq!(
+            fs::metadata(&own.1).unwrap().ino(),
+            shared.ino(),
+            "{name} links the shared blob"
+        );
+        assert!(shared.nlink() >= 2);
+    }
+    #[cfg(not(unix))]
     assert_eq!(
-        fs::metadata(&own.1).unwrap().ino(),
-        shared.ino(),
-        "{name} links the shared blob"
+        fs::read(&own.1).unwrap(),
+        fs::read(&shared_path).unwrap(),
+        "{name} holds the shared blob's bytes"
     );
-    assert!(shared.nlink() >= 2);
 }
 
 #[test]
@@ -2006,7 +2016,6 @@ fn a_model_of_models_is_attached_to_an_unloaded_database_and_made_its_default() 
         model_state(&admin, "kb", "acme/dir"),
         Some(ModelState::NotLoaded)
     );
-    #[cfg(unix)]
     assert_linked(&admin, "kb", &hash);
     assert!(tmp_is_empty(&dir), "no scratch left in tmp/");
     // The index names it as a user.
@@ -2058,7 +2067,6 @@ fn a_model_of_models_is_attached_to_an_unloaded_database_and_made_its_default() 
     assert_eq!(answer["loaded"], false);
     assert_eq!(answer["models"], json!(["acme/dir"]));
     assert_eq!(answer["warnings"], json!([]));
-    #[cfg(unix)]
     assert_linked(&admin, "kb2", &hash);
     // The settings view shows it as the default.
     let (_, view) = route(&admin, Method::Get, "databases/kb2/settings", None);
@@ -2173,7 +2181,6 @@ fn a_model_of_models_is_attached_to_a_loaded_database_through_its_open_store() {
     assert_eq!(done.default_model.as_deref(), Some("acme/dir"));
     assert_eq!(done.entry.state, DbState::Loaded);
     assert!(done.warnings.is_empty(), "{:?}", done.warnings);
-    #[cfg(unix)]
     assert_linked(&online, "kb", &hash);
     assert!(tmp_is_empty(&dir), "no scratch left in tmp/");
     // Its next query embeds with it as the default (no model name).
@@ -2231,7 +2238,6 @@ fn a_database_is_created_with_models_of_models_and_its_default() {
         model_state(&admin, "kb", "acme/dir"),
         Some(ModelState::NotLoaded)
     );
-    #[cfg(unix)]
     assert_linked(&admin, "kb", &hash);
     let lines = memory.lines();
     assert!(

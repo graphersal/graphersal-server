@@ -643,7 +643,9 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `remove_blob`. Adoption touches only Stores nothing serves: builds in `tmp/` before
   `commit` (create, clone, import, restore: `Admin::adopt_build`), `needs-model` databases
   during `models add`, and at server start a background thread (`Admin::adopt_all`, per
-  database under `Loader::while_idle`; loading/loaded ones skipped). `scan` = the derived index
+  database under `Loader::while_idle`; loading/loaded ones skipped; `adopt_all_until` with a
+  stop flag: `Running::shutdown` sets it and joins the thread before `Loader::shutdown`, so no
+  log line follows the stop lines and `models.toml` is never written after the lock is released). `scan` = the derived index
   `models/models.toml` (one row per blob: repo/identity/licence read from the blob's own ustar
   manifest `graphersal-model.json`, users = databases holding the blob, `copied` = users whose
   file is another inode (unix), `waiting` = `needs_model` markers), rebuilt at every listing
