@@ -11,7 +11,8 @@
 //! here, its token handed out once by [`Running::take_first_admin`]; the browser and MCP
 //! sessions of the last run restored from `sessions/`, [`crate::sessions`]), starts loading the `auto_load` databases in the background
 //! ([`Loader::auto_load`]), shares the model blobs of every idle database through `models/`
-//! on a background thread ([`crate::ops::Admin::adopt_all`]), and serves HTTP/1.1 and h2c
+//! on a background thread ([`crate::ops::Admin::adopt_all`], joined by the stop before the
+//! databases are unloaded), and serves HTTP/1.1 and h2c
 //! (HTTP/2 over plain TCP with prior knowledge: a connection that starts with the HTTP/2
 //! preface) with `hyper` server connections on a `tokio` multi-thread runtime that
 //! [`Running`] owns.
@@ -335,6 +336,16 @@ pub struct Running {
     unclean: Option<crate::recovery::UncleanShutdown>,
     /// The directory format upgrade this start ran, if any.
     directory_upgrade: Option<crate::dir_format::DirectoryUpgrade>,
+    /// The background adoption of the model blobs ([`crate::ops::Admin::adopt_all`]): asked to
+    /// stop and joined by the shutdown before the databases are unloaded, so it never logs
+    /// after the stop lines nor writes `models/models.toml` after the lock is released.
+    adoption: Option<Adoption>,
+}
+
+/// The background thread of [`crate::ops::Admin::adopt_all_until`] and its stop flag.
+struct Adoption {
+    stop: Arc<AtomicBool>,
+    thread: std::thread::JoinHandle<()>,
 }
 
 /// A `ServerError::Config`-style refusal of a `serve` option that is 0.
@@ -501,6 +512,7 @@ pub fn start(
         first_admin: None,
         unclean: None,
         directory_upgrade,
+        adoption: None,
     };
     // The scan with the lock held and the listener up: the probes answer meanwhile.
     match Registry::scan(&running.dir) {
@@ -589,11 +601,16 @@ pub fn start(
     // `models/models.toml` rebuilt (problems are logged, never fatal; a database that loads
     // meanwhile is skipped).
     let admin = crate::ops::Admin::online(running.loader.clone());
-    if let Err(err) = std::thread::Builder::new()
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    match std::thread::Builder::new()
         .name("graphersal-server-models".to_string())
-        .spawn(move || admin.adopt_all())
+        .spawn(move || admin.adopt_all_until(&flag))
     {
-        tracing::warn!(target: "graphersal_server", "models: cannot start the adoption: {err}");
+        Ok(thread) => running.adoption = Some(Adoption { stop, thread }),
+        Err(err) => {
+            tracing::warn!(target: "graphersal_server", "models: cannot start the adoption: {err}")
+        }
     }
     // The console prints the start block (and, on a network bind, the warning) right after
     // this returns, so a library caller only gets a debug line here: the warning must appear
@@ -706,6 +723,14 @@ impl Running {
         let left = self.shared.in_flight.load(Ordering::SeqCst);
         if left > 0 {
             tracing::warn!(target: "graphersal_server", "stopping with {left} requests still running");
+        }
+        // The model adoption ends (after the database it is at) before the databases are
+        // unloaded and the lock is released: it writes into the server directory.
+        if let Some(adoption) = self.adoption.take() {
+            adoption.stop.store(true, Ordering::SeqCst);
+            if adoption.thread.join().is_err() {
+                tracing::warn!(target: "graphersal_server", "stopping: the model adoption panicked");
+            }
         }
         // Every database unloaded, its Store closed cleanly, before the lock is released.
         match self.loader.shutdown() {

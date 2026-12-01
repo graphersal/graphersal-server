@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use graphersal::persist::{
     ImportModelOptions, ModelCache, ModelDownload, ModelDownloadError, ModelSource, Store,
@@ -190,7 +190,18 @@ impl Admin {
     /// loading or loaded one is skipped), then writes the index. Problems are logged, never
     /// fatal.
     pub fn adopt_all(&self) {
+        self.adopt_all_until(&AtomicBool::new(false));
+    }
+
+    /// [`Admin::adopt_all`] that ends early once `stop` is set (checked before each database
+    /// and before the index is written): a stopping server joins it without waiting for every
+    /// database, and the index is rebuilt at the next start.
+    pub(crate) fn adopt_all_until(&self, stop: &AtomicBool) {
         for entry in self.registry.list() {
+            if stop.load(Ordering::SeqCst) {
+                tracing::debug!(target: "graphersal_server", "models: adoption stopped");
+                return;
+            }
             if !entry.store_dir().is_dir() {
                 continue;
             }
@@ -202,6 +213,10 @@ impl Admin {
             if let Err(err) = adopted {
                 tracing::debug!(target: "graphersal_server", "models: skipped: {err}");
             }
+        }
+        if stop.load(Ordering::SeqCst) {
+            tracing::debug!(target: "graphersal_server", "models: adoption stopped");
+            return;
         }
         match self.models_index() {
             Ok(index) => tracing::info!(
