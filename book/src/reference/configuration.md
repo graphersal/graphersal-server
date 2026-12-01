@@ -178,7 +178,7 @@ info NAME` and the settings show the limits a loaded database runs under now bes
 files'); a file that does not parse fails the load (`failed` with the reason), and a loaded
 database keeps the limits it runs under (a warning in the log). The
 key names are the graphersal command line's flags; the limits are the session presets of the
-loaded database (`GET /db/<name>/api/statistics` shows them under `limits.presets`). Nothing
+loaded database (`GET /db/<name>/api/v1/statistics` shows them under `limits.presets`). Nothing
 set: no limit at all, as in the graphersal playground. A configured limit is a ceiling: a
 query may lower it for itself (`g.with("evaluationTimeout", 1000)`) but never raise or remove
 it (above the ceiling, or `0`, the query fails with `OptionAboveCeiling`); a key left unset is

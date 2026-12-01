@@ -328,3 +328,118 @@ fn the_offline_base_url_follows_server_toml() {
     );
     assert_eq!(request_base_url(false, None), None);
 }
+
+/// DB-V1: each of the three files of a database (graphersal-serve 0.11.0) is patched in its
+/// versioned and its deprecated operations alike: the not-mounted routes left out in both
+/// forms, the access layer's answers everywhere (no `409` on the descriptions themselves), an
+/// alias marked as its successor, every query route `query` (`gql` too), and only the UI file
+/// EXPERIMENTAL and internal.
+#[test]
+fn every_database_file_is_patched_in_its_versioned_and_deprecated_forms() {
+    for file in DatabaseFile::ALL {
+        let engine = engine_spec_of(file).unwrap();
+        let spec = database_spec_of(file, &engine, "http://127.0.0.1:8484", "acme", false);
+        let what = file.file_name();
+        check_structure(&spec, what);
+        assert_eq!(spec["servers"][0]["url"], "http://127.0.0.1:8484/db/acme");
+        assert_eq!(spec["info"]["x-graphersal-database-file"], file.as_str());
+        let title = spec["info"]["title"].as_str().unwrap();
+        let internal = file == DatabaseFile::Ui;
+        assert_eq!(title.contains("EXPERIMENTAL"), internal, "{what}: {title}");
+        assert_eq!(
+            spec["info"]["x-experimental"].as_bool(),
+            internal.then_some(true)
+        );
+        assert_eq!(
+            spec["info"]["x-internal"].as_bool(),
+            internal.then_some(true)
+        );
+        let paths = spec["paths"].as_object().unwrap();
+        for path in paths.keys() {
+            assert!(
+                !(path.contains("/admin/runs") || path.contains("/ai/") || path.ends_with("z")),
+                "{what}: {path} is not mounted"
+            );
+        }
+        for (method, path, operation) in operations(&spec) {
+            let at = format!("{what}: {method} {path}");
+            for code in ["401", "404"] {
+                assert!(operation["responses"][code].is_object(), "{at}: {code}");
+            }
+            let spec_route = path.trim_start_matches('/').ends_with(".json");
+            assert_eq!(
+                operation["responses"]["409"].is_object(),
+                !spec_route,
+                "{at}"
+            );
+            let access = operation["x-graphersal-access"].as_str().unwrap();
+            if let Some(successor) = operation["x-replacement"].as_str() {
+                assert_eq!(
+                    spec["paths"][successor][&method]["x-graphersal-access"], access,
+                    "{at}: as {successor}"
+                );
+            }
+            let runs_query = method == "post"
+                && ["execute", "query", "gql"]
+                    .iter()
+                    .any(|end| path == format!("/api/{end}") || path == format!("/api/v1/{end}"));
+            assert_eq!(access == "query", runs_query, "{at}: {access}");
+        }
+        for (rest, of) in DATABASE_SPEC_PATHS {
+            if of == file {
+                assert!(paths.contains_key(&format!("/{rest}")), "{what}: /{rest}");
+            }
+        }
+    }
+    let admin = database_spec_of(
+        DatabaseFile::Admin,
+        &engine_spec_of(DatabaseFile::Admin).unwrap(),
+        "http://127.0.0.1:8484",
+        "acme",
+        false,
+    );
+    for path in [
+        "/api/v1/jobs/define",
+        "/api/v1/schema/set",
+        "/api/v1/store/backup",
+    ] {
+        assert_eq!(
+            admin["paths"][path]["post"]["x-graphersal-access"], "write",
+            "{path}"
+        );
+    }
+    let data = database_spec(
+        &engine_spec().unwrap(),
+        "http://127.0.0.1:8484",
+        "acme",
+        true,
+    );
+    assert_eq!(
+        data["paths"]["/api/v1/gql"]["post"]["x-graphersal-access"],
+        "query"
+    );
+    assert_eq!(data["security"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn database_files_have_names_and_paths() {
+    for file in DatabaseFile::ALL {
+        assert_eq!(DatabaseFile::of(file.as_str()), Some(file));
+        assert_eq!(database_file_of(file.file_name()), Some(file));
+    }
+    assert_eq!(DatabaseFile::of("public"), None);
+    assert_eq!(DatabaseFile::Admin.path_of("x"), "/db/x/openapi-admin.json");
+    assert_eq!(
+        database_file_of("api/v1/openapi.json"),
+        Some(DatabaseFile::Data)
+    );
+    assert_eq!(
+        database_file_of("api/ui/openapi.json"),
+        Some(DatabaseFile::Ui)
+    );
+    assert_eq!(database_file_of("api/ui/openapi-admin.json"), None);
+    assert_eq!(
+        database_files_json("{name}")["admin"],
+        "/db/{name}/openapi-admin.json"
+    );
+}

@@ -143,10 +143,10 @@ graphersal-server db auto-load acme on --dir ./srv
 
 ```bash
 TOKEN=<the first admin's token>
-curl -s -X POST http://127.0.0.1:8484/db/acme/api/execute -H "Authorization: Bearer $TOKEN" \
+curl -s -X POST http://127.0.0.1:8484/db/acme/api/v1/execute -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"script": "g.add_v(\"person\").property(\"name\", \"ada\").iterate()"}'
-curl -s -X POST http://127.0.0.1:8484/db/acme/api/execute -H "Authorization: Bearer $TOKEN" \
+curl -s -X POST http://127.0.0.1:8484/db/acme/api/v1/execute -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -d '{"script": "g.v().count().next()"}'
 ```
 

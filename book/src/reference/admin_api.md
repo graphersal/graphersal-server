@@ -51,11 +51,17 @@ The server's own API is versioned in its path, the same way as each database's A
 - **`GET /api/info` is not deprecated**: it is the version-neutral discovery endpoint (also at
   `/api/v1/info`). Its `protocol` (`graphersal/1`) names the major version of the API,
   `apiPaths` (`{"v1": "/api/v1", "ui": "/api/ui"}`) where the routes live and `openapiFiles`
-  (`{"server": "/openapi.json", "ui": "/openapi-ui.json"}`) the two descriptions.
+  (`{"server": "/openapi.json", "ui": "/openapi-ui.json"}`) the two descriptions;
+  `databaseOpenapi` (`/db/{name}/openapi.json`) and `databaseOpenapiFiles` (`{"data":
+  "/db/{name}/openapi.json", "admin": "/db/{name}/openapi-admin.json", "ui":
+  "/db/{name}/openapi-ui.json"}`) name a database's descriptions.
 - **The wrong prefix is `404`**: a public route asked under `/api/ui/`, or a UI route under
   `/api/v1/`, answers `{"error": "unknown endpoint <path>: it is served at <right path>"}`.
 - The probes (`/healthz`, `/readyz`), `/openapi.json`, `/db/<name>/...`, `/mcp` and
-  `/server-ui/...` keep their paths.
+  `/server-ui/...` keep their paths. Below `/db/<name>/` each database's API is versioned by
+  the engine (`/db/<name>/api/v1/...`, `/db/<name>/api/ui/...`, the unversioned
+  `/db/<name>/api/...` as its deprecated aliases): [HTTP Clients and
+  OpenAPI](../guide/http_clients.md).
 
 The tables below name the versioned paths; a path without a prefix (`databases/<name>/load`)
 is below `/api/v1/admin/`.
@@ -83,9 +89,11 @@ change of the user's token, the user's removal, or the `[sessions]` limits of `s
 (30 days since the login and 7 days since the last request by default; [Configuration Reference](configuration.md#servertoml)); a user holds at most 32 sessions (a new login ends the oldest); an ended session's cookie answers `401` and is cleared. `GET /api/info` names the
 request's `principal` (`{id, kind, admin}`); for anonymous it answers only `server`,
 `protocol`, `dev`, `experimental` (deprecated since 0.4.0, always `true`: the
-[Compatibility Policy](../compatibility.md) replaces the label), `uiProfile`, `principal`, `login: "/"`, `openapi` and
-`databaseOpenapi` (every principal gets these two: `/openapi.json`, the server's API
-description, and `/db/{name}/openapi.json`, a database's). Its `uiProfile`
+[Compatibility Policy](../compatibility.md) replaces the label), `uiProfile`, `principal`, `login: "/"`, `openapi`,
+`openapiFiles`, `apiPaths`, `databaseOpenapi` and `databaseOpenapiFiles` (every principal gets
+the description fields: `/openapi.json`, the server's API description, `/db/{name}/openapi.json`,
+a database's data-access description, and the path templates of a database's three
+descriptions `{data, admin, ui}`). Its `uiProfile`
 follows the principal: an admin gets the management tabs and Users, a user without the admin
 role only "My databases" (`mine`), anonymous only "Sign in" (`login`). The login page follows
 the `next` of its address after a login only when it is a path from the server root (starts
@@ -99,16 +107,18 @@ the databases and aliases the caller may reach, sorted by name:
 ```json
 {"databases": [{"name": "acme", "state": "loaded", "level": "write", "readOnly": false,
   "description": "", "playground": "/db/acme/", "openapi": "/db/acme/openapi.json",
-  "kind": "database"},
+  "openapiFiles": {"data": "/db/acme/openapi.json", "admin": "/db/acme/openapi-admin.json",
+  "ui": "/db/acme/openapi-ui.json"}, "kind": "database"},
   {"name": "cur", "state": "loaded", "level": "read", "readOnly": true, "description": "",
-  "playground": "/db/cur/", "openapi": "/db/cur/openapi.json", "kind": "alias",
+  "playground": "/db/cur/", "openapi": "/db/cur/openapi.json", "openapiFiles": {...}, "kind": "alias",
   "aliasOf": "acme-2026"}]}
 ```
 
 `level` is the caller's effective level (its highest grant, capped by the database's mode: a
 read-only database or a base is `read`; an admin: `write`), `readOnly` is `level == "read"`,
 `state` is the entry's state without the admin's `reason`, `playground` the path of its
-playground from the server root, `openapi` the path of its HTTP API's OpenAPI description
+playground from the server root, `openapi` the path of its HTTP API's (data access) OpenAPI
+description, `openapiFiles` the paths of its three descriptions (`data`, `admin`, `ui`)
 ([HTTP Clients and OpenAPI](../guide/http_clients.md)), `kind` `database` or `alias`, `aliasOf` (alias rows) the
 database the alias names now. A database the caller has no grant on is never listed; an alias is
 listed when the caller has a grant on its database or on the alias itself (a grant on an alias
@@ -541,7 +551,7 @@ place; a sidecar `<backup>.toml` beside it records the database's `kind`, `role`
 `description` and, for a layer, its base's identity. A layer's backup holds only the layer: it
 restores only over the same base.
 
-Scheduled backup jobs of a database (its playground's Jobs panel, `/db/<name>/api/jobs/...`)
+Scheduled backup jobs of a database (its playground's Jobs panel, `/db/<name>/api/v1/jobs/...`)
 are not part of the admin API: they write only below `server.toml [jobs] backup_root`, a
 job's path relative to it; an absolute path or one leaving the root is refused when the job is
 defined ([Backup jobs](../guide/backups.md#backup-jobs)).
@@ -839,10 +849,10 @@ forgets the last download (a download running at the stop is cancelled).
 
 The run administration: every query that waits or runs on a loaded database, whatever its
 client (a browser page under `/db/<name>/`, an MCP agent on `/mcp` or `/db/<name>/mcp`, a
-script calling `/db/<name>/api/execute`), and stopping one of them. It is part of the admin
+script calling `/db/<name>/api/v1/execute`), and stopping one of them. It is part of the admin
 surface and has its access rules (none in this version: the loopback listen and the
 `Host`/`Origin` checks); the query texts are other clients' data, so they are offered only here:
-the databases' own mounts keep the playground engine's `/db/<name>/api/admin/runs` off (`404`),
+the databases' own mounts keep the playground engine's `/db/<name>/api/v1/admin/runs` (and `/db/<name>/api/admin/runs`) off (`404`),
 and a page under `/db/<name>/` shows no Runs button. The server's web UI has a **Runs** tab (and
 a "Runs…" button on each loaded database's row).
 
@@ -868,7 +878,7 @@ database, whatever its client: a waiting run stops when it starts, a running one
 check, and its changes roll back (its client gets an error answer). `cancelled: false` when the
 database has no such run now (it ended, the id belongs to another database, or the database is
 not loaded). A non-numeric `id` or another field is `400`. A client stopping its own run keeps
-using its database's `POST /db/<name>/api/cancel`.
+using its database's `POST /db/<name>/api/v1/cancel`.
 
 ### Users and grants
 

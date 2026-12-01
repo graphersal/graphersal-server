@@ -5459,3 +5459,6 @@ fn attaching_a_model_to_a_database_is_for_admins_only() {
 
 #[path = "api_version_tests.rs"]
 mod api_version_tests;
+
+#[path = "database_api_tests.rs"]
+mod database_api_tests;

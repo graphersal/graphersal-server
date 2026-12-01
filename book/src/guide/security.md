@@ -168,8 +168,8 @@ per-client limits in front of a server reachable from untrusted networks.
 ## Runs and the change feed
 
 A database's playground names its page with `X-Graphersal-Client`, and the engine keys a page's
-runs (stopping them with `POST /db/<name>/api/cancel`) and names its changes (`GET
-/db/<name>/api/changes`, `recent[].by`) by it. The header is chosen by the client, so the engine
+runs (stopping them with `POST /db/<name>/api/v1/cancel`) and names its changes (`GET
+/db/<name>/api/v1/changes`, `recent[].by`) by it. The header is chosen by the client, so the engine
 keys both by the principal's identity too, which the server sets on every request to a
 database: another principal sending the same id gets another key and stops nothing. The change
 feed shows a reader only its own page ids; a change of another identity is `by: "another

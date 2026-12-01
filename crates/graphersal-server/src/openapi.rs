@@ -10,18 +10,25 @@
 //!   screen's view, the MCP profile editor's helpers; not a public API), `openapi/server-ui.json`
 //!   made the same way. Both public (no credentials: they carry no data). A test walks the route
 //!   tables of the router and the admin API, so a route cannot stay undescribed.
-//! - `GET /db/<name>/openapi.json` (also `/db/<name>/api/openapi.json`): one database's own HTTP
-//!   API, built from the engine's description (graphersal-serve's `openapi.json`, taken from
-//!   the pinned crate by asking a throwaway context once: [`engine_spec`]; it carries the
-//!   `409` of a request marked read-only on every writing route and the file root's
-//!   `403`/`500`), then made for this server ([`database_spec`]): `servers` = the request's URL
+//! - The three descriptions of one database's own HTTP API, as graphersal-serve 0.11.0 splits
+//!   it ([`DatabaseFile`]): `GET /db/<name>/openapi.json` (also `/db/<name>/api/v1/openapi.json`
+//!   and the deprecated `/db/<name>/api/openapi.json`, answered with the engine's `Deprecation`
+//!   and `Link` headers): the public data access; `GET /db/<name>/openapi-admin.json` (also
+//!   `/db/<name>/api/v1/openapi-admin.json`): the public database management;
+//!   `GET /db/<name>/openapi-ui.json` (also `/db/<name>/api/ui/openapi.json`): the playground's
+//!   own endpoints (not a public API, EXPERIMENTAL). Each is built from the engine's file of
+//!   that kind (taken from the pinned crate by asking a throwaway context once:
+//!   [`engine_spec_of`]; the engine's files carry the `409` of a request marked read-only on
+//!   every writing route and the file root's `403`/`500`), then made for this server
+//!   ([`database_spec_of`]): `servers` = the request's URL
 //!   followed by `/db/<name>` (an alias's name stays the alias's), the security schemes `bearerAuth` and
 //!   `sessionCookie` (plus `{}` when the name is open to anonymous: an anonymous grant, or
 //!   access control off), the access layer's answers on every operation (`401` anonymous, `404`
 //!   hidden or unknown, `409` not loaded, a read grant on a writing route), and
 //!   `x-graphersal-access` (`read` | `query` | `write`) on every operation. The routes the
-//!   server does not serve below a mount are left out (the AI Chat, the engine's run
-//!   administration, the probes: the server's own are in its description). Every principal
+//!   server does not serve below a mount are left out, in both their versioned and their
+//!   deprecated form (the AI Chat, the engine's run administration, the probes: the server's
+//!   own are in its description). Every principal
 //!   that reaches the name gets the SAME document (no filtering by level: a reader sees the
 //!   writing operations, marked `write`); it is answered also while the database is not loaded.
 //!
@@ -47,8 +54,115 @@ pub const SERVER_UI_SPEC_PATH: &str = "/openapi-ui.json";
 /// The path template of a database's description (`{name}`: a database's name or an alias).
 pub const DATABASE_SPEC_TEMPLATE: &str = "/db/{name}/openapi.json";
 
-/// The paths below a mount that answer the database's description (relative to `/db/<name>/`).
-pub(crate) const DATABASE_SPEC_PATHS: [&str; 2] = ["openapi.json", "api/openapi.json"];
+/// One of the three descriptions of a database's HTTP API, as graphersal-serve splits it
+/// (0.11.0): the public data access, the public database management and the endpoints only
+/// Graphersal's own UI uses (not a public API).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum DatabaseFile {
+    /// `openapi.json`: queries, their profiling, reads, the change feed (public, `/api/v1/`).
+    Data,
+    /// `openapi-admin.json`: schema writes, catalog, jobs, Store, reports (public, `/api/v1/`).
+    Admin,
+    /// `openapi-ui.json`: the playground's own endpoints (`/api/ui/`, not a public API).
+    Ui,
+}
+
+impl DatabaseFile {
+    /// The three files, in the order `data`, `admin`, `ui`.
+    pub const ALL: [DatabaseFile; 3] = [DatabaseFile::Data, DatabaseFile::Admin, DatabaseFile::Ui];
+
+    /// The file's short name: `data`, `admin` or `ui` (the console's `--file`, the keys of
+    /// `databaseOpenapiFiles` and `openapiFiles`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DatabaseFile::Data => "data",
+            DatabaseFile::Admin => "admin",
+            DatabaseFile::Ui => "ui",
+        }
+    }
+
+    /// The file of a short name (`data`, `admin`, `ui`), `None` for anything else.
+    pub fn of(text: &str) -> Option<DatabaseFile> {
+        DatabaseFile::ALL
+            .into_iter()
+            .find(|file| file.as_str() == text)
+    }
+
+    /// The file's path below a mount (the engine's own root path without the `/`):
+    /// `openapi.json`, `openapi-admin.json` or `openapi-ui.json`.
+    pub fn file_name(self) -> &'static str {
+        match self {
+            DatabaseFile::Data => "openapi.json",
+            DatabaseFile::Admin => "openapi-admin.json",
+            DatabaseFile::Ui => "openapi-ui.json",
+        }
+    }
+
+    /// The path of this file of the database (or alias) `name`: `/db/<name>/<file name>`
+    /// (`{name}` gives the path template).
+    pub fn path_of(self, name: &str) -> String {
+        format!("/db/{name}/{}", self.file_name())
+    }
+
+    /// The index of the file in [`DatabaseFile::ALL`].
+    fn index(self) -> usize {
+        match self {
+            DatabaseFile::Data => 0,
+            DatabaseFile::Admin => 1,
+            DatabaseFile::Ui => 2,
+        }
+    }
+}
+
+/// `{data, admin, ui}`: the paths of the three descriptions of the database (or alias) `name`
+/// (`{name}`: the path templates).
+pub(crate) fn database_files_json(name: &str) -> Value {
+    let mut files = Map::new();
+    for file in DatabaseFile::ALL {
+        files.insert(file.as_str().to_string(), json!(file.path_of(name)));
+    }
+    Value::Object(files)
+}
+
+/// The paths below a mount (relative to `/db/<name>/`) that answer one of the database's
+/// descriptions: the engine's forms of each (graphersal-serve's `openapi_file_of`): the root
+/// one, the versioned one and, for the data file, the deprecated `api/openapi.json`.
+pub(crate) const DATABASE_SPEC_PATHS: [(&str, DatabaseFile); 7] = [
+    ("openapi.json", DatabaseFile::Data),
+    ("api/v1/openapi.json", DatabaseFile::Data),
+    ("api/openapi.json", DatabaseFile::Data),
+    ("openapi-admin.json", DatabaseFile::Admin),
+    ("api/v1/openapi-admin.json", DatabaseFile::Admin),
+    ("openapi-ui.json", DatabaseFile::Ui),
+    ("api/ui/openapi.json", DatabaseFile::Ui),
+];
+
+/// The deprecated alias among [`DATABASE_SPEC_PATHS`] and its successor (both relative to the
+/// mount), as the engine names them.
+pub(crate) const DEPRECATED_DATABASE_SPEC_PATH: (&str, &str) =
+    ("api/openapi.json", "api/v1/openapi.json");
+
+/// The `Deprecation` header graphersal-serve sends on its deprecated aliases (RFC 9745: the
+/// release date of graphersal-serve 0.11.0, which deprecated the unversioned `/api/...`
+/// paths). The router answers a database's deprecated `api/openapi.json` itself, so it sends
+/// the same value; a test compares it with what the engine sends through a mount.
+pub(crate) const ENGINE_DEPRECATION_HEADER: &str = "@1796169600";
+
+/// The database description a path below a mount (relative to `/db/<name>/`) answers, if any.
+pub(crate) fn database_file_of(rest: &str) -> Option<DatabaseFile> {
+    DATABASE_SPEC_PATHS
+        .iter()
+        .find(|(path, _)| *path == rest)
+        .map(|(_, file)| *file)
+}
+
+/// Whether the engine's `path` (from the root of a mount) answers one of the descriptions:
+/// those are answered also while the database is not loaded.
+fn is_spec_path(path: &str) -> bool {
+    path.strip_prefix('/')
+        .is_some_and(|rest| database_file_of(rest).is_some())
+}
 
 /// The hand-written description of the server's own public routes.
 const SERVER_SPEC: &str = include_str!("../openapi/server.json");
@@ -56,21 +170,33 @@ const SERVER_SPEC: &str = include_str!("../openapi/server.json");
 /// The hand-written description of the routes only the server's own UI uses.
 const SERVER_UI_SPEC: &str = include_str!("../openapi/server-ui.json");
 
-/// The paths of the engine's description the server does not serve below `/db/<name>/`: the
+/// The paths of the engine's descriptions the server does not serve below `/db/<name>/`: the
 /// probes (`/healthz`, `/readyz`: the server's own, in its description), the engine's run
 /// administration (off on every mount: the admin API's runs instead) and the AI Chat (a dev
-/// server's; the server has none). Prefixes end with `/`.
-const NOT_MOUNTED: [&str; 5] = [
+/// server's; the server has none), each in its versioned and its deprecated form. Prefixes end
+/// with `/`.
+const NOT_MOUNTED: [&str; 8] = [
     "/healthz",
     "/readyz",
+    "/api/v1/admin/runs",
+    "/api/v1/admin/runs/cancel",
     "/api/admin/runs",
     "/api/admin/runs/cancel",
+    "/api/ui/ai/",
     "/api/ai/",
 ];
 
-/// The engine routes that run a script or a saved query: on a read grant they run under the
-/// reading authorizer (a write fails and changes nothing).
-const QUERY_OPERATIONS: [(&str, &str); 2] = [("post", "/api/execute"), ("post", "/api/query")];
+/// The engine routes that run a script, a GQL text or a saved query (each in its versioned
+/// and its deprecated form): on a read grant they run under the reading authorizer (a write
+/// fails and changes nothing).
+const QUERY_OPERATIONS: [(&str, &str); 6] = [
+    ("post", "/api/v1/execute"),
+    ("post", "/api/v1/query"),
+    ("post", "/api/v1/gql"),
+    ("post", "/api/execute"),
+    ("post", "/api/query"),
+    ("post", "/api/gql"),
+];
 
 /// The HTTP methods of an OpenAPI path item.
 const METHODS: [&str; 8] = [
@@ -100,21 +226,30 @@ fn spec_of(text: &str, what: &str, base_url: &str) -> Result<Value, ServerError>
     Ok(spec)
 }
 
-/// The engine's description of one database's HTTP API (graphersal-serve's `openapi.json` of
-/// the pinned crate, asked once from a throwaway context over an empty graph and kept).
+/// The engine's description of one database's data access (graphersal-serve's
+/// `openapi.json` of the pinned crate, asked once from a throwaway context over an empty graph
+/// and kept): [`engine_spec_of`] of [`DatabaseFile::Data`].
 pub fn engine_spec() -> Result<Value, ServerError> {
-    static ENGINE: OnceLock<Result<Value, String>> = OnceLock::new();
-    ENGINE
-        .get_or_init(served_engine_spec)
+    engine_spec_of(DatabaseFile::Data)
+}
+
+/// The engine's description `file` of one database's HTTP API (graphersal-serve's
+/// `openapi.json`, `openapi-admin.json` or `openapi-ui.json` of the pinned crate, asked once
+/// from a throwaway context over an empty graph and kept).
+pub fn engine_spec_of(file: DatabaseFile) -> Result<Value, ServerError> {
+    static ENGINE: [OnceLock<Result<Value, String>>; 3] =
+        [OnceLock::new(), OnceLock::new(), OnceLock::new()];
+    ENGINE[file.index()]
+        .get_or_init(|| served_engine_spec_of(file))
         .clone()
         .map_err(|message| ServerError::Serve {
-            name: "openapi.json".to_string(),
+            name: file.file_name().to_string(),
             message,
         })
 }
 
-/// graphersal-serve's own `GET /openapi.json` of a context over the empty sample graph.
-pub(crate) fn served_engine_spec() -> Result<Value, String> {
+/// graphersal-serve's own `GET /<file>` of a context over the empty sample graph.
+pub(crate) fn served_engine_spec_of(file: DatabaseFile) -> Result<Value, String> {
     let (launched, ()) = graphersal_serve::launch(
         graphersal_serve::ServedSource::Sample("empty".to_string()),
         graphersal_session::SessionPresets::default(),
@@ -130,25 +265,43 @@ pub(crate) fn served_engine_spec() -> Result<Value, String> {
     let context = launched.context_builder(check).build();
     let request = graphersal_serve::Request::new(
         graphersal_serve::Method::Get,
-        "/openapi.json",
+        &format!("/{}", file.file_name()),
         std::io::empty(),
     )
     .with_header("Host", "127.0.0.1:0");
     let answer = graphersal_serve::handle(&context, request);
     if answer.status() != 200 {
         return Err(format!(
-            "the engine answered {} for its API description",
-            answer.status()
+            "the engine answered {} for its API description {}",
+            answer.status(),
+            file.file_name()
         ));
     }
-    serde_json::from_slice(answer.body())
-        .map_err(|err| format!("the engine's API description is not JSON: {err}"))
+    serde_json::from_slice(answer.body()).map_err(|err| {
+        format!(
+            "the engine's API description {} is not JSON: {err}",
+            file.file_name()
+        )
+    })
 }
 
-/// The description of the database (or alias) `name` for clients of the server at `base_url`
-/// (module docs). `anonymous`: the name is open without credentials (an anonymous grant
-/// reaching it, or access control off): the security alternatives then include `{}`.
+/// The data-access description of the database (or alias) `name`: [`database_spec_of`] of
+/// [`DatabaseFile::Data`] over `engine` (the engine's `openapi.json`).
 pub fn database_spec(engine: &Value, base_url: &str, name: &str, anonymous: bool) -> Value {
+    database_spec_of(DatabaseFile::Data, engine, base_url, name, anonymous)
+}
+
+/// The description `file` of the database (or alias) `name` for clients of the server at
+/// `base_url` (module docs), built from `engine`, the engine's file of that kind
+/// ([`engine_spec_of`]). `anonymous`: the name is open without credentials (an anonymous grant
+/// reaching it, or access control off): the security alternatives then include `{}`.
+pub fn database_spec_of(
+    file: DatabaseFile,
+    engine: &Value,
+    base_url: &str,
+    name: &str,
+    anonymous: bool,
+) -> Value {
     let mut spec = engine.clone();
     let engine_version = spec["info"]["version"].clone();
     let conventions = spec["info"]["description"]
@@ -162,17 +315,64 @@ pub fn database_spec(engine: &Value, base_url: &str, name: &str, anonymous: bool
     } else {
         ""
     };
-    spec["info"] = json!({
-        "title": format!("graphersal-server database '{name}' (EXPERIMENTAL)"),
+    let (title, summary, lead) = match file {
+        DatabaseFile::Data => (
+            format!("graphersal-server database '{name}': data access"),
+            format!(
+                "The public data-access HTTP API (`/api/v1/`) of the database '{name}' on a \
+                 graphersal-server: queries (Gremlin, GQL, saved queries), their profiling, \
+                 reads and the change feed."
+            ),
+            format!(
+                "**Public, versioned.** The data-access part of the HTTP API of the database \
+                 `{name}` served by graphersal-server below `/db/{name}/`: the engine's \
+                 `openapi.json`. The database management (schema writes, catalog, jobs, Store, \
+                 reports) is described in `/db/{name}/openapi-admin.json`."
+            ),
+        ),
+        DatabaseFile::Admin => (
+            format!("graphersal-server database '{name}': database management"),
+            format!(
+                "The public database-management HTTP API (`/api/v1/`) of the database '{name}' \
+                 on a graphersal-server: schema writes, catalog, jobs, Store, reports."
+            ),
+            format!(
+                "**Public, versioned.** The management part of the HTTP API of the database \
+                 `{name}` served by graphersal-server below `/db/{name}/`: the engine's \
+                 `openapi-admin.json`. The data access (queries, reads) is described in \
+                 `/db/{name}/openapi.json`."
+            ),
+        ),
+        DatabaseFile::Ui => (
+            format!(
+                "graphersal-server database '{name}': UI-internal endpoints (NOT A PUBLIC API, \
+                 EXPERIMENTAL)"
+            ),
+            format!(
+                "The endpoints only Graphersal's own playground uses (`/api/ui/`) on the \
+                 database '{name}': not a public API, may change in any release."
+            ),
+            format!(
+                "**NOT A PUBLIC API.** The endpoints of the database `{name}` that only \
+                 Graphersal's own playground uses (`/db/{name}/api/ui/...`): the engine's \
+                 `openapi-ui.json`. They may change or disappear in any release without a \
+                 deprecation window; do not build a client on them."
+            ),
+        ),
+    };
+    let mut info = json!({
+        "title": title,
         "version": env!("CARGO_PKG_VERSION"),
-        "summary": format!("The HTTP API of the database '{name}' on a graphersal-server: \
-                            EXPERIMENTAL, may change in any release."),
+        "summary": summary,
         "description": format!(
-            "**EXPERIMENTAL.** The HTTP API of the database `{name}` served by graphersal-server \
-             below `/db/{name}/` (the engine's API, graphersal-serve {engine_version}; `info.version` \
-             is the server's). Every path below is relative to the server URL in `servers`.\n\n\
+            "{lead} (graphersal-serve {engine_version}; `info.version` is the server's). Every \
+             path below is relative to the server URL in `servers`. The paths under `/api/v1/` \
+             (`/api/ui/` for the UI's) are the current ones; the former unversioned `/api/...` \
+             paths are deprecated aliases (`deprecated: true`, `x-deprecated-since`, \
+             `x-replacement`; answers with the headers `Deprecation` and `Link`), as the \
+             engine keeps them.\n\n\
              **Security.** Send a user token as `Authorization: Bearer <64 hex digits>` \
-             (`bearerAuth`), or the browser session cookie `gs_session` of `POST /api/login` \
+             (`bearerAuth`), or the browser session cookie `gs_session` of the server's login \
              (`sessionCookie`). The access layer answers before the database: anonymous \
              without a grant gets `401` for every name; a caller without a grant on the name \
              gets `404` as if the database did not exist; a database that is not loaded \
@@ -185,10 +385,15 @@ pub fn database_spec(engine: &Value, base_url: &str, name: &str, anonymous: bool
             engine_version = engine_version.as_str().unwrap_or("?"),
         ),
         "license": {"name": "Apache-2.0", "identifier": "Apache-2.0"},
-        "x-experimental": true,
         "x-graphersal-database": name,
+        "x-graphersal-database-file": file.as_str(),
         "x-graphersal-engine-version": engine_version,
     });
+    if file == DatabaseFile::Ui {
+        info["x-experimental"] = json!(true);
+        info["x-internal"] = json!(true);
+    }
+    spec["info"] = info;
     spec["servers"] = json!([{
         "url": format!("{}/db/{name}", trim_base(base_url)),
         "description": format!("the database '{name}' on this graphersal-server"),
@@ -252,7 +457,7 @@ fn patch_operation(operation: &mut Value, method: &str, path: &str, shared: &Val
         "description".to_string(),
         json!(format!("{description}{note}")),
     );
-    let spec_route = path == "/openapi.json" || path == "/api/openapi.json";
+    let spec_route = is_spec_path(path);
     let responses = op
         .entry("responses")
         .or_insert_with(|| json!({}))
@@ -388,7 +593,7 @@ fn access_responses() -> [(&'static str, Value); 5] {
             "AccessConflict",
             error(
                 "graphersal-server: the database is not loaded (an admin loads it: `POST \
-                 /api/admin/databases/<name>/load`).",
+                 /api/v1/admin/databases/<name>/load`).",
             ),
         ),
         (
@@ -469,11 +674,24 @@ pub fn offline_base_url(config: &ServerConfig, server: Option<&str>) -> String {
 
 /// The description `graphersal-server openapi --dir DIR [--db NAME] [--server URL]` writes,
 /// read from the directory without a running server: the server's, or the database (or alias)
-/// `db`'s (unknown name: [`ServerError::NotFound`]), with the base URL of
-/// [`offline_base_url`].
+/// `db`'s data access (unknown name: [`ServerError::NotFound`]), with the base URL of
+/// [`offline_base_url`]: [`offline_spec_file`] of [`DatabaseFile::Data`].
 pub fn offline_spec(
     dir: &crate::layout::ServerDir,
     db: Option<&str>,
+    server: Option<&str>,
+) -> Result<Value, ServerError> {
+    offline_spec_file(dir, db, DatabaseFile::Data, server)
+}
+
+/// The description `graphersal-server openapi --dir DIR [--db NAME [--file data|admin|ui]]
+/// [--server URL]` writes, read from the directory without a running server: the server's
+/// (no `db`: `file` is not used), or the database (or alias) `db`'s description `file`
+/// (unknown name: [`ServerError::NotFound`]), with the base URL of [`offline_base_url`].
+pub fn offline_spec_file(
+    dir: &crate::layout::ServerDir,
+    db: Option<&str>,
+    file: DatabaseFile,
     server: Option<&str>,
 ) -> Result<Value, ServerError> {
     // A look never upgrades: an older directory format is refused with a help.
@@ -491,7 +709,13 @@ pub fn offline_spec(
             file.granted_level_via(&crate::access::Principal::anonymous(), &name, &entry.name)
                 != crate::access::Level::None
         });
-    Ok(database_spec(&engine_spec()?, &base, &name, anonymous))
+    Ok(database_spec_of(
+        file,
+        &engine_spec_of(file)?,
+        &base,
+        &name,
+        anonymous,
+    ))
 }
 
 /// The error of a hand-written description that does not parse (a build bug; the tests catch

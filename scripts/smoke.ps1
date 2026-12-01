@@ -501,6 +501,31 @@ try {
     Expect ($script:Result -eq "2") "acme-l holds $($script:Result) persons, expected 2"
     Ok
 
+    $script:step = "database api v1: GQL, a deprecated per-database path, the three descriptions"
+    Req POST /db/acme/api/v1/gql -Json '{"query": "MATCH (p:person) RETURN p.name AS name"}'
+    Expect-Status 200
+    Expect-Json ok true
+    Expect-Json results.0.name ada
+    Expect ((Header Deprecation) -eq "") "a v1 database answer says Deprecation: $(Header Deprecation)"
+    Req GET /db/acme/api/graph
+    Expect-Status 200
+    Expect ((Header Deprecation) -ne "") "the deprecated /db/acme/api/graph has no Deprecation"
+    $link = ""
+    foreach ($key in $script:Head.Keys) {
+        if ($key -ieq "Link") { $link = (@($script:Head[$key]) -join ", ") }
+    }
+    Expect ($link.StartsWith('</db/acme/api/v1/graph>; rel="successor-version"')) `
+        "the deprecated per-database path's Link: $link"
+    foreach ($spec in @("openapi.json", "openapi-admin.json", "openapi-ui.json")) {
+        Req GET "/db/acme/$spec"
+        Expect-Status 200
+        Expect-Json servers.0.url "$($script:url)/db/acme"
+        Expect-Json info.x-graphersal-database acme
+    }
+    Req GET /api/v1/info
+    Expect-Json databaseOpenapiFiles.admin "/db/{name}/openapi-admin.json"
+    Ok
+
     $script:step = "console through the running server"
     $code = Run-Bin @("db", "list", "--dir", $dir, "--json") "list.json" "list.err"
     Expect ($code -eq 0) "db list: $(Text (W 'list.err'))"

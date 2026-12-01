@@ -67,14 +67,33 @@ Each database's HTTP API below `/db/<name>/` (queries, schema, saved queries, th
 is served by Graphersal's `graphersal-serve`; the server only routes to it and adds its access
 layer ([HTTP Clients and OpenAPI](guide/http_clients.md)). Its compatibility is the engine's:
 the [Graphersal Compatibility Policy](https://graphersal.dev/compatibility.html) (HTTP API
-section) describes the versioned paths, the deprecation headers and the window; that policy
-covers the engine's API from Graphersal 0.11.0 on.
+section) describes it.
 
 Each graphersal-server release is built on ONE exact Graphersal version, named at the top of
 its release notes, so a database's API is that version's. This release is built on
-Graphersal 0.10.2, whose database API is still unversioned (`/db/<name>/api/...`). A change of
-the pinned version is listed in the release notes with what it changes for clients; a patch
-release may move the pin (0.3.2 and 0.3.3 did).
+Graphersal 0.11.0, whose database API is versioned in its path like the server's own:
+
+- the public endpoints live under `/db/<name>/api/v1/...` and are described by two files,
+  `/db/<name>/openapi.json` (data access: queries, `POST /db/<name>/api/v1/gql`, reads, the
+  change feed) and `/db/<name>/openapi-admin.json` (database management: schema writes,
+  catalog, jobs, the Store), both public and covered by the engine's policy;
+- the endpoints only the playground uses live under `/db/<name>/api/ui/...`, described by
+  `/db/<name>/openapi-ui.json`: not a public API, no guarantee;
+- the unversioned paths `/db/<name>/api/...` of Graphersal 0.10 are deprecated aliases
+  (deprecated since Graphersal 0.11.0, with the engine's `Deprecation` and `Link` headers, the
+  links under the mount), kept for at least two minor releases of the engine.
+
+The server answers the three description files itself, with its access layer patched in
+(servers, security, the `401`/`404`/`409` of the access layer, `x-graphersal-access`), at every
+path the engine answers them at. The compatibility check of this repository covers only the
+server's own `openapi/server.json`; the database files are the engine's and are checked by the
+engine's release process.
+
+**Moving the pin.** A change of the pinned version is listed in the release notes with what it
+changes for clients. A server patch release may move the pin only to a patch release of the
+same Graphersal minor line (0.11.0 to 0.11.1); a move to a new Graphersal minor version (0.11
+to 0.12) comes only in a server minor release. (Before 0.4.0, patch releases also moved the pin
+across engine minor versions: 0.3.2 and 0.3.3 did.)
 
 ### Server directory format
 
@@ -120,7 +139,8 @@ paths ([MCP](guide/mcp.md)). The client and the endpoint agree on the MCP protoc
 `initialize`, and a client learns the tools, their arguments and their descriptions from
 `tools/list` in every session. The tools (also `list_graphs` and `use_graph` on `/mcp`) come
 from Graphersal's `graphersal-mcp` of the pinned version: the tool set is internal, a tool or
-argument may change in any release (a patch release that moves the pin included), and the
+argument may change in any release (a patch release that moves the pin to a Graphersal patch
+release included), and the
 release notes name the change. There is no deprecation
 mechanism for a tool; an agent that reads `tools/list` adapts by itself. The MCP profile files
 (`mcp profile set FILE`) are Graphersal's `--mcp-config` format and follow the pinned version.
@@ -128,8 +148,9 @@ mechanism for a tool; an agent that reads `tools/list` adapts by itself. The MCP
 ### The Graphersal pin
 
 The four Graphersal crates (`graphersal`, `graphersal-serve`, `graphersal-session`,
-`graphersal-mcp`) are pinned to one exact version per release (`=0.10.2` today); the release
-notes name it. Every build of a release, from the release archives or from crates.io, uses
+`graphersal-mcp`) are pinned to one exact version per release (`=0.11.0` today); the release
+notes name it. A patch release moves the pin only within the same Graphersal minor line
+([Each database's API](#each-databases-api-dbname)). Every build of a release, from the release archives or from crates.io, uses
 exactly that version.
 
 ## At a release

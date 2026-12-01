@@ -191,6 +191,7 @@ claude mcp add --transport http --header "Authorization: Bearer <token>" acme ht
 ```bash
 graphersal-server openapi --dir ./srv --out server-openapi.json        # the server's own API
 graphersal-server openapi --dir ./srv --db acme --out acme-openapi.json   # a database's API
+graphersal-server openapi --dir ./srv --db acme --file admin --out acme-openapi-admin.json  # its management API (also ui)
 graphersal-server openapi --dir ./srv --db acme --server https://db.example.com
 curl -s http://127.0.0.1:8484/openapi.json                             # the same from a running server
 ```
@@ -212,7 +213,7 @@ graphersal-server status --dir ./srv --server 127.0.0.1:8484
 TOKEN=<a user token>
 curl -s http://127.0.0.1:8484/readyz                                   # 200 when ready
 curl -s http://127.0.0.1:8484/api/v1/databases -H "Authorization: Bearer $TOKEN"   # my databases
-curl -s -X POST http://127.0.0.1:8484/db/acme/api/execute -H "Authorization: Bearer $TOKEN" \
+curl -s -X POST http://127.0.0.1:8484/db/acme/api/v1/execute -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -d '{"script": "g.v().count().next()"}'
 curl -s http://127.0.0.1:8484/api/v1/admin/databases -H "Authorization: Bearer $TOKEN"   # admin: every database
 curl -s -X POST http://127.0.0.1:8484/api/v1/admin/databases/acme/load -H "Authorization: Bearer $TOKEN"

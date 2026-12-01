@@ -15,7 +15,7 @@
 //! graphersal-server mcp status|on|off | mcp expose-new on|off | mcp db NAME [read-only] on|off --dir DIR [--json]
 //! graphersal-server backup --dir DIR [--out FILE] [--with-databases] [--json]
 //! graphersal-server restore FILE --dir NEWDIR [--force-version] [--json]
-//! graphersal-server openapi --dir DIR [--db NAME] [--out FILE] [--server URL]
+//! graphersal-server openapi --dir DIR [--db NAME [--file data|admin|ui]] [--out FILE] [--server URL]
 //!     (db, import, models, user, mcp, config, backup, stop, status also:
 //!      [--token TOKEN | --token-file PATH|- [--server ADDRESS]])
 //! ```
@@ -326,13 +326,15 @@ Usage:
       a database's data skips it, reported), then the configuration. Users keep their
       tokens; sessions are not restored. --force-version tries an archive of a newer
       graphersal-server. Then: graphersal-server serve --dir NEWDIR.
-  graphersal-server openapi --dir DIR [--db NAME] [--out FILE] [--server URL]
+  graphersal-server openapi --dir DIR [--db NAME [--file data|admin|ui]] [--out FILE] [--server URL]
       The OpenAPI 3.1 description of the server's own HTTP API (login, the caller's
-      databases, the admin API), or with --db that of the database or alias NAME (its
-      queries, schema, saved queries, ... below /db/NAME/), to generate HTTP clients
-      from. The same documents a running server answers at /openapi.json and
-      /db/NAME/openapi.json; built from DIR alone (no server needed, nothing written in
-      DIR). Its servers URL: URL (http(s)://host:port; a bare host:port gets server.toml's
+      databases, the admin API), or with --db that of the database or alias NAME (below
+      /db/NAME/), to generate HTTP clients from. --file picks one of the database's three
+      descriptions: data (default: queries, reads, saved queries), admin (schema writes,
+      catalog, jobs, Store) or ui (the playground's own endpoints: not a public API). The
+      same documents a running server answers at /openapi.json and /db/NAME/openapi.json,
+      /db/NAME/openapi-admin.json, /db/NAME/openapi-ui.json; built from DIR alone (no
+      server needed, nothing written in DIR). Its servers URL: URL (http(s)://host:port; a bare host:port gets server.toml's
       [http] public_scheme), else server.toml's first [http] allowed_hosts name, else its
       listen address. FILE: written there, else printed on stdout.
   graphersal-server --help | --version
@@ -2078,13 +2080,14 @@ fn backup_command(args: &[String]) -> ExitCode {
     }
 }
 
-/// `openapi --dir DIR [--db NAME] [--out FILE] [--server URL]`: the OpenAPI description of the
-/// server, or of a database, built from DIR alone (`graphersal_server::openapi::offline_spec`).
+/// `openapi --dir DIR [--db NAME [--file data|admin|ui]] [--out FILE] [--server URL]`: the
+/// OpenAPI description of the server, or one of a database's three, built from DIR alone
+/// (`graphersal_server::openapi::offline_spec_file`).
 fn openapi_command(args: &[String]) -> ExitCode {
     let (positional, values, _) = match parse_simple(
         "openapi",
         args,
-        &["--dir", "--db", "--out", "--server"],
+        &["--dir", "--db", "--file", "--out", "--server"],
         &[],
     ) {
         Ok(parsed) => parsed,
@@ -2102,14 +2105,29 @@ fn openapi_command(args: &[String]) -> ExitCode {
     let Some(dir) = value("--dir") else {
         return usage_error("openapi needs --dir DIR");
     };
+    let file = match value("--file") {
+        None => graphersal_server::openapi::DatabaseFile::Data,
+        Some(_) if value("--db").is_none() => {
+            return usage_error("openapi: --file needs --db NAME (a database's description)");
+        }
+        Some(text) => match graphersal_server::openapi::DatabaseFile::of(&text) {
+            Some(file) => file,
+            None => {
+                return usage_error(&format!(
+                    "openapi: --file takes data, admin or ui, not {text:?}"
+                ));
+            }
+        },
+    };
     init_console_logging();
     let dir = match ServerDir::open(&dir) {
         Ok(dir) => dir,
         Err(error) => return failure(&error),
     };
-    let spec = match graphersal_server::openapi::offline_spec(
+    let spec = match graphersal_server::openapi::offline_spec_file(
         &dir,
         value("--db").as_deref(),
+        file,
         value("--server").as_deref(),
     ) {
         Ok(spec) => spec,

@@ -6,5 +6,10 @@
   "openapi": "/openapi.json",
   "openapiFiles": { "server": "/openapi.json", "ui": "/openapi-ui.json" },
   "apiPaths": { "v1": "/api/v1", "ui": "/api/ui" },
-  "databaseOpenapi": "/db/{name}/openapi.json"
+  "databaseOpenapi": "/db/{name}/openapi.json",
+  "databaseOpenapiFiles": {
+    "data": "/db/{name}/openapi.json",
+    "admin": "/db/{name}/openapi-admin.json",
+    "ui": "/db/{name}/openapi-ui.json"
+  }
 }
