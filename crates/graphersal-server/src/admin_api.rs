@@ -610,9 +610,14 @@ fn is_json(request: &Request<'_>) -> bool {
 
 /// Whether `method path` with the content type `content_type` is an upload (an import or a
 /// model: the listener lets its body pass up to the upload limit).
+/// `path` may name the endpoint in any form (`/api/v1/admin/import` or the deprecated
+/// `/api/admin/import`: [`crate::api_version::canonical`]).
 pub(crate) fn is_upload(method: &Method, path: &str, content_type: Option<&str>) -> bool {
     matches!(method, Method::Post)
-        && matches!(path, "/api/admin/import" | "/api/admin/models")
+        && matches!(
+            crate::api_version::canonical(method, path).as_ref(),
+            "/api/admin/import" | "/api/admin/models"
+        )
         && !content_type
             .is_some_and(|value| value.to_ascii_lowercase().contains("application/json"))
 }
@@ -1615,6 +1620,16 @@ pub(crate) struct Download {
 }
 
 impl Download {
+    /// The download with the extra `headers` (a deprecated alias's, [`crate::api_version`]).
+    pub(crate) fn with_headers(mut self, headers: &[(&str, String)]) -> Download {
+        self.headers.extend(
+            headers
+                .iter()
+                .map(|(name, value)| ((*name).to_string(), value.clone())),
+        );
+        self
+    }
+
     /// The download of the file `guard` (opened now) with `headers`; a file that cannot be
     /// read answers `500` (`what` names it).
     pub(crate) fn of(

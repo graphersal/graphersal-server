@@ -11,13 +11,14 @@ import {
   login, tokenProblem, afterLoginTarget, nextFromSearch, fetchMine, mineNote, emptyMineText,
 } from './access-api.js';
 import {
-  ROOT, headers, errorNotice, pageHref, useFreshData, FormError,
+  ROOT, headers, errorNotice, pageHref, useFreshData, FormError, announceApi,
 } from './shared.js';
 
 export default {
   components: { FormError },
   props: { api: { type: Object, required: true }, params: { type: Object, default: () => ({}) } },
-  setup() {
+  setup(props) {
+    announceApi(props.api);
     const s = reactive({ token: '', busy: false, problem: '', error: null, open: [], openRead: false });
     const next = nextFromSearch(globalThis.location ? globalThis.location.search : '');
     const options = { base: ROOT, fetch: (...a) => globalThis.fetch(...a), headers };

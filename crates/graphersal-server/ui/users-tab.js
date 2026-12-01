@@ -19,7 +19,7 @@ import {
   shownToken, grantChoices, GRANT_LEVELS, NAME_HINT,
 } from './admin-api.js';
 import {
-  admin, list, reload, errorNotice, notify, useFreshData, useSort, SortTh, FormError,
+  admin, list, reload, errorNotice, notify, useFreshData, useSort, SortTh, FormError, announceApi,
 } from './shared.js';
 
 /** The grants of a user row as one text (its Grants cell). */
@@ -44,7 +44,8 @@ const freshAdd = () => ({ name: '', admin: false, problems: [], error: null, bus
 export default {
   components: { SortTh, FormError },
   props: { api: { type: Object, required: true }, params: { type: Object, default: () => ({}) } },
-  setup() {
+  setup(props) {
+    announceApi(props.api);
     // `revision`: of the users and grants shown; every change sends it, so a change someone
     // else made meanwhile refuses it (409: the notice says so and the tab reads them again).
     const s = reactive({ users: [], grants: [], revision: '', read: false, error: null });

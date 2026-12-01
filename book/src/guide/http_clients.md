@@ -6,17 +6,27 @@ documented in [Admin API](../reference/admin_api.md) (the admin API) and in the 
 access control in [Users, Tokens and Grants](access.md); the MCP endpoints, which are not REST, in
 [MCP](mcp.md).
 
-## Two OpenAPI descriptions
+## The OpenAPI descriptions
 
 | Description | URL | Offline | Describes |
 |---|---|---|---|
-| the server's | `GET /openapi.json` (public, no token) | `graphersal-server openapi --dir DIR` | the probes, `POST /api/login`/`logout`, `GET /api/info`, `GET /api/databases`, the whole admin API (`/api/admin/...`) |
+| the server's | `GET /openapi.json` (also `/api/v1/openapi.json`; public, no token) | `graphersal-server openapi --dir DIR` | the server's public API: the probes, `GET /api/info`, `GET /api/v1/databases`, the whole admin API (`/api/v1/admin/...`), each with its deprecated `/api/...` alias |
+| the web UI's | `GET /openapi-ui.json` (also `/api/ui/openapi.json`; public, no token) | | the few routes only the server's own web UI uses (`/api/ui/...`: the browser login and logout, the settings screen's view, the MCP profile editor's helpers): **not a public API**, it may change in any release; do not build a client on it |
 | a database's | `GET /db/<name>/openapi.json` (also `/db/<name>/api/openapi.json`) | `graphersal-server openapi --dir DIR --db NAME` | the database's own HTTP API below `/db/<name>/`: queries (`POST /api/execute`, saved queries `POST /api/query`), schema, saved queries, indexes, compression, jobs, the Store (checkpoints, backups, history), elements, statistics, ... |
 
-Both are OpenAPI 3.1 JSON. Use the database's description for data access, the server's for
-administration. `GET /api/info` names both (`openapi`: `/openapi.json`, `databaseOpenapi`:
-`/db/{name}/openapi.json`); `GET /api/databases` names each reachable database's as
-`openapi`. The web UI links them: "My databases" has an "OpenAPI" link per database, the
+All are OpenAPI 3.1 JSON. Use the database's description for data access, the server's for
+administration. `GET /api/info` names them (`openapi`: `/openapi.json`, `openapiFiles`:
+`{"server": "/openapi.json", "ui": "/openapi-ui.json"}`, `databaseOpenapi`:
+`/db/{name}/openapi.json`); `GET /api/v1/databases` names each reachable database's as
+`openapi`.
+
+**Versions.** The server's public routes live under `/api/v1/` (`GET /api/info` names the
+prefixes as `apiPaths`); new endpoints and new answer fields come without a new version, so a
+client must ignore fields it does not know. The paths of 0.3 and before (`/api/admin/...`,
+`/api/databases`, `/api/login`) still answer, as deprecated aliases with the headers
+`Deprecation` and `Link: <new path>; rel="successor-version"`, for at least two minor
+releases: move a client to the path `Link` names ([Paths and
+versions](../reference/admin_api.md#paths-and-versions)). The web UI links them: "My databases" has an "OpenAPI" link per database, the
 admin's Databases tab "OpenAPI description" in each row's "…" menu.
 
 **`servers`** is the URL the request came to: `server.toml [http] public_scheme` (`https`
@@ -56,14 +66,14 @@ Both descriptions declare two security schemes and accept either:
 
 | Scheme | OpenAPI | Use |
 |---|---|---|
-| `bearerAuth` | `{type: http, scheme: bearer}` | `Authorization: Bearer <token>`: a user token, 64 hex digits (256 random bits), shown once by `graphersal-server user add NAME` / `user token NAME` or the admin API (`POST /api/admin/users`). The console's operator token (`server.run`) works the same. Programs use this. |
-| `sessionCookie` | `{type: apiKey, in: cookie, name: gs_session}` | the browser session cookie `POST /api/login {"token"}` sets (`HttpOnly`, `SameSite=Strict`). The web UI uses this. |
+| `bearerAuth` | `{type: http, scheme: bearer}` | `Authorization: Bearer <token>`: a user token, 64 hex digits (256 random bits), shown once by `graphersal-server user add NAME` / `user token NAME` or the admin API (`POST /api/v1/admin/users`). The console's operator token (`server.run`) works the same. Programs use this. |
+| `sessionCookie` | `{type: apiKey, in: cookie, name: gs_session}` | the browser session cookie `POST /api/ui/login {"token"}` sets (`HttpOnly`, `SameSite=Strict`). The web UI uses this. |
 
 The global `security` of a database's description is `[{bearerAuth: []}, {sessionCookie: []}]`;
 when anonymous reaches that name too (an anonymous grant, or `server.toml [access] enabled =
 false`) it adds `{}` (no credentials). In the server's description the public operations
 (`/openapi.json`, login, logout, the probes) say `security: [{}]`, `/api/info`,
-`/api/databases` and `/db/{name}/openapi.json` accept anonymous too, and every admin operation
+`/api/v1/databases` and `/db/{name}/openapi.json` accept anonymous too, and every admin operation
 needs a token of the admin role (`x-graphersal-access: admin`).
 
 Wrong credentials are always `401`, never treated as anonymous. Tokens travel in clear text
@@ -84,7 +94,7 @@ curl -s "$BASE/openapi.json" -o server.openapi.json
 curl -s -H "Authorization: Bearer $TOKEN" "$BASE/db/acme/openapi.json" -o acme.openapi.json
 
 # The databases this token reaches, with its level
-curl -s -H "Authorization: Bearer $TOKEN" "$BASE/api/databases"
+curl -s -H "Authorization: Bearer $TOKEN" "$BASE/api/v1/databases"
 
 # A query (Gremlin in Rhai; one unit: it commits when ok)
 curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -97,11 +107,11 @@ curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   "$BASE/db/acme/api/query"
 
 # Admin: the databases, then a revision-checked change
-curl -s -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE/api/admin/databases"
-curl -s -i -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE/api/admin/databases/acme/settings" | grep -i etag
+curl -s -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE/api/v1/admin/databases"
+curl -s -i -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE/api/v1/admin/databases/acme" | grep -i etag
 curl -s -X PUT -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
   -H 'If-Match: "3f9c0a17d2b84e61"' -d '{"description": "the ACME graph"}' \
-  "$BASE/api/admin/databases/acme/settings"
+  "$BASE/api/v1/admin/databases/acme/settings"
 ```
 
 The console writes the descriptions offline (no running server needed, nothing written in

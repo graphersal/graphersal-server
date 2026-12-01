@@ -1088,3 +1088,47 @@ fn new_databases_start_with_the_default_durability_and_bases_keep_every_commit()
         .unwrap_err();
     assert!(err.to_string().contains("every-commit"), "{err}");
 }
+
+#[test]
+fn uploads_under_v1_are_held_to_the_upload_limit() {
+    let temp = TempDir::new("import-limit-v1");
+    let dir = server(&temp);
+    let config = dir.root().join(crate::layout::CONFIG_FILE);
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(
+        &config,
+        text.replace("upload_bytes = 4294967296", "upload_bytes = 1048576"),
+    )
+    .unwrap();
+    let running = start(&dir);
+    let address = running.address();
+    let body = vec![b' '; 2 << 20];
+    let (status, answer) = upload(
+        address,
+        "/api/v1/admin/import?name=a",
+        body.len() as u64,
+        Some(&mut body.as_slice()),
+    );
+    assert_eq!(status, 413, "{answer}");
+    assert!(
+        answer["error"].as_str().unwrap().contains("1048576"),
+        "{answer}"
+    );
+    // The upload's refusal (its help names the upload limit), not the 64 MiB cap's.
+    for path in [
+        "/api/v1/admin/import?name=b",
+        "/api/v1/admin/models?repo=x/y",
+    ] {
+        let (status, answer) = upload(address, path, 1 << 50, None);
+        assert_eq!(status, 413, "{path}: {answer}");
+        assert!(
+            answer["help"]
+                .as_str()
+                .is_some_and(|h| h.contains("upload_bytes")),
+            "{path}: {answer}"
+        );
+    }
+    assert!(!dir.databases().join("a").exists());
+    running.stop().unwrap();
+    assert_eq!(tmp_count(&dir), 0);
+}

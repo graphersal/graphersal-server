@@ -12,7 +12,7 @@ import {
   runRows, durationText, runTextHead, cancelRunAction, confirmText, outcomeText, realRows, RUNS_POLL_MS, isOpenState,
 } from './admin-api.js';
 import {
-  admin, list, reload, errorNotice, notify, useFreshData, useSort, SortTh,
+  admin, list, reload, errorNotice, notify, useFreshData, useSort, SortTh, announceApi,
 } from './shared.js';
 
 /** The sortable columns of the run table. */
@@ -29,6 +29,7 @@ export default {
   components: { SortTh },
   props: { api: { type: Object, required: true }, params: { type: Object, default: () => ({}) } },
   setup(props) {
+    announceApi(props.api);
     const s = reactive({
       db: '', runs: [], textHeadChars: 200, loaded: true, read: false, error: null, busy: '',
     });

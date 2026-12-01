@@ -50,7 +50,7 @@ the base in memory: loading a layer loads its base once.
 ### States
 
 A database is in one state at a time. `db list`, the Databases tab and `GET
-/api/admin/databases` show it.
+/api/v1/admin/databases` show it.
 
 | State | Meaning | What to do |
 |---|---|---|

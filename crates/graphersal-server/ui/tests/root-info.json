@@ -4,5 +4,7 @@
   "dev": false,
   "experimental": true,
   "openapi": "/openapi.json",
+  "openapiFiles": { "server": "/openapi.json", "ui": "/openapi-ui.json" },
+  "apiPaths": { "v1": "/api/v1", "ui": "/api/ui" },
   "databaseOpenapi": "/db/{name}/openapi.json"
 }

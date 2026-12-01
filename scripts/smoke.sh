@@ -285,6 +285,37 @@ AUTH= req GET /api/admin/databases -H "Cookie: $COOKIE"
 expect_status 401
 ok
 
+STEP="api v1: versioned paths, deprecated aliases, the two descriptions"
+req GET /api/v1/admin/databases
+expect_status 200
+[ -z "$(header Deprecation)" ] || fail "a v1 answer says Deprecation: $(header Deprecation)"
+req GET /api/admin/databases
+expect_status 200
+[ "$(header Deprecation)" = "@1796083200" ] || fail "the alias's Deprecation: $(header Deprecation)"
+case "$(header Link)" in
+  "</api/v1/admin/databases>; rel=\"successor-version\", </openapi.json>; rel=\"deprecation\"; type=\"application/json\"") ;;
+  *) fail "the alias's Link: $(header Link)" ;;
+esac
+req GET /api/v1/info
+expect_status 200
+expect_json apiPaths.v1 /api/v1
+expect_json openapiFiles.ui /openapi-ui.json
+[ -z "$(header Deprecation)" ] || fail "/api/v1/info is deprecated"
+AUTH= req GET /api/ui/admin/databases
+expect_status 404
+expect_body_contains "it is served at /api/v1/admin/databases"
+for spec in /openapi.json /api/v1/openapi.json; do
+  AUTH= req GET "$spec"
+  expect_status 200
+  expect_json info.title "graphersal-server HTTP API v1"
+done
+for spec in /openapi-ui.json /api/ui/openapi.json; do
+  AUTH= req GET "$spec"
+  expect_status 200
+  expect_json info.x-internal true
+done
+ok
+
 STEP="connection limits in the start block, h2c"
 grep -q "connections: *up to 256 open (HTTP/1.1, h2c)$" "$LOG" ||
   fail "no connections row in the start block: $(head -c 900 "$LOG")"

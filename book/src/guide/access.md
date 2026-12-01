@@ -98,7 +98,7 @@ A principal's level on a database is computed in two steps:
 
 | Level | What the principal gets on `/db/<name>/...` and over MCP |
 |---|---|
-| none | the database is **hidden**: `404` like an unknown name, never listed (`GET /api/databases`, MCP `list_graphs`), and no alias leads to it unless the alias itself is granted |
+| none | the database is **hidden**: `404` like an unknown name, never listed (`GET /api/v1/databases`, MCP `list_graphs`), and no alias leads to it unless the alias itself is granted |
 | `read` | every request is read-only: queries run under the reading authorizer, write routes answer `409`, MCP offers the read-only tools |
 | `write` | everything the database's own mode allows |
 
@@ -132,7 +132,7 @@ Grants name names, so a grant must not survive the thing it names: otherwise wha
 name later (a new database, an alias, a rename onto it) would inherit it.
 
 - **Deleting a database removes every grant on it** (`graphersal-server db delete`, `DELETE
-  /api/admin/databases/<name>`, the Databases tab): each is audited as a revoked grant, the
+  /api/v1/admin/databases/<name>`, the Databases tab): each is audited as a revoked grant, the
   answer says how many (`grantsRemoved`), the console prints `grants removed: N` and the web UI
   names them in its notice. Removing an alias does the same for the alias's grants.
 - **A restore does not bring grants back.** Restoring the backup of a deleted database (under
@@ -150,7 +150,7 @@ name later (a new database, an alias, a rename onto it) would inherit it.
   `access.toml` cannot be rewritten then, the operation is refused and nothing changes.
 - **Leftovers stay visible until then:** the listings mark such a grant as missing, and it can
   be revoked like any other (`graphersal-server user revoke`, `DELETE
-  /api/admin/grants/<subject>/<name>`, the Users tab).
+  /api/v1/admin/grants/<subject>/<name>`, the Users tab).
 
 Every grant listing says what the name is now: the Users tab, `graphersal-server user list`
 (`prod → prod-2026-11 (alias)`, a name that names nothing `gone (missing)`), "My databases"
@@ -158,7 +158,7 @@ Every grant listing says what the name is now: the Users tab, `graphersal-server
 `alias`, `all` for `*`, `missing`; `target`: the alias's current database).
 
 `admin` is the only role with built-in meaning: write on every database, plus the admin API
-(`/api/admin/...`, which includes Runs and Users). Other roles get access only through
+(`/api/v1/admin/...`, which includes Runs and Users). Other roles get access only through
 `role:<role>` grants.
 
 User names follow the database name rule: a new user name has at most 32 characters,
@@ -171,7 +171,7 @@ token.
 
 | Request | Anonymous | Logged in without the right |
 |---|---|---|
-| `/api/admin/...` (admin API, Runs, Users) | `401 {"error", "login": "/"}` | `404`, as if the API did not exist |
+| `/api/v1/admin/...`, `/api/ui/admin/...` (admin API, Runs, Users; the deprecated `/api/admin/...` too) | `401 {"error", "login": "/"}` | `404`, as if the API did not exist |
 | `/db/<name>/...` API without a grant | `401` for **every** name, existing or not, so nothing about existence leaks | `404`, the unknown-name answer |
 | `GET /db/<name>/openapi.json` (the database's API description) without a grant | `401` (a client's document, not a page: no redirect) | `404` |
 | `GET /openapi.json` (the server's API description) | served (public: it carries no data) | served |
@@ -241,7 +241,7 @@ curl -s http://127.0.0.1:8484/db/acme/api/execute -H "Authorization: Bearer $TOK
 ## Browser login and logout
 
 The web UI at `/` shows the "Sign in" page to anonymous visitors. To log in, paste a user
-token. The page calls `POST /api/login {"token"}`, and the server answers with the cookie:
+token. The page calls `POST /api/ui/login {"token"}`, and the server answers with the cookie:
 
 ```text
 Set-Cookie: gs_session=<session id>; Max-Age=<seconds>; HttpOnly; SameSite=Strict; Path=/[; Secure]
@@ -255,7 +255,7 @@ Set-Cookie: gs_session=<session id>; Max-Age=<seconds>; HttpOnly; SameSite=Stric
 
 After logging in, the page goes to its `?next=` path (only a path from the server root) or to
 `/`. There an admin sees the management tabs and Users, and any other user sees "My databases"
-(`GET /api/databases`: the databases it reaches, with its level). `POST /api/logout` (the top
+(`GET /api/v1/databases`: the databases it reaches, with its level). `POST /api/ui/logout` (the top
 bar's "Log out") ends the session and clears the cookie (`Max-Age=0`).
 
 ### Persistent sessions

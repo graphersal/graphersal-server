@@ -456,3 +456,60 @@ fn the_probes_answer_also_over_the_connection_cap() {
     assert_eq!(blocking_threads(100_000), 512);
     running.stop().unwrap();
 }
+
+#[test]
+fn under_ui_and_v1_the_login_body_is_capped_and_bodies_without_credentials_have_a_deadline() {
+    let temp = TempDir::new("serve-apiv1-login");
+    let deadline = Duration::from_secs(1);
+    let running = serve(&temp, ServeOptions::new().with_body_deadline(deadline));
+    // The login under /api/ui/: a declared body over 4 KiB is refused at once.
+    let token = "x".repeat(5000);
+    let body = format!(r#"{{"token": "{token}"}}"#);
+    let mut stream = TcpStream::connect(running.address()).unwrap();
+    write!(
+        stream,
+        "POST /api/ui/login HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n",
+        running.address(),
+        body.len()
+    )
+    .unwrap();
+    let answer = read_to_close(&mut stream);
+    assert!(answer.starts_with("HTTP/1.1 413"), "{answer}");
+    // A trickled login body is cut at the deadline.
+    let (answer, took) = trickle(
+        &running,
+        &format!(
+            "POST /api/ui/login HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\n\
+             Content-Length: 1000\r\n\r\n{{",
+            running.address()
+        ),
+    );
+    assert!(answer.starts_with("HTTP/1.1 400"), "{answer}");
+    assert!(answer.contains("too slowly"), "{answer}");
+    assert!(took >= deadline - Duration::from_millis(100), "{took:?}");
+    // Anonymous on the admin API under v1: refused before its body is read.
+    let (answer, _) = trickle(
+        &running,
+        &format!(
+            "POST /api/v1/admin/databases HTTP/1.1\r\nHost: {}\r\n\
+             Content-Type: application/json\r\nContent-Length: 1000\r\n\r\n{{",
+            running.address()
+        ),
+    );
+    assert!(answer.starts_with("HTTP/1.1 401"), "{answer}");
+    // A body over 64 MiB that is no upload: 413 at once, under v1 too.
+    let mut stream = TcpStream::connect(running.address()).unwrap();
+    write!(
+        stream,
+        "POST /api/v1/admin/databases HTTP/1.1\r\nHost: {}\r\n{}Content-Type: application/json\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n",
+        running.address(),
+        crate::test_support::admin_header(running.address()),
+        MAX_DECLARED_BODY_BYTES + 1
+    )
+    .unwrap();
+    let answer = read_to_close(&mut stream);
+    assert!(answer.starts_with("HTTP/1.1 413"), "{answer}");
+    running.stop().unwrap();
+}

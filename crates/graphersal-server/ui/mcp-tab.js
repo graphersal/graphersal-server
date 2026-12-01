@@ -23,7 +23,7 @@ import {
 import { sourceBadge, sourceTitle, previewDatabases } from './mcp-profile-api.js';
 import ProfileEditor from './mcp-profile-editor.js';
 import {
-  ROOT, requestOptions, errorNotice, notify, noticeClass, useFreshData, useSort, SortTh,
+  ROOT, requestOptions, errorNotice, notify, noticeClass, useFreshData, useSort, SortTh, announceApi,
 } from './shared.js';
 
 /** The MCP client (model: ./mcp-api.js). */
@@ -62,7 +62,8 @@ const ERROR_COLUMNS = Object.freeze({
 export default {
   components: { SortTh, ProfileEditor },
   props: { api: { type: Object, required: true }, params: { type: Object, default: () => ({}) } },
-  setup() {
+  setup(props) {
+    announceApi(props.api);
     const s = reactive({ answer: null, revision: '', read: false, error: null });
     const busy = reactive({});
     const copied = ref('');

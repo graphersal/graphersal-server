@@ -1,13 +1,53 @@
 # Admin API
 
-The admin HTTP API of `graphersal-server`, below `/api/admin/`. The server's web UI at `/` (the
+The admin HTTP API of `graphersal-server`, below `/api/v1/admin/`. The server's web UI at `/` (the
 `server` UI profile, `crates/graphersal-server/ui/`, model `ui/admin-api.js`) and the console (`graphersal-server db ...`, when a server runs on the directory) are its
 clients. Both the API and the console's offline mode call the same admin core, so the answers
 below are also what `graphersal-server db ... --json` (and `user ... --json`) prints.
 
 Machine-readable: `GET /openapi.json` (public) is the OpenAPI 3.1 description of these routes
-(and of login, `/api/info` and `/api/databases`), `graphersal-server openapi --dir DIR` writes
+(and of `/api/info` and `/api/v1/databases`), `graphersal-server openapi --dir DIR` writes
 it offline; how to generate a client from it: [HTTP Clients and OpenAPI](../guide/http_clients.md).
+`GET /openapi-ui.json` describes the few routes only the web UI uses (see below).
+
+## Paths and versions
+
+The server's own API is versioned in its path, the same way as each database's API below
+`/db/<name>/`:
+
+| Prefix | What | Described by |
+|---|---|---|
+| `/api/v1/` | the public API: `/api/v1/info`, `/api/v1/databases` and the admin API `/api/v1/admin/...` | `GET /openapi.json` (also `/api/v1/openapi.json`) |
+| `/api/ui/` | the routes only the server's own web UI uses: the browser login and logout (`POST /api/ui/login`, `POST /api/ui/logout`), the settings screen's view (`GET /api/ui/admin/databases/<name>/settings`) and the MCP profile editor's helpers (`GET /api/ui/admin/mcp/builtin`, `POST /api/ui/admin/mcp/preview`). Not a public API: they may change in any release; every operation carries `x-internal: true`. A program logs in with a Bearer token and never needs them; it changes a database's settings with the public `PUT /api/v1/admin/databases/<name>/settings` | `GET /openapi-ui.json` (also `/api/ui/openapi.json`) |
+| `/api/` | the paths of 0.3 and before, still served as **deprecated aliases** (below) | both files, as operations with `deprecated: true` |
+
+- **A new field is not a new version.** New endpoints, new optional request fields and new
+  answer fields come in any release under `/api/v1/`; a client must ignore answer fields it
+  does not know. Only a change `v1` cannot take compatibly would make a `/api/v2/` beside it.
+- **Deprecated aliases.** Every former `/api/...` path (`/api/admin/databases`, `/api/login`,
+  ...) answers exactly like its successor, plus two headers:
+
+  ```text
+  Deprecation: @1796083200
+  Link: </api/v1/admin/databases>; rel="successor-version", </openapi.json>; rel="deprecation"; type="application/json"
+  ```
+
+  `Deprecation` (RFC 9745) is the release date of the version that deprecated the path (0.4.0;
+  set when it is released), `Link` names the path to call instead and the description that
+  lists the alias (`deprecated: true`, `x-deprecated-since: "0.4.0"`, `x-replacement`). An
+  alias stays for at least two minor releases (deprecated in 0.4, still there in 0.5,
+  removable from 0.6).
+- **`GET /api/info` is not deprecated**: it is the version-neutral discovery endpoint (also at
+  `/api/v1/info`). Its `protocol` (`graphersal/1`) names the major version of the API,
+  `apiPaths` (`{"v1": "/api/v1", "ui": "/api/ui"}`) where the routes live and `openapiFiles`
+  (`{"server": "/openapi.json", "ui": "/openapi-ui.json"}`) the two descriptions.
+- **The wrong prefix is `404`**: a public route asked under `/api/ui/`, or a UI route under
+  `/api/v1/`, answers `{"error": "unknown endpoint <path>: it is served at <right path>"}`.
+- The probes (`/healthz`, `/readyz`), `/openapi.json`, `/db/<name>/...`, `/mcp` and
+  `/server-ui/...` keep their paths.
+
+The tables below name the versioned paths; a path without a prefix (`databases/<name>/load`)
+is below `/api/v1/admin/`.
 
 The MCP endpoints (`/mcp`, `/db/<name>/mcp`) are documented in [MCP](../guide/mcp.md), the server
 directory and its files (`server.toml`, `database.toml`, `models/`, `backups/`) in
@@ -22,10 +62,10 @@ exist; a token nobody holds is `401`. Every request is also checked by `Host` an
 rebinding, cross-site pages): send `Host: <the server's address>`; a browser page of another
 origin is refused with `403`.
 
-Browser login (beside the admin API): `POST /api/login {"token": "<user token>"}` answers
+Browser login (beside the admin API): `POST /api/ui/login {"token": "<user token>"}` answers
 `200 {"principal": {"id", "kind", "admin"}}` with the cookie `gs_session` (`Max-Age=<[sessions]
 lifetime_secs, default 30 days; 400 days with 0>; HttpOnly; SameSite=Strict; Path=/`, plus `Secure` when
-`server.toml [http] public_scheme = "https"`), `401` for a token nobody holds, `413` for a body over 4 KiB; `POST /api/logout` ends the session
+`server.toml [http] public_scheme = "https"`), `401` for a token nobody holds, `413` for a body over 4 KiB; `POST /api/ui/logout` ends the session
 of the request's cookie and clears it (`200 {"loggedOut": bool}`). Browser sessions survive a
 server restart (kept in `sessions/browser.json`, hashes only) and last until the logout, a
 change of the user's token, the user's removal, or the `[sessions]` limits of `server.toml`
@@ -41,7 +81,7 @@ with `/`, not `//`, no backslash, space or control character); otherwise it load
 
 ### My databases (any principal)
 
-`GET /api/databases` (beside the admin API, for every principal, anonymous included) answers
+`GET /api/v1/databases` (beside the admin API, for every principal, anonymous included) answers
 the databases and aliases the caller may reach, sorted by name:
 
 ```json
@@ -78,7 +118,7 @@ gets an empty list (`200`). Wrong credentials are `401`; any method but `GET`/`H
   change is applied as before.
 - Every `GET` route but the export also answers `HEAD`.
 - The actions take **real database names**; an alias is not followed (`404`). Only
-  `GET /api/admin/databases/<name>` also answers an alias. Names are case-insensitive and
+  `GET /api/v1/admin/databases/<name>` also answers an alias. Names are case-insensitive and
   answered in lower case; databases and aliases share one namespace. A NEW name (create,
   clone, import, restore under a new name, alias set of a new alias, alias rename, user add)
   has at most 32 characters, `[a-z0-9]` first, `[a-z0-9._-]` inside, a letter or digit last,
@@ -125,7 +165,7 @@ The object describing one database (listing rows, and the answer of most actions
 | `revision` | string | config readable | the revision of its settings (`database.toml`): send it with a read-only or auto-load change ([Revisions](#revisions-concurrent-changes)) |
 | `lastVerify` | object \| null | listing rows | the database's last verify (kept in `databases/<name>/verify.json`, also across restarts): `atMs`, `verdict` (`ok`, `needs-model`, `damaged`, `failed`), `problemCount`, `modelsMissing`; `null` = never verified ([Verify, repair and swap](#verify-repair-and-swap)) |
 
-Listing rows are the answers of `GET /api/admin/databases` and `GET /api/admin/databases/<name>`.
+Listing rows are the answers of `GET /api/v1/admin/databases` and `GET /api/v1/admin/databases/<name>`.
 A listing never waits for a graph: a database a writer holds answers its last measured memory.
 
 A `failed` database whose `database.toml` cannot be read has only `name`, `state`, `reason`.
@@ -134,66 +174,66 @@ A `failed` database whose `database.toml` cannot be read has only `name`, `state
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| GET | `/api/admin/databases` | | `200 {"databases": [entry...], "aliases": {alias: database}, "aliasesRevision", "problems": [string...], "newDatabases": {"autoLoad", "readOnly", "durability", "mcp"}}` (rows sorted by name, alias rows included; `newDatabases`: what a create or import gets when it does not say: `server.toml [defaults]` and `mcp.toml expose_new`) |
-| POST | `/api/admin/databases` | `{"name", "kind"?, "role"?, "base"?, "schema"?, "description"?, "autoLoad"?, "readOnly"?, "mcp"?, "models"?, "defaultModel"?}` (`autoLoad`/`readOnly` left out: `server.toml [defaults]`; `models`/`defaultModel`: [Give a database a model](#give-a-database-a-model)) | `201` entry (state `unloaded`) + `"mcpExposed"` |
-| GET | `/api/admin/databases/<name>` | | `200` entry (`<name>` may be an alias: an alias row); `ETag`: its `revision` |
-| DELETE | `/api/admin/databases/<name>` | | `200 {"name", "trash": "trash/<name>-<UTC time>", "grantsRemoved"}` (every grant on the database goes with it; a restore does not bring them back) |
-| POST | `/api/admin/databases/<name>/clone` | `{"name", "mcp"?}` | `201` entry of the new database + `"mcpExposed"` |
-| POST | `/api/admin/databases/<name>/load` | | `202` entry + `"load": "started"` or `"already-loading"`; `200` entry + `"load": "already-loaded"` |
-| POST | `/api/admin/databases/<name>/unload` | | `200` entry + `"unloaded": true` (was loaded) or `false` (was not) |
-| POST | `/api/admin/databases/<name>/promote` | | `200` entry (`role: base`, `readOnly: true`; one way) |
-| POST | `/api/admin/databases/<name>/reset-layer` | `{"confirm": true}` | `200` entry + `"base"`, `"discarded"`, `"schemaReset"`, `"definitionsReset"`, `"jobsKept"`, `"inPlace"` (a layer's changes discarded: [Reset a layer](#reset-a-layer)) |
-| PUT | `/api/admin/databases/<name>/read-only` | `{"readOnly": bool, "revision"?}` | `200` entry (with its new `revision`) |
-| PUT | `/api/admin/databases/<name>/auto-load` | `{"autoLoad": bool, "revision"?}` | `200` entry (with its new `revision`) |
-| PUT | `/api/admin/databases/<name>/default-model` | `{"model": "<repo>" \| null}` | `200` entry + `"defaultModel"`, `"previousDefaultModel"`, `"changed"`, `"loaded"`, `"models"` ([The default model](#the-default-model)) |
-| POST | `/api/admin/databases/<name>/models` | `{"repo", "default"?: bool}` | `200` entry + `"model"`, `"attached"`, `"defaultChanged"`, `"changed"`, `"defaultModel"`, `"loaded"`, `"models"`, `"warnings"` ([Give a database a model](#give-a-database-a-model)) |
-| GET | `/api/admin/databases/<name>/settings` | | `200` the settings: everything about the database (see Database settings; `<name>` may be an alias; `ETag`: its `revision`) |
-| PUT | `/api/admin/databases/<name>/settings` | `{"description"?, "readOnly"?, "autoLoad"?, "durability"?, "limits"?: {key: n \| null}, "revision"?}` | `200` the settings + `"changed": [field...]` |
-| POST | `/api/admin/databases/<name>/backup` | | `201` backup |
-| GET | `/api/admin/databases/<name>/backups` | | `200 {"database", "backups": [backup...]}` (oldest first; also for the name of a deleted database) |
-| POST | `/api/admin/databases/<name>/restore` | `{"backup", "name"?, "mcp"?}` | `201` entry + `"restoredFrom": {"database", "backup"}`, `"replaced": bool`, `"trash"` (when replaced), `"mcpExposed"` |
-| GET | `/api/admin/databases/<name>/export?models=true\|false&materialize=true\|false` | | `200` the `.gsnap` file as a download |
-| POST | `/api/admin/import?name=<n>&base=<b>&format=<f>&description=<d>&role=<normal\|base>&mcp=<true\|false>&rebaseJobs=<true\|false>` | the file itself (`Content-Type: application/octet-stream`, or anything but JSON) | `201` entry + `"import"`, `"mcpExposed"` |
-| POST | `/api/admin/import` | JSON `{"path" \| "inbox", "name", "base"?, "format"?, "description"?, "role"?, "mcp"?, "rebaseJobs"?}` | `201` entry + `"import"`, `"mcpExposed"` |
-| GET | `/api/admin/imports` | | `200 {"dir", "imports": [{"name", "kind", "directory", "bytes", "modified"}...]}`: the import inbox |
-| GET | `/api/admin/models` | | `200 {"models": [model...], "missing": [{"database", "model"}...]}` |
-| POST | `/api/admin/models` | `{"path"?, "repo"?, "license"?}` | `201` (from a path) or `200` (a repository) `{"added": [model...], "resolved": [database...], "stillMissing": [{"database", "model"}...], "notes": [string...]}` |
-| POST | `/api/admin/models?repo=<r>&license=<l>&format=<gsnap\|tar>` | the file itself (anything but JSON): a `.gsnap` carrying model blobs or a `.tar` (or gzip-compressed `.tar.gz`/`.tgz`) of a Model2Vec model directory | `201`, the same answer |
-| DELETE | `/api/admin/models/<repo or blob hash>` | | `200 {"model", "removed": [blob...], "bytes"}` |
-| POST | `/api/admin/models/download` | `{"repo", "modelRevision"?}` | `202 {"download": download}`: the download from Hugging Face runs in the background ([Model download](#model-download)) |
-| GET | `/api/admin/models/download` | | `200 {"download": download \| null}`: the running or last download |
-| POST | `/api/admin/models/download/cancel` | | `200 {"cancelled": bool, "download": download \| null}` |
-| GET | `/api/admin/aliases` | | `200 {"aliases": {alias: database}, "revision"}` (`ETag`: the revision) |
-| PUT | `/api/admin/aliases/<alias>` | `{"target", "mcp"?, "revision"?}` | `200 {"alias", "target", "mcpExposed", "leftoverGrantsRemoved"?}` (new alias or flip; `mcp` applies to a new alias only) |
-| DELETE | `/api/admin/aliases/<alias>` | | `200 {"alias", "removed": true, "grantsRemoved"}` (the grants on the alias go with it) |
-| POST | `/api/admin/aliases/<alias>/rename` | `{"name", "revision"?}` | `200 {"alias", "renamedFrom", "target", "mcpSessionsMoved", "grantsMoved", "leftoverGrantsRemoved"?}` (see Aliases) |
-| GET | `/api/admin/runs` | | `200 {"runs": [run...], "textHeadChars": 200}` (every loaded database) |
-| GET | `/api/admin/databases/<name>/runs` | | `200 {"database", "loaded": bool, "runs": [run...], "textHeadChars": 200}` |
-| POST | `/api/admin/databases/<name>/runs/cancel` | `{"id"}` | `200 {"database", "id", "cancelled": bool}` |
-| GET | `/api/admin/users` | | `200 {"users": [user...], "grants": [grant...], "revision"}` (users by name; every grant, also of `anonymous`; `ETag`: the revision) |
-| POST | `/api/admin/users` | `{"name", "admin"?, "revision"?}` | `201` user + `"token"` (shown once); `everyone` (access control off) `403` |
-| GET | `/api/admin/users/<name>` | | `200` user |
-| DELETE | `/api/admin/users/<name>` | | `200 {"name", "removed": true, "grantsRemoved", "mcpSessionsEnded"}` |
-| POST | `/api/admin/users/<name>/token` | | `200` user + `"token"` (shown once) + `"mcpSessionsEnded"`; `everyone` (access control off) `403` |
-| DELETE | `/api/admin/users/<name>/token` | | `200` user (`hasToken: false`) + `"mcpSessionsEnded"` |
-| PUT | `/api/admin/users/<name>/admin` | `{"admin": bool, "revision"?}` | `200` user |
-| PUT | `/api/admin/users/<name>/roles` | `{"roles": [string...], "revision"?}` | `200` user |
-| GET | `/api/admin/grants` | | `200 {"grants": [grant...], "revision"}` (`ETag`: the revision) |
-| POST | `/api/admin/grants` | `{"subject", "database", "level", "revision"?}` | `200` grant (new, or its level replaced) |
-| DELETE | `/api/admin/grants/<subject>/<database>` | | `200 {"subject", "database", "revoked": bool}` |
-| GET | `/api/admin/mcp` | | `200` the MCP state (see MCP; `ETag`: its revision) |
-| PUT | `/api/admin/mcp` | `{"enabled"?: bool, "exposeNew"?: bool, "revision"?}` (at least one) | `200` the MCP state |
-| PUT | `/api/admin/mcp/databases/<name>` | `{"exposed"?: bool, "readOnly"?: bool, "revision"?}` | `200` the MCP state + `"changed": {"name", "exposed", "readOnly"}` |
-| POST | `/api/admin/databases/<name>/verify` | | `200` a verify result (see Verify, repair and swap) |
-| POST | `/api/admin/verify` | | `200 {"results": [verify result \| {"database", "ok": false, "error"}...], "ok"}` (every database) |
-| POST | `/api/admin/databases/<name>/repair` | `{"name"?}` (optional body) | `201` entry of the NEW database + `"repairedFrom"`, `"repair"`, `"next"` |
-| POST | `/api/admin/databases/<name>/swap` | `{"with", "confirm": true}` | `200` entry + `"swappedWith"`, `"trash"`, `"reloaded"`, `"grantsRemoved"` |
-| GET | `/api/admin/recovery` | | `200 {"uncleanShutdown": report \| null}` (the last unclean shutdown, see Server) |
-| GET | `/api/admin/config` | | `200` the server settings: every key of `server.toml` (see Server settings; `ETag`: the file's revision) |
-| PUT | `/api/admin/config` | `{"set": {key: value \| null}, "revision"?}` | `200` the server settings + `"changed"`, `"applied"`, `"rewritten"` |
-| GET | `/api/admin/server` | | `200 {"server", "version", "pid", "address", "url", "directory", "startedAtMs", "uptimeSecs", "databases": {"total", "loaded": [name...], "loading": [name...], "maintenance": [name...]}, "aliases", "uncleanShutdown": report \| null, "restartPending": [key...], "memory": {"processBytes", "liveBytes", "databasesBytes", "modelsBytes", "models": [{"model", "bytes", "exact"}...], "machineTotalBytes", "machineAvailableBytes", "limitBytes", "limitSource", "configuredLimit", "headroomBytes", "availableBytes", "freeBytes", "freeBasis"}}` (see Server) |
-| POST | `/api/admin/shutdown` | | `202 {"stopping": true, "pid"}`, then the server stops (see Server) |
-| GET | `/api/admin/server-backup?withDatabases=1` | | `200` the server backup (a ZIP) as a download; the operator and admin users only (`everyone` `403`); see Server backup |
+| GET | `/api/v1/admin/databases` | | `200 {"databases": [entry...], "aliases": {alias: database}, "aliasesRevision", "problems": [string...], "newDatabases": {"autoLoad", "readOnly", "durability", "mcp"}}` (rows sorted by name, alias rows included; `newDatabases`: what a create or import gets when it does not say: `server.toml [defaults]` and `mcp.toml expose_new`) |
+| POST | `/api/v1/admin/databases` | `{"name", "kind"?, "role"?, "base"?, "schema"?, "description"?, "autoLoad"?, "readOnly"?, "mcp"?, "models"?, "defaultModel"?}` (`autoLoad`/`readOnly` left out: `server.toml [defaults]`; `models`/`defaultModel`: [Give a database a model](#give-a-database-a-model)) | `201` entry (state `unloaded`) + `"mcpExposed"` |
+| GET | `/api/v1/admin/databases/<name>` | | `200` entry (`<name>` may be an alias: an alias row); `ETag`: its `revision` |
+| DELETE | `/api/v1/admin/databases/<name>` | | `200 {"name", "trash": "trash/<name>-<UTC time>", "grantsRemoved"}` (every grant on the database goes with it; a restore does not bring them back) |
+| POST | `/api/v1/admin/databases/<name>/clone` | `{"name", "mcp"?}` | `201` entry of the new database + `"mcpExposed"` |
+| POST | `/api/v1/admin/databases/<name>/load` | | `202` entry + `"load": "started"` or `"already-loading"`; `200` entry + `"load": "already-loaded"` |
+| POST | `/api/v1/admin/databases/<name>/unload` | | `200` entry + `"unloaded": true` (was loaded) or `false` (was not) |
+| POST | `/api/v1/admin/databases/<name>/promote` | | `200` entry (`role: base`, `readOnly: true`; one way) |
+| POST | `/api/v1/admin/databases/<name>/reset-layer` | `{"confirm": true}` | `200` entry + `"base"`, `"discarded"`, `"schemaReset"`, `"definitionsReset"`, `"jobsKept"`, `"inPlace"` (a layer's changes discarded: [Reset a layer](#reset-a-layer)) |
+| PUT | `/api/v1/admin/databases/<name>/read-only` | `{"readOnly": bool, "revision"?}` | `200` entry (with its new `revision`) |
+| PUT | `/api/v1/admin/databases/<name>/auto-load` | `{"autoLoad": bool, "revision"?}` | `200` entry (with its new `revision`) |
+| PUT | `/api/v1/admin/databases/<name>/default-model` | `{"model": "<repo>" \| null}` | `200` entry + `"defaultModel"`, `"previousDefaultModel"`, `"changed"`, `"loaded"`, `"models"` ([The default model](#the-default-model)) |
+| POST | `/api/v1/admin/databases/<name>/models` | `{"repo", "default"?: bool}` | `200` entry + `"model"`, `"attached"`, `"defaultChanged"`, `"changed"`, `"defaultModel"`, `"loaded"`, `"models"`, `"warnings"` ([Give a database a model](#give-a-database-a-model)) |
+| GET | `/api/ui/admin/databases/<name>/settings` | | `200` the settings: everything about the database (see Database settings; `<name>` may be an alias; `ETag`: its `revision`) |
+| PUT | `/api/v1/admin/databases/<name>/settings` | `{"description"?, "readOnly"?, "autoLoad"?, "durability"?, "limits"?: {key: n \| null}, "revision"?}` | `200` the settings + `"changed": [field...]` |
+| POST | `/api/v1/admin/databases/<name>/backup` | | `201` backup |
+| GET | `/api/v1/admin/databases/<name>/backups` | | `200 {"database", "backups": [backup...]}` (oldest first; also for the name of a deleted database) |
+| POST | `/api/v1/admin/databases/<name>/restore` | `{"backup", "name"?, "mcp"?}` | `201` entry + `"restoredFrom": {"database", "backup"}`, `"replaced": bool`, `"trash"` (when replaced), `"mcpExposed"` |
+| GET | `/api/v1/admin/databases/<name>/export?models=true\|false&materialize=true\|false` | | `200` the `.gsnap` file as a download |
+| POST | `/api/v1/admin/import?name=<n>&base=<b>&format=<f>&description=<d>&role=<normal\|base>&mcp=<true\|false>&rebaseJobs=<true\|false>` | the file itself (`Content-Type: application/octet-stream`, or anything but JSON) | `201` entry + `"import"`, `"mcpExposed"` |
+| POST | `/api/v1/admin/import` | JSON `{"path" \| "inbox", "name", "base"?, "format"?, "description"?, "role"?, "mcp"?, "rebaseJobs"?}` | `201` entry + `"import"`, `"mcpExposed"` |
+| GET | `/api/v1/admin/imports` | | `200 {"dir", "imports": [{"name", "kind", "directory", "bytes", "modified"}...]}`: the import inbox |
+| GET | `/api/v1/admin/models` | | `200 {"models": [model...], "missing": [{"database", "model"}...]}` |
+| POST | `/api/v1/admin/models` | `{"path"?, "repo"?, "license"?}` | `201` (from a path) or `200` (a repository) `{"added": [model...], "resolved": [database...], "stillMissing": [{"database", "model"}...], "notes": [string...]}` |
+| POST | `/api/v1/admin/models?repo=<r>&license=<l>&format=<gsnap\|tar>` | the file itself (anything but JSON): a `.gsnap` carrying model blobs or a `.tar` (or gzip-compressed `.tar.gz`/`.tgz`) of a Model2Vec model directory | `201`, the same answer |
+| DELETE | `/api/v1/admin/models/<repo or blob hash>` | | `200 {"model", "removed": [blob...], "bytes"}` |
+| POST | `/api/v1/admin/models/download` | `{"repo", "modelRevision"?}` | `202 {"download": download}`: the download from Hugging Face runs in the background ([Model download](#model-download)) |
+| GET | `/api/v1/admin/models/download` | | `200 {"download": download \| null}`: the running or last download |
+| POST | `/api/v1/admin/models/download/cancel` | | `200 {"cancelled": bool, "download": download \| null}` |
+| GET | `/api/v1/admin/aliases` | | `200 {"aliases": {alias: database}, "revision"}` (`ETag`: the revision) |
+| PUT | `/api/v1/admin/aliases/<alias>` | `{"target", "mcp"?, "revision"?}` | `200 {"alias", "target", "mcpExposed", "leftoverGrantsRemoved"?}` (new alias or flip; `mcp` applies to a new alias only) |
+| DELETE | `/api/v1/admin/aliases/<alias>` | | `200 {"alias", "removed": true, "grantsRemoved"}` (the grants on the alias go with it) |
+| POST | `/api/v1/admin/aliases/<alias>/rename` | `{"name", "revision"?}` | `200 {"alias", "renamedFrom", "target", "mcpSessionsMoved", "grantsMoved", "leftoverGrantsRemoved"?}` (see Aliases) |
+| GET | `/api/v1/admin/runs` | | `200 {"runs": [run...], "textHeadChars": 200}` (every loaded database) |
+| GET | `/api/v1/admin/databases/<name>/runs` | | `200 {"database", "loaded": bool, "runs": [run...], "textHeadChars": 200}` |
+| POST | `/api/v1/admin/databases/<name>/runs/cancel` | `{"id"}` | `200 {"database", "id", "cancelled": bool}` |
+| GET | `/api/v1/admin/users` | | `200 {"users": [user...], "grants": [grant...], "revision"}` (users by name; every grant, also of `anonymous`; `ETag`: the revision) |
+| POST | `/api/v1/admin/users` | `{"name", "admin"?, "revision"?}` | `201` user + `"token"` (shown once); `everyone` (access control off) `403` |
+| GET | `/api/v1/admin/users/<name>` | | `200` user |
+| DELETE | `/api/v1/admin/users/<name>` | | `200 {"name", "removed": true, "grantsRemoved", "mcpSessionsEnded"}` |
+| POST | `/api/v1/admin/users/<name>/token` | | `200` user + `"token"` (shown once) + `"mcpSessionsEnded"`; `everyone` (access control off) `403` |
+| DELETE | `/api/v1/admin/users/<name>/token` | | `200` user (`hasToken: false`) + `"mcpSessionsEnded"` |
+| PUT | `/api/v1/admin/users/<name>/admin` | `{"admin": bool, "revision"?}` | `200` user |
+| PUT | `/api/v1/admin/users/<name>/roles` | `{"roles": [string...], "revision"?}` | `200` user |
+| GET | `/api/v1/admin/grants` | | `200 {"grants": [grant...], "revision"}` (`ETag`: the revision) |
+| POST | `/api/v1/admin/grants` | `{"subject", "database", "level", "revision"?}` | `200` grant (new, or its level replaced) |
+| DELETE | `/api/v1/admin/grants/<subject>/<database>` | | `200 {"subject", "database", "revoked": bool}` |
+| GET | `/api/v1/admin/mcp` | | `200` the MCP state (see MCP; `ETag`: its revision) |
+| PUT | `/api/v1/admin/mcp` | `{"enabled"?: bool, "exposeNew"?: bool, "revision"?}` (at least one) | `200` the MCP state |
+| PUT | `/api/v1/admin/mcp/databases/<name>` | `{"exposed"?: bool, "readOnly"?: bool, "revision"?}` | `200` the MCP state + `"changed": {"name", "exposed", "readOnly"}` |
+| POST | `/api/v1/admin/databases/<name>/verify` | | `200` a verify result (see Verify, repair and swap) |
+| POST | `/api/v1/admin/verify` | | `200 {"results": [verify result \| {"database", "ok": false, "error"}...], "ok"}` (every database) |
+| POST | `/api/v1/admin/databases/<name>/repair` | `{"name"?}` (optional body) | `201` entry of the NEW database + `"repairedFrom"`, `"repair"`, `"next"` |
+| POST | `/api/v1/admin/databases/<name>/swap` | `{"with", "confirm": true}` | `200` entry + `"swappedWith"`, `"trash"`, `"reloaded"`, `"grantsRemoved"` |
+| GET | `/api/v1/admin/recovery` | | `200 {"uncleanShutdown": report \| null}` (the last unclean shutdown, see Server) |
+| GET | `/api/v1/admin/config` | | `200` the server settings: every key of `server.toml` (see Server settings; `ETag`: the file's revision) |
+| PUT | `/api/v1/admin/config` | `{"set": {key: value \| null}, "revision"?}` | `200` the server settings + `"changed"`, `"applied"`, `"rewritten"` |
+| GET | `/api/v1/admin/server` | | `200 {"server", "version", "pid", "address", "url", "directory", "startedAtMs", "uptimeSecs", "databases": {"total", "loaded": [name...], "loading": [name...], "maintenance": [name...]}, "aliases", "uncleanShutdown": report \| null, "restartPending": [key...], "memory": {"processBytes", "liveBytes", "databasesBytes", "modelsBytes", "models": [{"model", "bytes", "exact"}...], "machineTotalBytes", "machineAvailableBytes", "limitBytes", "limitSource", "configuredLimit", "headroomBytes", "availableBytes", "freeBytes", "freeBasis"}}` (see Server) |
+| POST | `/api/v1/admin/shutdown` | | `202 {"stopping": true, "pid"}`, then the server stops (see Server) |
+| GET | `/api/v1/admin/server-backup?withDatabases=1` | | `200` the server backup (a ZIP) as a download; the operator and admin users only (`everyone` `403`); see Server backup |
 
 ### Revisions (concurrent changes)
 
@@ -232,7 +272,7 @@ possible on their own).
 
 ### Create
 
-`POST /api/admin/databases` makes a new EMPTY database:
+`POST /api/v1/admin/databases` makes a new EMPTY database:
 
 - `kind`: `"plain"` (default) or `"layer"`; a `base` without `kind` makes a layer.
 - `role`: `"normal"` (default) or `"base"`. A base is always read-only and may carry layers;
@@ -280,7 +320,7 @@ create.
 
 ### Load and unload
 
-`load` answers at once; poll `GET /api/admin/databases/<name>` until `state` is no longer
+`load` answers at once; poll `GET /api/v1/admin/databases/<name>` until `state` is no longer
 `loading` (then `loaded`, `failed` with `reason`, or `needs-model` with `model`). Loading a
 layer loads its base into a shared pool first. Requests to `/db/<name>/...` of a database that
 is not loaded answer `409 {"error", "help": "load it: POST /api/admin/databases/<name>/load",
@@ -291,9 +331,9 @@ is not loaded answer `409 {"error", "help": "load it: POST /api/admin/databases/
 
 ### Promote
 
-`POST /api/admin/databases/<name>/promote` (no body) turns an UNLOADED plain database into a
+`POST /api/v1/admin/databases/<name>/promote` (no body) turns an UNLOADED plain database into a
 base: `role` becomes `base` and `readOnly` `true` in its `database.toml`; its data stays as it
-is, and layers can be created over it at once (`POST /api/admin/databases {"name", "base":
+is, and layers can be created over it at once (`POST /api/v1/admin/databases {"name", "base":
 "<name>"}`). A layer binds to the base's identity (its graph id and last commit), and nothing
 writes a base's Store after this (a base is never opened for writing: it is served as an
 empty, read-only layer over the shared base), so that identity stays fixed.
@@ -309,7 +349,7 @@ base cannot get a model later); a failed one. An unknown name is `404`.
 
 ### Reset a layer
 
-`POST /api/admin/databases/<name>/reset-layer` with `{"confirm": true}` discards every change
+`POST /api/v1/admin/databases/<name>/reset-layer` with `{"confirm": true}` discards every change
 of the layer database `<name>` over its base; the base and the other layers over it are not
 touched. The reset is ONE commit of the layer's own Store (the engine's layer reset): the Store
 and its history stay, so a rollback of the Store (or a backup) can go back before it ([Reset a
@@ -356,7 +396,7 @@ a running request finishes. A base refuses `false` (`409`). `auto-load` is persi
 
 ### Give a database a model
 
-`POST /api/admin/databases/<name>/models` with `{"repo": "<repo>"}` adds the embedding model
+`POST /api/v1/admin/databases/<name>/models` with `{"repo": "<repo>"}` adds the embedding model
 `repo` of the shared models (`models/`) to the plain database's own Store: ONE commit of its
 Store defining it, from the files of its shared blob; the blob is hard-linked to the shared copy
 afterwards (copied with a warning in `warnings` where the file system has no hard links). With
@@ -376,7 +416,7 @@ already is not imported again (`"attached": false`).
 | `404` | no such database; a repository the shared models lack (help: the repositories they hold, or how to add one) |
 | `409` | a layer (its base's models serve it), a base (frozen), a read-only database (help: `PUT .../read-only {"readOnly": false}` first), one being loaded or unloaded |
 
-The create body (`POST /api/admin/databases`) takes `"models": ["<repo>", ...]` and
+The create body (`POST /api/v1/admin/databases`) takes `"models": ["<repo>", ...]` and
 `"defaultModel": "<repo>"` (one of `models`, or a repository the shared models hold: it is added
 to `models`): the models go into the new Store in `tmp/` before the database appears; `400` for a
 layer or base (before anything is built), `404` for a repository the shared models lack; a
@@ -388,7 +428,7 @@ NAME --model REPO --default-model REPO`.
 
 ### The default model
 
-`PUT /api/admin/databases/<name>/default-model` with `{"model": "<repo>"}` makes that embedding
+`PUT /api/v1/admin/databases/<name>/default-model` with `{"model": "<repo>"}` makes that embedding
 model the database's default (the one `embed(text)` and text queries use without a model name);
 `{"model": null}` clears it (then `embed()` without a name uses `hash-ngram/1`). `model` is
 required. The change is ONE commit of the database's own Store (it follows the Store's history);
@@ -412,7 +452,7 @@ default NAME MODEL` / `models default NAME --none`.
 
 ### Database settings
 
-`GET /api/admin/databases/<name>/settings` answers everything about one database (the web UI's
+`GET /api/ui/admin/databases/<name>/settings` answers everything about one database (the web UI's
 Settings tab, `graphersal-server db info NAME`); `<name>` may be an alias (then
 `requested` names it and the rest is its database's):
 
@@ -433,7 +473,7 @@ Settings tab, `graphersal-server db info NAME`); `<name>` may be an alias (then
 | `serverDefaults` | round 4: what a NEW database starts with, shown beside the database's own values: `autoLoad`, `readOnly`, `durability`, `chunkBytes`, `damagePolicy` (`server.toml [defaults]`), `mcpExposeNew` (`mcp.toml`); or `{"error"}` |
 | `recovery` | round 3: `maintenance` (bool), `damage` (the damage report of a database in maintenance, else `null`), `needsModel` (the missing model's repository of a `needs-model` database, else `null`), `lastVerify` (`null` = never verified, or the last verify: `version`, `atMs`, `verdict`, `how`, `problemCount`, `problems` (the first 100, as in a verify result), `modelsMissing`, `error` (verdict `failed`), `headline` (in words)), `help` (in maintenance: repair or restore), `uncleanShutdown` (`null`, or `{"detectedAtMs", "previousPid", "check"}` when the last unclean shutdown's check covered this database: `check` is its entry of `uncleanShutdown.databases`, see Server) |
 
-`PUT /api/admin/databases/<name>/settings` changes what can change at runtime, all given fields
+`PUT /api/v1/admin/databases/<name>/settings` changes what can change at runtime, all given fields
 in ONE atomic write of `database.toml`, based on the `revision` (else `If-Match`; stale: `409`
 with the current one, nothing changed):
 
@@ -533,7 +573,7 @@ it, if any). Unknown backup: `404` with help `GET .../<name>/backups`. The resto
 
 ### Server backup
 
-`GET /api/admin/server-backup` answers ONE ZIP archive of the whole server (the format and the
+`GET /api/v1/admin/server-backup` answers ONE ZIP archive of the whole server (the format and the
 restore: [Back up the whole server](../guide/backups.md#back-up-the-whole-server)): `server.toml`, `aliases.toml`, `access.toml`,
 `mcp.toml`, every database's `database.toml` (its settings, not its data), `models.json` (the
 shared models: repository, identity, licence, blob hash and size, the databases using them) and
@@ -584,7 +624,7 @@ is still a JSON answer.
 
 A new database from another one, in three forms:
 
-- **Upload** (the web UI's Import tab): `POST /api/admin/import?name=<name>` with the file as the raw
+- **Upload** (the web UI's Import tab): `POST /api/v1/admin/import?name=<name>` with the file as the raw
   request body (`Content-Type: application/octet-stream`; not multipart) and a
   `Content-Length`. Query parameters (URL-encoded): `name` (required), `base` (a layer's base
   database), `format` (`snapshot`, `store`, `graphson`, `graphml`; default: detected),
@@ -601,7 +641,7 @@ A new database from another one, in three forms:
   taken name is answered before the body is read (the connection is then closed too). Upload with
   `XMLHttpRequest` for a progress bar (`xhr.upload.onprogress`; `fetch` has none); the import
   itself runs within the request (the answer comes when the database is written).
-- **Path** (the console while a server runs): `POST /api/admin/import` with
+- **Path** (the console while a server runs): `POST /api/v1/admin/import` with
   `Content-Type: application/json` and `{"path": "/absolute/path", "name", "base"?, "format"?,
   "description"?, "role"?, "mcp"?, "rebaseJobs"?}`: the server reads the file or directory on its own machine. A relative path
   is `400`, a missing one `404`.
@@ -612,7 +652,7 @@ A new database from another one, in three forms:
   entry `404` (help: `GET /api/admin/imports lists the import inbox`), a symbolic link leading
   outside `imports/` `409`. The file stays in the inbox.
 
-`GET /api/admin/imports` lists the inbox (an older server directory gets `imports/` here):
+`GET /api/v1/admin/imports` lists the inbox (an older server directory gets `imports/` here):
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -629,9 +669,9 @@ Sources, detected from the content (a file name never decides a snapshot):
 
 | Source | Result |
 |---|---|
-| packed snapshot `.gsnap`, full | a plain database; its embedding models come along when it carries them; when it names a model without carrying it, the model is taken from the server's shared `models/` when that holds it (hard-linked like any shared blob, listed in `modelsResolved`), else the database is created in the state `needs-model` (`model` names it; kept across restarts, cleared by `POST /api/admin/models` or the first successful load) |
+| packed snapshot `.gsnap`, full | a plain database; its embedding models come along when it carries them; when it names a model without carrying it, the model is taken from the server's shared `models/` when that holds it (hard-linked like any shared blob, listed in `modelsResolved`), else the database is created in the state `needs-model` (`model` names it; kept across restarts, cleared by `POST /api/v1/admin/models` or the first successful load) |
 | packed snapshot, layer (`.layer.gsnap`) | a layer database over the `role = "base"` database with the snapshot's base identity: `base` names it, else the only base database with it; none (or the named one does not match): `409` naming the identity |
-| Store directory or single-file `.gstore` | copied file by file into a directory Store (verified; its creation parameters come along); a layer Store is matched with its base like a layer snapshot. A model blob the Store lacks is filled into the copy from the server's shared `models/` (checked by its SHA-256, then hard-linked to `models/`; its model listed in `modelsResolved`, a note says it was filled). A blob `models/` lacks too is left out of the copy, and the database is created in the state `needs-model` like a snapshot naming a model it does not carry (`model` and `modelsMissing` name it; `POST /api/admin/models` with the model resolves it; a load before that answers `needs-model` again). A blob `models/` holds damaged (its bytes do not match its name) is `500`, the error naming the file `models/blobs/<2 hex>/<hash>`, with help; a damaged blob in the source Store itself fails the copy's verification (`500`) |
+| Store directory or single-file `.gstore` | copied file by file into a directory Store (verified; its creation parameters come along); a layer Store is matched with its base like a layer snapshot. A model blob the Store lacks is filled into the copy from the server's shared `models/` (checked by its SHA-256, then hard-linked to `models/`; its model listed in `modelsResolved`, a note says it was filled). A blob `models/` lacks too is left out of the copy, and the database is created in the state `needs-model` like a snapshot naming a model it does not carry (`model` and `modelsMissing` name it; `POST /api/v1/admin/models` with the model resolves it; a load before that answers `needs-model` again). A blob `models/` holds damaged (its bytes do not match its name) is `500`, the error naming the file `models/blobs/<2 hex>/<hash>`, with help; a damaged blob in the source Store itself fails the copy's verification (`500`) |
 | GraphSON (`.json`, `.jsonl`, `.graphson`) or GraphML (`.xml`, `.graphml`) | a plain database holding the file's graph (the Store gets `server.toml`'s `[defaults]`); data GraphSON cannot hold is skipped and noted |
 
 Without an extension (an upload) a file that is neither a snapshot nor a Store is GraphSON when
@@ -703,7 +743,7 @@ A model (one blob):
 | `linkWarning` | string | when copied | the warning text |
 | `links` | number | unix | the hard links of the file in `models/blobs/` (`1`: no database links it) |
 
-`POST /api/admin/models` adds models: `{"path": "/absolute/path"}` names a Model2Vec model
+`POST /api/v1/admin/models` adds models: `{"path": "/absolute/path"}` names a Model2Vec model
 directory (`repo` and `license` for a directory that does not name them), a tar archive of
 one (uncompressed or gzip-compressed), or a `.gsnap` carrying model blobs, read on the server's machine (a relative path `400`, a missing one `404`, one
 that holds no model `400`); `{"repo"}` alone names a model `models/` already holds (`404` with
@@ -736,14 +776,14 @@ entry past the end or a broken header checksum; pax headers and macOS resource f
 are skipped. The bytes written are bounded by the (uncompressed) archive itself. The console's
 `models add FILE.tar` (or `FILE.tar.gz`) takes the same archives.
 
-`DELETE /api/admin/models/<repo>` (the repository's slash is part of the path) removes every
+`DELETE /api/v1/admin/models/<repo>` (the repository's slash is part of the path) removes every
 blob of the repository from `models/` (a blob hash removes that blob); refused (`409`, the
 message names them, with help) while any database holds one of its blobs, waits for it, or
 names it in its Store's catalog.
 
 ### Model download
 
-`POST /api/admin/models/download` with `{"repo": "owner/name", "modelRevision"?: "main"}`
+`POST /api/v1/admin/models/download` with `{"repo": "owner/name", "modelRevision"?: "main"}`
 downloads a Model2Vec model from Hugging Face on the server itself (the engine's download: the
 three model files, the card, the licence files and the repository's metadata; each hash the
 hub states checked; the model loaded once as a check), imports it into a scratch Store in
@@ -758,8 +798,8 @@ variable `GRAPHERSAL_HF_ENDPOINT` (a mirror); a gated or private repository need
 `HF_TOKEN` (sent to that endpoint's host only). A request cannot name the endpoint (a body with
 any other field is `400`): the server would fetch any URL for its client.
 
-`GET /api/admin/models/download` answers the running or last download since the server
-started (`null`: none); `POST /api/admin/models/download/cancel` asks it to stop at its next
+`GET /api/v1/admin/models/download` answers the running or last download since the server
+started (`null`: none); `POST /api/v1/admin/models/download/cancel` asks it to stop at its next
 chunk (`cancelled: true`; nothing is kept; `false` when none runs; offline `409`). A download:
 
 | Field | Type | Meaning |
@@ -794,8 +834,8 @@ the databases' own mounts keep the playground engine's `/db/<name>/api/admin/run
 and a page under `/db/<name>/` shows no Runs button. The server's web UI has a **Runs** tab (and
 a "Runs…" button on each loaded database's row).
 
-`GET /api/admin/runs` lists the runs of every loaded database (by database name, then oldest
-first); `GET /api/admin/databases/<name>/runs` those of one database (`loaded: false` and no
+`GET /api/v1/admin/runs` lists the runs of every loaded database (by database name, then oldest
+first); `GET /api/v1/admin/databases/<name>/runs` those of one database (`loaded: false` and no
 runs when it is not loaded; `404` for an unknown name, `409` offline). A run:
 
 | Field | Type | Meaning |
@@ -811,7 +851,7 @@ runs when it is not loaded; `404` for an unknown name, `409` offline). A run:
 | `durationMs` | number | the time since then, waiting included |
 | `text` | string or null | the first `textHeadChars` (200) characters of its query text |
 
-`POST /api/admin/databases/<name>/runs/cancel` with `{"id": <n>}` stops that run of the
+`POST /api/v1/admin/databases/<name>/runs/cancel` with `{"id": <n>}` stops that run of the
 database, whatever its client: a waiting run stops when it starts, a running one at its next
 check, and its changes roll back (its client gets an error answer). `cancelled: false` when the
 database has no such run now (it ended, the id belongs to another database, or the database is
@@ -884,10 +924,10 @@ routes. A change takes effect at once (no restart) and may be based on the state
 from MCP unless the request says `"mcp": true` (an upload import `mcp=true`) or `exposeNew` is
 on; `"mcp": false` hides it whatever `exposeNew` says. The answer's `mcpExposed` is the new
 name's own setting. A restore over an existing database and an alias flip keep the name's
-setting. `PUT /api/admin/mcp {"exposeNew": bool}` is audited as `MCP exposure of new databases
+setting. `PUT /api/v1/admin/mcp {"exposeNew": bool}` is audited as `MCP exposure of new databases
 and aliases on|off`; with `enabled` in the same body both change, `exposeNew` first.
 
-`PUT /api/admin/mcp/databases/<name>` takes a database's or alias's name (a name with settings
+`PUT /api/v1/admin/mcp/databases/<name>` takes a database's or alias's name (a name with settings
 that names nothing now too, to reset it); a missing value is kept; neither given is `400`, an
 unknown name `404`. The changes are audited (`MCP on|off`, `MCP for '<name>': exposed ...,
 read-only ...`). Users are named without the `user:` prefix; `anonymous` for requests without
@@ -905,12 +945,12 @@ What agents see on the MCP endpoints ([Profiles](../guide/mcp.md#profiles)), kep
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| GET | `mcp/builtin` | | `200` the built-in texts: `instructions`, `directoryInstructions` (what `/mcp` puts before them), `tools` (`[{name, title, description, readDescription (null: not offered to a reader), writes, default}]`), `resources` (`[{name, title, description, uri}]`), `serverName`, `serverTitle`, `version`, `answerLimitChars`, `minAnswerChars`, `maxInstructionsChars` |
+| GET | `mcp/builtin` (UI-internal: `/api/ui/admin/mcp/builtin`) | | `200` the built-in texts: `instructions`, `directoryInstructions` (what `/mcp` puts before them), `tools` (`[{name, title, description, readDescription (null: not offered to a reader), writes, default}]`), `resources` (`[{name, title, description, uri}]`), `serverName`, `serverTitle`, `version`, `answerLimitChars`, `minAnswerChars`, `maxInstructionsChars` |
 | GET | `mcp/profile` | | `200` the profile view of the server default (+ `ETag`) |
 | PUT | `mcp/profile` | `{"profile": {...}, "revision"?}` | `200` the profile view + `"changed": true` |
 | DELETE | `mcp/profile` | (`If-Match`) | `200` the profile view + `"changed": true` |
 | GET, PUT, DELETE | `mcp/databases/<name>/profile` | as above | the profile view of a database or alias |
-| POST | `mcp/preview` | `{"profile"?: {...} \| null, "name"?, "endpoint"?: "database" \| "server", "level"?: "read" \| "write"}` | `200` what an agent sees |
+| POST | `mcp/preview` (UI-internal: `/api/ui/admin/mcp/preview`) | `{"profile"?: {...} \| null, "name"?, "endpoint"?: "database" \| "server", "level"?: "read" \| "write"}` | `200` what an agent sees |
 
 The profile view:
 
@@ -946,7 +986,7 @@ profile, when it has one, stays); without a `name` it is `null`.
 
 ### Server
 
-`GET /api/admin/server` describes the running server itself (`graphersal-server status`):
+`GET /api/v1/admin/server` describes the running server itself (`graphersal-server status`):
 version, process id, the bound address and its URL, the server directory, the start time
 (Unix milliseconds) and uptime in seconds, the number of databases with the names of the
 loaded and loading ones, the number of aliases, and the memory summary `memory` (the web UI's
@@ -985,7 +1025,7 @@ check ended) and `databases`, one check per database it had open:
 | `message` | why it failed, or a note |
 | `checkedAtMs` | when it was checked |
 
-`POST /api/admin/shutdown` stops the server (`graphersal-server stop`): it answers `202
+`POST /api/v1/admin/shutdown` stops the server (`graphersal-server stop`): it answers `202
 {"stopping": true, "pid"}` and the server then stops exactly as on Ctrl+C or SIGTERM (running
 requests get 5 s, every database is unloaded, `server.run` removed, the lock released). Only
 the operator (the token of `server.run`) or a user with the admin role may; the principal
@@ -996,7 +1036,7 @@ request is audited (`server shutdown requested`).
 
 ### Server settings
 
-`GET /api/admin/config` answers every key of `server.toml` (the web UI's Settings tab "Server"
+`GET /api/v1/admin/config` answers every key of `server.toml` (the web UI's Settings tab "Server"
 and "Server defaults", `graphersal-server config get`):
 
 | Field | Meaning |
@@ -1008,7 +1048,7 @@ and "Server defaults", `graphersal-server config get`):
 | `queryLimitKeys` | the keys of `[limits.query]` |
 | `mcpExposeNew` | `mcp.toml`'s `expose_new` (the MCP default of new names; changed with `PUT mcp {"exposeNew"}`), `null` when `mcp.toml` cannot be read |
 
-`PUT /api/admin/config {"set": {key: value | null}, "revision"?}` sets each key (JSON of its
+`PUT /api/v1/admin/config {"set": {key: value | null}, "revision"?}` sets each key (JSON of its
 kind: `true`/`false`, a whole number, a text, `memory_limit` a number or `"auto"`/`"none"`,
 `allowed_hosts` a list of names) or resets it to its default with `null`, in ONE atomic write
 based on the revision (else `If-Match`; stale: `409`, nothing changed). The new file is checked
@@ -1025,7 +1065,7 @@ limit, the memory ceiling and headroom, the session lifetimes, the public scheme
 Round 3: what to do with a damaged Store ([Troubleshooting](../troubleshooting.md#a-server-was-killed-by-force)). All three are synchronous (the console waits up to 10
 minutes for an answer).
 
-`POST /api/admin/databases/<name>/verify` scrubs the database's Store (the engine's
+`POST /api/v1/admin/databases/<name>/verify` scrubs the database's Store (the engine's
 `Store::verify`: every checksum of `GRAPH`, every snapshot fully decoded, every WAL record,
 commit continuity, lineage, models and blobs). A loaded plain or layer database: its open Store
 (found damage under the damage policy `maintenance` freezes it: the state becomes
@@ -1036,7 +1076,7 @@ server): its files without opening it (a layer's without its base). A verify res
 Store), `modelsMissing`, `notes`, `snapshotsChecked`, `segmentsChecked`, `recordsChecked`,
 `firstCommit`, `lastCommit`, `modelsChecked`, `blobsChecked`, `damage` (in maintenance) and,
 when it is not ok, `help`. Audited (`database 'x' checked: ok|needs-model|damaged (...)`).
-`POST /api/admin/verify` verifies every database (`"ok"`: all of them are; a verify that failed
+`POST /api/v1/admin/verify` verifies every database (`"ok"`: all of them are; a verify that failed
 is `{"database", "ok": false, "error"}`). The web UI's Verify all calls the per-database route
 for one database after the other instead (its button shows `x/y`, Cancel stops before the next
 one).
@@ -1069,7 +1109,7 @@ verify in `databases/<name>/verify.json`: the listing rows' `lastVerify` and the
 settings' `recovery.lastVerify` (with its first 100 problems) show it, also after a restart. A
 new database has none (never verified); a swap's directory brings its own.
 
-`POST /api/admin/databases/<name>/repair` builds a repaired copy of the plain database `<name>`
+`POST /api/v1/admin/databases/<name>/repair` builds a repaired copy of the plain database `<name>`
 as a NEW database: the engine's repair (`Store::repair_to` of the open Store, else
 `Store::repair_dir`) into a build in `tmp/`, never in place (the damaged database is not
 written); damaged snapshot chunks are rebuilt from donors (an older snapshot plus the WAL),
@@ -1088,7 +1128,7 @@ the marks, the store id, so its backups start anew)) and `next` (`swap`: the req
 database (help: restore a backup), the new-name refusals of a create otherwise. Audited
 (`database 'x' repaired into 'y' (lossless|DATA LOST ...)`).
 
-`POST /api/admin/databases/<name>/swap {"with", "confirm": true}` lets the database `with` take
+`POST /api/v1/admin/databases/<name>/swap {"with", "confirm": true}` lets the database `with` take
 the name `<name>`: both are unloaded first, `databases/<name>/` moves to
 `trash/<name>-<UTC time>/`, `databases/<with>/` is renamed to `databases/<name>/` and gets the
 old `database.toml` back (description, flags, limits); `<name>`'s grants, aliases and MCP
@@ -1097,7 +1137,7 @@ is loaded again when it was loaded (`reloaded`). Without `"confirm": true` it is
 for a layer, base or failed database, while an alias names `with`, or while one of them cannot
 be unloaded. Audited (`database 'y' took the name 'x'; the old 'x' moved to ...`).
 
-`GET /api/admin/recovery` answers `{"uncleanShutdown"}`: the last unclean shutdown (see Server;
+`GET /api/v1/admin/recovery` answers `{"uncleanShutdown"}`: the last unclean shutdown (see Server;
 offline, from `recovery.json`).
 
 ### Help on refusals
@@ -1138,7 +1178,7 @@ the address in `DIR/server.run` and notes so on stderr; otherwise it takes the l
 answers them on the directory (then `load`/`unload` are refused: nothing would serve the
 database). `--json` prints the answer above; errors go to stderr with `help:`; exit code `1`.
 
-`db info NAME` is `GET databases/NAME/settings` (sections: the database, its state and sizes,
+`db info NAME` is `GET /api/ui/admin/databases/NAME/settings` (sections: the database, its state and sizes,
 the query limits table with the database's own values, the server's defaults, what the next load
 uses and, while it is loaded, what it runs under now; MCP, grants, backups and the Store's
 creation parameters). `db set NAME description TEXT` and `db set NAME limit KEY VALUE|--clear`
@@ -1181,7 +1221,7 @@ databases/NAME/default-model` (`{"model": MODEL|null}`); `models attach NAME REP
 is `POST databases/NAME/models` (`{"repo": REPO, "default": bool}`); `db create ... --model REPO
 --default-model REPO` adds `models`/`defaultModel` to the create body.
 `import DIR --inbox FILE` sends the inbox form (`{"inbox": FILE}`), `import DIR --list` is
-`GET /api/admin/imports` (a table of name, size, kind, modified).
+`GET /api/v1/admin/imports` (a table of name, size, kind, modified).
 
 `models add SOURCE` (a model directory, a `.tar` or `.tar.gz` of one or a `.gsnap`) sends the path form
 with `SOURCE` made absolute when it exists, else

@@ -2,7 +2,18 @@
 //! the `Host`/`Origin` checks (every request but the probes), the browser login and logout,
 //! then authentication ([`Access::authenticate`]: wrong credentials are `401`, never anonymous;
 //! the principal's identity goes onto the request), then the routes, each refused per
-//! principal:
+//! principal.
+//!
+//! The server's own API is versioned in its path ([`crate::api_version`]): the public endpoints
+//! under `/api/v1/`, the ones only the server's own UI uses under `/api/ui/` (the browser login
+//! and logout, `GET /api/ui/admin/databases/<name>/settings`, `/api/ui/admin/mcp/builtin` and
+//! `/api/ui/admin/mcp/preview`); every former `/api/<endpoint>` path is a deprecated alias (the
+//! same answer plus `Deprecation` and `Link`), `/api/info` the unversioned discovery endpoint
+//! (also `/api/v1/info`), and an endpoint asked in the wrong form (a UI one under `/api/v1/`, a
+//! public one under `/api/ui/`) `404` naming its path, before authentication. Right after the
+//! Host check every path is normalised to its unversioned form, so every check below (and
+//! [`Router::may_run_without_credentials`], [`crate::admin_api::is_upload`]) matches the same
+//! endpoint for the three forms; the list below names them unversioned.
 //!
 //! - `POST /api/login {"token"}`: a browser session for a user token, its id in the
 //!   `gs_session` cookie (`Max-Age=<the session lifetime (default 30 days), else 400 days>; HttpOnly;
@@ -25,9 +36,11 @@
 //! - `GET /api/info`: the server's identity, its UI profile (`uiProfile`) and the principal
 //!   (`principal {id, kind, admin}`); for anonymous only what the login page needs (`server`,
 //!   `protocol`, `dev`, `experimental`, `uiProfile`, `principal`, `login: "/"`); everyone gets
-//!   `openapi` (`/openapi.json`) and `databaseOpenapi` (`/db/{name}/openapi.json`).
-//! - `GET /openapi.json`: the server's own OpenAPI description, public (before
-//!   authentication, like the UI files); `GET /db/<name>/openapi.json` (and
+//!   `openapi` (`/openapi.json`), `openapiFiles` (`{server, ui}`), `apiPaths` (`{v1, ui}`) and
+//!   `databaseOpenapi` (`/db/{name}/openapi.json`).
+//! - `GET /openapi.json` (also `/api/v1/openapi.json`) and `GET /openapi-ui.json` (also
+//!   `/api/ui/openapi.json`): the server's own OpenAPI descriptions, the public one and the
+//!   UI's, both public (before authentication, like the UI files); `GET /db/<name>/openapi.json` (and
 //!   `/db/<name>/api/openapi.json`): the database's, behind the grant check of the mount but
 //!   also while it is not loaded ([`crate::openapi`]).
 //! - `GET /api/databases`: the databases and aliases the principal may reach, with its level
@@ -187,8 +200,10 @@ fn open_principal(authenticated: Result<Principal, AuthError>) -> Principal {
     }
 }
 
-/// The database route that defines a scheduled job (below `/db/<name>/`).
-const JOBS_DEFINE: &str = "api/jobs/define";
+/// The database routes that define a scheduled job (below `/db/<name>/`): the engine's
+/// unversioned path and its `/api/v1/` form (graphersal-serve 0.11), so neither skips the
+/// check of the backup path.
+const JOBS_DEFINE: [&str; 2] = ["api/jobs/define", "api/v1/jobs/define"];
 
 /// The help of a refused absolute backup job path.
 pub(crate) const BACKUP_PATH_HELP: &str = "give a path relative to the server's backup root \
@@ -320,15 +335,16 @@ impl Router {
     }
 
     /// Whether a request to `path` with `headers` may run without credentials, so its body
-    /// gets a deadline (SEC M1, [`crate::serve`]): the login always; with access control on,
-    /// a request that names no credentials (no `Authorization`, no session cookie). A request
-    /// with wrong credentials is refused before its body is read.
+    /// gets a deadline (SEC M1, [`crate::serve`]): the login always (under each of its paths:
+    /// `/api/ui/login` and the deprecated `/api/login`); with access control on, a request
+    /// that names no credentials (no `Authorization`, no session cookie). A request with wrong
+    /// credentials is refused before its body is read.
     pub(crate) fn may_run_without_credentials(
         &self,
         path: &str,
         headers: &[(String, String)],
     ) -> bool {
-        if path == LOGIN {
+        if crate::api_version::canonical(&Method::Post, path) == LOGIN {
             return true;
         }
         if !self.modes().access_enabled {
@@ -363,7 +379,7 @@ impl Router {
     }
 
     /// [`Self::answer`] before [`no_store`].
-    fn answer_uncached(&self, mut request: Request<'_>) -> Answer {
+    fn answer_uncached(&self, request: Request<'_>) -> Answer {
         // Probes first: no Host check (a Kubernetes probe names the pod IP), no lock.
         if let Some(answer) = self.lifecycle.probe(request.method(), request.url()) {
             return Answer::Response(answer);
@@ -378,27 +394,63 @@ impl Router {
         if let Err(refused) = self.host_check.check(&request) {
             return Answer::Response(error_response(refused));
         }
-        let Some(access) = self.access.get() else {
-            return Answer::Response(self.lifecycle.handle(request));
-        };
         let url = request.url().to_string();
-        let (path, query) = match url.split_once('?') {
+        let (shown, query) = match url.split_once('?') {
             Some((path, query)) => (path, Some(query)),
             None => (url.as_str(), None),
         };
         let method = request.method().clone();
-        // The server's own API description: public (it carries no data), like the UI files.
-        if path == crate::openapi::SERVER_SPEC_PATH {
+        // The server's API descriptions (the public one and the UI's): public (they carry no
+        // data), like the UI files.
+        if let Some(file) = crate::api_version::spec_file_of(shown) {
             let answer = if matches!(method, Method::Get | Method::Head) {
-                self.server_spec(&request)
+                self.server_spec(&request, file)
             } else {
-                Err(not_allowed(&method, path))
+                Err(not_allowed(&method, shown))
             };
             return Answer::Response(answer.unwrap_or_else(error_response));
         }
+        // A public endpoint under `/api/ui/` or a UI endpoint under `/api/v1/`: not served
+        // there (crate::api_version).
+        let api = crate::api_version::ApiPath::parse(shown);
+        if let Some(home) = api.and_then(|api| api.misplaced(&method)) {
+            return Answer::Response(error_response(HttpError::new(
+                404,
+                format!("unknown endpoint {shown}: it is served at {home}"),
+            )));
+        }
+        // Every check below sees the unversioned path, whichever form the request used; an
+        // answer to a deprecated alias carries `Deprecation` and `Link`.
+        let deprecated = api.and_then(|api| api.deprecation(&method));
+        let path = crate::api_version::canonical(&method, shown);
+        let answer = self.answer_routed(loader, request, (&path, shown, query, &url));
+        match (deprecated, answer) {
+            (None, answer) => answer,
+            (Some(deprecated), Answer::Response(response)) => {
+                Answer::Response(deprecated.apply(response))
+            }
+            (Some(deprecated), Answer::Download(download)) => {
+                Answer::Download(download.with_headers(&deprecated.headers()))
+            }
+        }
+    }
+
+    /// [`Self::answer_uncached`] after the API descriptions, the misplaced paths and the
+    /// normalisation: `path` is the unversioned path every check matches, `shown` the
+    /// request's own path (the one the error texts name).
+    fn answer_routed(
+        &self,
+        loader: &Arc<Loader>,
+        mut request: Request<'_>,
+        (path, shown, query, url): (&str, &str, Option<&str>, &str),
+    ) -> Answer {
+        let Some(access) = self.access.get() else {
+            return Answer::Response(self.lifecycle.handle(request));
+        };
+        let method = request.method().clone();
         if path == LOGIN || path == LOGOUT {
             let answer = if method != Method::Post {
-                Err(not_allowed(&method, path))
+                Err(not_allowed(&method, shown))
             } else if path == LOGIN {
                 login(access, &self.modes(), &mut request)
             } else {
@@ -415,7 +467,7 @@ impl Router {
                     &err,
                     &method,
                     path,
-                    &url,
+                    url,
                 ));
             }
         };
@@ -429,7 +481,7 @@ impl Router {
                 &principal,
                 &mut request,
                 (name, rest),
-                (path, query, &url),
+                (path, query, url),
             ));
         }
         let read = matches!(method, Method::Get | Method::Head);
@@ -466,17 +518,17 @@ impl Router {
             if read {
                 self.info_for(loader, &principal)
             } else {
-                Err(not_allowed(&method, path))
+                Err(not_allowed(&method, shown))
             }
         } else if path == crate::user_api::DATABASES {
             if read {
                 Ok(crate::user_api::databases(loader, access, &principal))
             } else {
-                Err(not_allowed(&method, path))
+                Err(not_allowed(&method, shown))
             }
         } else if let Some(endpoint) = path.strip_prefix("/api/admin/") {
             if !principal.is_admin() {
-                return Answer::Response(admin_refused(&principal, path));
+                return Answer::Response(admin_refused(&principal, shown));
             }
             if let Some(answer) = crate::control::route(
                 self.facts.as_ref(),
@@ -530,7 +582,7 @@ impl Router {
             }
             crate::admin_api::route(&admin, &method, endpoint, &mut request)
         } else if path == "/api" || path.starts_with("/api/") {
-            Err(HttpError::new(404, format!("unknown endpoint {path}")))
+            Err(HttpError::new(404, format!("unknown endpoint {shown}")))
         } else if let Some(name) = path.strip_prefix(crate::ui_assets::FILES_PREFIX) {
             if read {
                 profile_file(path, name)
@@ -607,7 +659,7 @@ impl Router {
         }
         // A backup job's path is relative to the backup root: an absolute one is refused here
         // (the context's file root resolves a relative one and refuses one leaving the root).
-        let buffered = if request.method() == &Method::Post && rest == JOBS_DEFINE {
+        let buffered = if request.method() == &Method::Post && JOBS_DEFINE.contains(&rest) {
             match jobs_define_body(request) {
                 Ok(body) => Some(body),
                 Err(answer) => return answer,
@@ -705,9 +757,20 @@ impl Router {
             .ok_or_else(|| HttpError::bad_request("the request names no Host"))
     }
 
-    /// `GET /openapi.json`: the server's own API description ([`crate::openapi`]).
-    fn server_spec(&self, request: &Request<'_>) -> Result<Response, HttpError> {
-        let spec = crate::openapi::server_spec(&self.base_url(request)?).map_err(|err| {
+    /// `GET /openapi.json` (also `/api/v1/openapi.json`): the server's public API description;
+    /// `GET /openapi-ui.json` (also `/api/ui/openapi.json`): the description of the UI's
+    /// endpoints ([`crate::openapi`]).
+    fn server_spec(
+        &self,
+        request: &Request<'_>,
+        file: crate::api_version::ApiClass,
+    ) -> Result<Response, HttpError> {
+        let base = self.base_url(request)?;
+        let spec = match file {
+            crate::api_version::ApiClass::Public => crate::openapi::server_spec(&base),
+            crate::api_version::ApiClass::Ui => crate::openapi::server_ui_spec(&base),
+        };
+        let spec = spec.map_err(|err| {
             tracing::error!(target: "graphersal_server", "{err}");
             HttpError::new(500, err.to_string())
         })?;
@@ -1050,6 +1113,8 @@ fn info_value(
             "mcp": mcp,
             "uiProfile": profile,
             "openapi": crate::openapi::SERVER_SPEC_PATH,
+            "openapiFiles": openapi_files(),
+            "apiPaths": api_paths(),
             "databaseOpenapi": crate::openapi::DATABASE_SPEC_TEMPLATE,
     }))
 }
@@ -1066,8 +1131,30 @@ fn anonymous_info() -> Result<serde_json::Value, HttpError> {
         "uiProfile": ui_profile(crate::ui_assets::View::Anonymous)?,
         "login": LOGIN_PAGE,
         "openapi": crate::openapi::SERVER_SPEC_PATH,
+        "openapiFiles": openapi_files(),
+        "apiPaths": api_paths(),
         "databaseOpenapi": crate::openapi::DATABASE_SPEC_TEMPLATE,
     }))
+}
+
+/// `GET /api/info` `openapiFiles`: the paths of the server's two OpenAPI descriptions, the
+/// public one (`server`) and the UI's (`ui`, not a public API).
+fn openapi_files() -> serde_json::Value {
+    json!({
+        "server": crate::api_version::PUBLIC_SPEC,
+        "ui": crate::api_version::UI_SPEC,
+    })
+}
+
+/// `GET /api/info` `apiPaths`: where the public (`v1`) and the UI-internal (`ui`) endpoints
+/// live (as graphersal-serve names them: no trailing `/`). `protocol`'s number
+/// (`graphersal/1`) is the major version of `v1`.
+fn api_paths() -> serde_json::Value {
+    let trim = |prefix: &'static str| prefix.trim_end_matches('/').to_string();
+    json!({
+        "v1": trim(crate::api_version::V1_PREFIX),
+        "ui": trim(crate::api_version::UI_PREFIX),
+    })
 }
 
 /// `text` with every byte outside the URL's unreserved characters and `/` as `%XX` (a return

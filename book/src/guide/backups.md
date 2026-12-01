@@ -127,7 +127,7 @@ job was checked is not seen.
 ## Back up the whole server
 
 `graphersal-server backup --dir DIR [--out FILE] [--with-databases]` (also through a running
-server, the admin API's `GET /api/admin/server-backup`, and the web UI's Backups tab, "Download
+server, the admin API's `GET /api/v1/admin/server-backup`, and the web UI's Backups tab, "Download
 server backup") writes ONE ZIP archive of the server itself, mode `0600`, through `FILE.part`
 renamed when complete (default `FILE`: `./<dir name>-server-backup-<UTC time>.zip`):
 

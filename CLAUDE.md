@@ -172,7 +172,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   <absolute> <args>` spawned detached (unix `pre_exec` `setsid`, Windows `DETACHED_PROCESS |
   CREATE_NEW_PROCESS_GROUP`), waits for its own `server.run` pid + `/readyz` 200 + the address
   line in the log; failure = `Service` with `log_tail`; `stop(dir, timeout)` = no lock -> remove a
-  stale `server.run` under the lock, `NotRunning`; else `POST /api/admin/shutdown` with the
+  stale `server.run` under the lock, `NotRunning`; else `POST /api/v1/admin/shutdown` (legacy path on `404`) with the
   operator token (connect error or 404 -> unix SIGTERM fallback via `libc::kill`), waits for the
   lock; `status(dir)` (stale run file reported, not removed; `GET /api/admin/server`);
   `stop_with_token`/`status_with_token` through an address; texts in `console/service.rs`;
@@ -213,7 +213,8 @@ cited from tracked files). When this file disagrees with the code, the code wins
   too), `dev: false`, no `product`, no `admin`; `ui/tests/root-info.json` = its fixed fields for
   the node test, checked by `router::tests::the_node_tests_root_info_is_the_answer`, `uiProfile` = `ui_assets::profile_for(View::of(principal))`, `uploadBytes` = the upload limit, `mcp` =
   `Mcp::status()` or null; `openapi`/`databaseOpenapi` for every principal), `/mcp` (every method) via `mcp::route` (404 when MCP is off),
-  `GET /openapi.json` (public, before authentication) and `GET /db/<name>/openapi.json` (+
+  `GET /openapi.json` + `/api/v1/openapi.json` (public file) and `/openapi-ui.json` +
+  `/api/ui/openapi.json` (UI file) (public, before authentication; `api_version`) and `GET /db/<name>/openapi.json` (+
   `/db/<name>/api/openapi.json`; after the grant check, before the loaded check; anonymous `401`,
   not a page) via `openapi` (B-OPENAPI: the server's hand-written `openapi/server.json`; a
   database's = graphersal-serve's description asked once from a throwaway context
@@ -435,6 +436,40 @@ cited from tracked files). When this file disagrees with the code, the code wins
   database)). Every admin change writes its file first
   (atomically), then memory, under the registry's write lock. `serve::start` scans after the
   bind and before `ready()` (`/readyz` 503 meanwhile); `Running::registry()`.
+- `api_version` (APIV1, private; module docs = the contract): the server's own HTTP API is
+  versioned in its path (user decision 2026-12-01, graphersal-serve's convention): public
+  endpoints under `/api/v1/` (`openapi/server.json`, served at `/openapi.json` +
+  `/api/v1/openapi.json`, NOT experimental), the UI-internal ones under `/api/ui/`
+  (`openapi/server-ui.json` at `/openapi-ui.json` + `/api/ui/openapi.json`, `x-internal: true`
+  on every operation, EXPERIMENTAL): `login`, `logout`, `GET admin/databases/{name}/settings`
+  (PUT stays public), `admin/mcp/builtin`, `admin/mcp/preview`. ONE table `class_of(method,
+  endpoint)`; `ApiPath::parse` (form V1|Ui|Legacy), `misplaced` (wrong form = `404 "unknown
+  endpoint <path>: it is served at <path>"`, before authentication), `deprecation` ->
+  `Deprecated::headers` (`Deprecation: DEPRECATION_HEADER` `@1796083200` = the release date of
+  `DEPRECATED_SINCE` `0.4.0`, a release step sets it; one `Link: <successor>;
+  rel="successor-version", </openapi.json|/openapi-ui.json>; rel="deprecation";
+  type="application/json"`), `canonical(method, path)` = the unversioned `/api/<endpoint>` every
+  check matches (the router normalises right after the Host check: `Router::answer_routed` gets
+  the canonical path and the request's own `shown` path for error texts; `admin_api::is_upload`
+  and `Router::may_run_without_credentials` normalise too), `path_of` (the console's requests;
+  `db info` = the UI's settings view), `spec_file_of`. Every former `/api/...` path is a
+  deprecated alias (answer + headers, downloads too: `Download::with_headers`); `GET /api/info`
+  is NOT (discovery, also `/api/v1/info`; root info adds `openapiFiles {server, ui}` and
+  `apiPaths {v1: "/api/v1", ui: "/api/ui"}`). Paths in this file are named unversioned; a new
+  public route is described in `openapi/server.json` under `/api/v1/...` AND as its alias copy
+  (`deprecated`, `x-deprecated-since`, `x-replacement`, operationId + `Deprecated`), a UI one in
+  `server-ui.json`. Tests: `api_version::tests`, `api_version_tests.rs` (child of
+  `router_access_tests.rs`: every route in exactly one file under both paths, aliases equal to
+  their successors, the answers and headers, every security check under `/api/v1/`/`/api/ui/`),
+  `serve_tests.rs` `under_ui_and_v1_*`, `ops_import_tests.rs` `uploads_under_v1_*`,
+  `ui/tests/api-paths.test.mjs`. The UI sends every request through `admin-api.js` `apiPath`
+  (the same table in JS; builders keep the unversioned paths): the versioned paths ONLY when the
+  root info announces `apiPaths` (`shared.js` `announceApi(props.api)` in every tab's and the
+  header's set-up -> `setApiPaths(api.info.host.apiPaths)`, prefixes joined as announced), else
+  the unversioned ones (an older server; the existing node tests' mocks); `daemon` stop/status try
+  `/api/v1/admin/...` and fall back to the legacy path on `404` (an older running server);
+  `JOBS_DEFINE` matches `api/jobs/define` and `api/v1/jobs/define`. Book:
+  `reference/admin_api.md` "Paths and versions".
 - `recovery` (round 3 B-CRASH, public: after a forced kill): `server.open` = `OpenFile`
   (`pid`, `started_at_ms`, `databases`; `write_atomic` WITH the directory fsync) written by
   `OpenRecord` (a leaf mutex taken BEFORE the loader's state is read: `Loader::record_open`,
@@ -956,7 +991,8 @@ cited from tracked files). When this file disagrees with the code, the code wins
   computer": `modelUploadRequest` + `uploadImport({kind: 'model'})`) go through XHR with
   progress, sized against `api.info.host.uploadBytes` first; `server-ui.css` (`srv-*` classes on the playground's
   theme tokens and generic classes). Modules import ONLY `vue` and `./<own file>.js` (checked by
-  `ui/tests/profile.test.mjs`) and fetch `/api/admin/*` themselves with the host headers. A new
+  `ui/tests/profile.test.mjs`) and fetch the admin API themselves with the host headers (every request through `admin-api.js`
+  `apiPath`: `/api/v1/...` or `/api/ui/...` when the root info announces `apiPaths`). A new
   file in `ui/` goes into `ui_assets::FILES`. Tests: `ui/tests/*.test.mjs` (node:http mocks of
   the admin API; the profile checked with the engine's `validateProfile` from
   `GRAPHERSAL_PLAYGROUND`, else the registry copy of graphersal-serve's `ui/` found through
@@ -979,7 +1015,8 @@ cited from tracked files). When this file disagrees with the code, the code wins
 - `scripts/smoke.sh`: the end-to-end smoke test (bash + curl + python3 only): builds, inits a
   temp server dir, serves on `127.0.0.1:0` (URL from `server.run`), walks create/load/execute/
   alias/read-only/backup/restore/export/upload import/promote + layer/models/MCP/unload/delete,
-  access (anonymous refused, login/logout), users and a read-only user (reads, cannot write, does
+  access (anonymous refused, login/logout), the `/api/v1` paths (a deprecated alias's
+  `Deprecation`/`Link`, both OpenAPI files), users and a read-only user (reads, cannot write, does
   not see another database, "my databases"), the reserved name `jobs`, the inbox, SIGTERM stop,
   a restart (a browser cookie and an MCP session with its selection survive);
   `ok <step>` / `FAIL <step>: why` lines, exit 1 on failure, the server killed in a trap
@@ -1071,10 +1108,10 @@ mdbook build book                            # the book (book/CLAUDE.md); must b
   endpoint"), the admin core audits with `Access::audit_as(principal)`; `/db/<name>/...` by
   granted level (none: anonymous 401 for every name, a page GET 303 `/?next=`, logged in = the
   unknown-name 404; read = `Request::mark_read_only` on the forwarded request; the database
-  mode applies in its context); `/mcp` per principal (`mcp::Directory`); `POST /api/login
+  mode applies in its context); `/mcp` per principal (`mcp::Directory`); `POST /api/ui/login
   {"token"}` (`gs_session` cookie `Max-Age=<the effective session lifetime, else 400 days>;
   HttpOnly; SameSite=Strict; Path=/`, `; Secure` with `public_scheme = "https"`;
-  `router::Modes`) and `POST /api/logout`
+  `router::Modes`) and `POST /api/ui/logout` (and their deprecated `/api/login`/`/api/logout`)
   run before authentication; root `/api/info` minimal for anonymous (`server`, `protocol`,
   `dev`, `experimental`, `uiProfile`, `principal`, `login`), `principal` for everyone; the UI
   files at `/` and `/server-ui/` are public. The console sends the run's operator token

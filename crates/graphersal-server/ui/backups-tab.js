@@ -15,11 +15,11 @@
 
 import { reactive, computed, watch } from 'vue';
 import {
-  serverBackupPath, fetchServerBackup, SERVER_BACKUP_WARNING,
+  apiPath, serverBackupPath, fetchServerBackup, SERVER_BACKUP_WARNING,
   backupRows, restoreOverAction, nameProblem, existingNameProblem, restoredName, NAME_HINT, RESTORE_GRANTS_NOTE, confirmText, outcomeText, outcomeTone, bytesText, realRows, kindHelp, kindCell,
 } from './admin-api.js';
 import {
-  ROOT, headers, admin, list, reload, errorNotice, notify, useFreshData, useSort, SortTh, FormError,
+  ROOT, headers, admin, list, reload, errorNotice, notify, useFreshData, useSort, SortTh, FormError, announceApi,
 } from './shared.js';
 import { downloadBlob } from './databases.js';
 
@@ -34,6 +34,7 @@ export default {
   components: { SortTh, FormError },
   props: { api: { type: Object, required: true }, params: { type: Object, default: () => ({}) } },
   setup(props) {
+    announceApi(props.api);
     const s = reactive({
       name: '', typed: '', list: [], listed: false, error: null, busy: '', restoring: null, target: 'over', newName: '',
       showError: null, backupError: null, restoreError: null,
@@ -41,7 +42,7 @@ export default {
     // The server backup (below the database's backups).
     const sb = reactive({ full: false, busy: false, error: null });
     const withHeaders = Object.keys(headers).length > 0;
-    const serverBackupHref = computed(() => new URL(serverBackupPath({ withDatabases: sb.full }).path, ROOT).href);
+    const serverBackupHref = computed(() => new URL(apiPath('GET', serverBackupPath({ withDatabases: sb.full }).path), ROOT).href);
     function serverBackupStarted() {
       sb.error = null;
       notify({ tone: 'ok', text: 'The server backup is being prepared; the download starts when it is written.' });

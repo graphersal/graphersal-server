@@ -15,7 +15,7 @@
 //!   printed since (the usual start block). A process that exits before, or does not get ready
 //!   within the timeout, is [`ServerError::Service`] with the log's last lines (a server still
 //!   starting after the timeout keeps running; the error says so).
-//! - [`stop`] asks the running server to stop (`POST /api/admin/shutdown` with the operator
+//! - [`stop`] asks the running server to stop (`POST /api/v1/admin/shutdown` with the operator
 //!   token of `server.run`, `book/src/reference/admin_api.md`); the server stops as on Ctrl+C. When the
 //!   server cannot be reached (or is too old to know the route) the fallback on Unix is
 //!   SIGTERM to the pid of `server.run` (the same graceful path); on Windows the error names
@@ -23,7 +23,7 @@
 //!   (a stale `server.run` left by a server that did not stop cleanly is removed, under the
 //!   lock).
 //! - [`status`] tells whether a server holds the directory, and what it answers on
-//!   `GET /api/admin/server` (pid, address, uptime, version, databases, memory). A stale
+//!   `GET /api/v1/admin/server` (pid, address, uptime, version, databases, memory). A stale
 //!   `server.run` (no lock held) is reported, not removed.
 //!
 //! [`stop_with_token`] and [`status_with_token`] do the same through the server's address
@@ -428,12 +428,11 @@ pub fn stop(dir: &Path, timeout: Duration) -> Result<Stopped, ServerError> {
         Err(err) => return Err(err),
     }
     let run = crate::console::server_info(&dir)?;
-    let answer = crate::client::request(
+    let answer = admin_request(
         connectable(run.address),
         crate::console::bearer(&run),
         "POST",
-        "/api/admin/shutdown",
-        None,
+        "shutdown",
     );
     let signalled = match answer {
         Ok((status, _)) if status < 400 => false,
@@ -575,8 +574,7 @@ pub fn stop_with_token(
         });
     };
     let target = connectable(run.address);
-    let pid = match crate::client::request(target, Some(token), "POST", "/api/admin/shutdown", None)
-    {
+    let pid = match admin_request(target, Some(token), "POST", "shutdown") {
         Ok((status, json)) if status < 400 => json
             .get("pid")
             .and_then(Value::as_u64)
@@ -646,15 +644,37 @@ pub fn status(dir: &Path) -> Result<Status, ServerError> {
     })
 }
 
-/// `GET /api/admin/server` of `run`'s server with `token`: the answer, or why there is none.
-fn server_answer(run: &RunInfo, token: Option<&str>) -> (Option<Value>, Option<String>) {
-    match crate::client::request(
-        connectable(run.address),
+/// `method` on the admin endpoint `endpoint` (`server`, `shutdown`) of the server at `target`
+/// with `token`: `/api/v1/admin/<endpoint>`, then the deprecated `/api/admin/<endpoint>` when
+/// that is `404` (a server of 0.3 or before, still running after a binary upgrade).
+fn admin_request(
+    target: SocketAddr,
+    token: Option<&str>,
+    method: &str,
+    endpoint: &str,
+) -> Result<(u16, Value), ServerError> {
+    let answer = crate::client::request(
+        target,
         token,
-        "GET",
-        "/api/admin/server",
+        method,
+        &format!("/api/v1/admin/{endpoint}"),
         None,
-    ) {
+    );
+    match answer {
+        Ok((404, _)) => crate::client::request(
+            target,
+            token,
+            method,
+            &format!("/api/admin/{endpoint}"),
+            None,
+        ),
+        other => other,
+    }
+}
+
+/// `GET /api/v1/admin/server` of `run`'s server with `token`: the answer, or why there is none.
+fn server_answer(run: &RunInfo, token: Option<&str>) -> (Option<Value>, Option<String>) {
+    match admin_request(connectable(run.address), token, "GET", "server") {
         Ok((200, json)) => (Some(json), None),
         Ok((status, json)) => (
             None,
@@ -687,13 +707,7 @@ pub fn status_with_token(
         return Ok(stopped(None, None));
     };
     let run = without_token(run);
-    match crate::client::request(
-        connectable(run.address),
-        Some(token),
-        "GET",
-        "/api/admin/server",
-        None,
-    ) {
+    match admin_request(connectable(run.address), Some(token), "GET", "server") {
         Ok((200, json)) => Ok(Status {
             running: true,
             run: Some(run),

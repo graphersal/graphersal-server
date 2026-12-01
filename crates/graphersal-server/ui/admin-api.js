@@ -8,7 +8,58 @@
 // with `Content-Type: application/json` (unknown fields are refused, so the builders send only
 // the documented ones), errors `{"error": <sentence>, "help"?: <text>}` shown verbatim
 // (`AdminError`). Actions take REAL database names; an alias is changed only through the alias
-// routes. Paths are relative to the server root (the base the client is created with).
+// routes. Paths are relative to the server root (the base the client is created with). The
+// builders name each endpoint by its unversioned path (`api/admin/...`, `api/login`); every
+// request goes out through `apiPath`: at its versioned path (`api/v1/...`, or `api/ui/...` for
+// the endpoints only this UI uses) when the server announces them (`apiPaths` of the root
+// `/api/info`, as graphersal's playground does with an engine's), else at the unversioned path
+// (a server of 0.3 and before).
+
+/** The prefixes the server announced (`setApiPaths`), or null: the unversioned paths. */
+let announced = null;
+
+/**
+ * The prefixes the root `/api/info` announces as `apiPaths` (`{v1: "/api/v1", ui: "/api/ui"}`),
+ * kept for every later request (`apiPath`); anything else (absent, malformed) clears them, so
+ * the requests use the unversioned paths of a server of 0.3 and before. The profile calls it
+ * with `api.info.host` (./shared.js `announceApi`); the modules never fetch the root info.
+ */
+export function setApiPaths(paths) {
+  const ok = paths && typeof paths.v1 === 'string' && typeof paths.ui === 'string' && paths.v1 && paths.ui;
+  announced = ok ? { v1: paths.v1, ui: paths.ui } : null;
+}
+
+/** The announced prefixes (`setApiPaths`), or null. */
+export function announcedApiPaths() {
+  return announced;
+}
+
+/**
+ * The path a request of the builders (`api/<endpoint>`, relative to the root, optionally with a
+ * query) is sent to. With prefixes (`paths`, by default the announced ones: `setApiPaths`) its
+ * versioned form, as the server's table (`src/api_version.rs` `class_of`) places it: the
+ * endpoints only this UI uses below `paths.ui` (the browser login and logout, the settings view
+ * `GET api/admin/databases/<name>/settings`, the MCP profile editor's `api/admin/mcp/builtin`
+ * and `api/admin/mcp/preview`), every other one below `paths.v1` (joined as given; a relative
+ * builder path stays relative, so a proxy prefix keeps working). Without prefixes, `api/info`
+ * (the version-neutral discovery endpoint), a path already versioned and a path outside `api/`:
+ * unchanged.
+ */
+export function apiPath(method, path, paths = announced) {
+  if (!paths) return path;
+  const m = /^(\/?)api\/([^?#]*)(.*)$/.exec(String(path));
+  if (!m) return path;
+  const [, lead, endpoint, rest] = m;
+  if (endpoint === 'info' || endpoint.startsWith('v1/') || endpoint.startsWith('ui/')) return path;
+  const segs = endpoint.replace(/\/$/, '').split('/');
+  const verb = String(method || 'GET').toUpperCase();
+  const ui = (segs.length === 1 && (segs[0] === 'login' || segs[0] === 'logout'))
+    || (segs.length === 3 && segs[0] === 'admin' && segs[1] === 'mcp' && (segs[2] === 'builtin' || segs[2] === 'preview'))
+    || (segs.length === 4 && segs[0] === 'admin' && segs[1] === 'databases' && segs[2] !== '' && segs[3] === 'settings'
+      && (verb === 'GET' || verb === 'HEAD'));
+  const prefix = String(ui ? paths.ui : paths.v1).replace(/^\/+/, '').replace(/\/+$/, '');
+  return `${lead}${prefix}/${endpoint}${rest}`;
+}
 
 /**
  * The rule of a NEW database, alias or user name, mirrored from the server's `names` module
@@ -283,7 +334,7 @@ export async function sendAdmin({ base, fetch, headers = {}, onRefusal = null },
   if (typeof request.ifMatch === 'string' && request.ifMatch) init.headers['If-Match'] = `"${request.ifMatch}"`;
   let r;
   try {
-    r = await fetch(new URL(request.path, base), init);
+    r = await fetch(new URL(apiPath(request.method, request.path), base), init);
   } catch (err) {
     throw new AdminError(`The server could not be reached: ${err && err.message ? err.message : err}`);
   }
@@ -1032,7 +1083,7 @@ export async function fetchServerBackup({ base, fetch = globalThis.fetch, header
   const target = serverBackupPath({ withDatabases });
   let r;
   try {
-    r = await fetch(new URL(target.path, base).href, { cache: 'no-store', headers: { ...headers } });
+    r = await fetch(new URL(apiPath('GET', target.path), base).href, { cache: 'no-store', headers: { ...headers } });
   } catch (err) {
     throw new AdminError(`The server could not be reached: ${err && err.message ? err.message : err}`);
   }
@@ -1208,7 +1259,7 @@ export function uploadImport({ base, headers = {}, XHR = globalThis.XMLHttpReque
       return;
     }
     xhr = new XHR();
-    xhr.open('POST', String(new URL(upload.path, base)));
+    xhr.open('POST', String(new URL(apiPath('POST', upload.path), base)));
     for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
     xhr.setRequestHeader('Accept', 'application/json');
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');

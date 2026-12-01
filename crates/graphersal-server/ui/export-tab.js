@@ -12,16 +12,17 @@
 // (./shared.js `useFreshData`; the chosen options stay).
 
 import { reactive, computed, watch } from 'vue';
-import { exportPath, parseAdminError, AdminError, realRows, transferActions } from './admin-api.js';
+import { apiPath, exportPath, parseAdminError, AdminError, realRows, transferActions } from './admin-api.js';
 import { downloadBlob } from './databases.js';
 import {
-  ROOT, headers, list, reload, notify, useFreshData, FormError,
+  ROOT, headers, list, reload, notify, useFreshData, FormError, announceApi,
 } from './shared.js';
 
 export default {
   components: { FormError },
   props: { api: { type: Object, required: true }, params: { type: Object, default: () => ({}) } },
   setup(props) {
+    announceApi(props.api);
     const s = reactive({ name: '', models: true, materialize: false, busy: false, error: null });
     const rows = computed(() => realRows(list.rows));
     const row = computed(() => rows.value.find((r) => r.name === s.name) || null);
@@ -29,7 +30,7 @@ export default {
     const allowed = computed(() => (row.value ? transferActions(row.value).export : { enabled: false, title: '' }));
     const withHeaders = Object.keys(headers).length > 0;
     const target = computed(() => exportPath(s.name, { models: s.models, materialize: s.materialize, layer: layer.value }));
-    const href = computed(() => new URL(target.value.path, ROOT).href);
+    const href = computed(() => new URL(apiPath('GET', target.value.path), ROOT).href);
     // A layer snapshot never carries models: the box applies only to a full snapshot.
     const modelsApply = computed(() => !layer.value || s.materialize);
 

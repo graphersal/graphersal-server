@@ -17,7 +17,7 @@ import { menuPlacement, menuKeyIndex } from './menu.js';
 import {
   sortRows, toggleSort, sortMark, ariaSort, loadSort, saveSort,
 } from './sort.js';
-import { createAdmin, sendAdmin, refusalNotice } from './admin-api.js';
+import { createAdmin, sendAdmin, refusalNotice, setApiPaths } from './admin-api.js';
 import {
   accessRequest, loginHref, principalOf, refusalAction, rootHref,
 } from './access-api.js';
@@ -43,6 +43,17 @@ export async function readServerState() {
   } finally {
     serverState.read = true;
   }
+}
+
+/**
+ * Takes the API's prefixes from the root info the playground hands every profile module
+ * (`api.info.host` `apiPaths`): with them every request goes to `api/v1/...` or `api/ui/...`
+ * (./admin-api.js `apiPath`), without them (a server of 0.3 and before) to the unversioned
+ * paths. Every tab and the header call it in their set-up.
+ */
+export function announceApi(api) {
+  const host = api && api.info && api.info.host;
+  setApiPaths(host && typeof host === 'object' ? host.apiPaths : null);
 }
 
 /** The server root: the profile's files are served under `<root>/server-ui/`. Relative, so a

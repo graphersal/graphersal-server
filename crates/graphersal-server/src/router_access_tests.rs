@@ -3790,75 +3790,6 @@ fn normalized(path: &str) -> String {
 }
 
 #[test]
-fn every_route_of_the_router_and_the_admin_api_is_described() {
-    let fx = fixture("openapi-routes");
-    let admin_sources = [
-        include_str!("admin_api.rs"),
-        include_str!("admin_api_users.rs"),
-        include_str!("admin_api_mcp.rs"),
-        include_str!("admin_api_settings.rs"),
-        include_str!("admin_api_config.rs"),
-        include_str!("admin_api_damage.rs"),
-        include_str!("control.rs"),
-    ];
-    let root_sources = [
-        include_str!("router.rs"),
-        include_str!("user_api.rs"),
-        include_str!("mcp.rs"),
-        include_str!("openapi.rs"),
-    ];
-    let mut candidates = BTreeSet::new();
-    for source in admin_sources {
-        for path in route_candidates(source) {
-            candidates.insert(format!("/api/admin/{path}"));
-        }
-    }
-    for source in root_sources {
-        candidates.extend(root_candidates(source));
-    }
-    // The lifecycle's probes (graphersal_serve::Server::probe).
-    candidates.extend(["/healthz".to_string(), "/readyz".to_string()]);
-    let methods = [Method::Get, Method::Post, Method::Put, Method::Delete];
-    let mut handled = BTreeSet::new();
-    for path in &candidates {
-        // Not REST (MCP), or a database's mount (its own description, tested above).
-        if path == "/mcp" || path.starts_with("/db/") || path == "/" {
-            continue;
-        }
-        let url = path.replace("{}", "zz-none");
-        for method in &methods {
-            if handles(&fx, method, &url) {
-                handled.insert(format!("{} {}", method.as_str(), normalized(path)));
-            }
-        }
-    }
-    let spec = crate::openapi::server_spec("http://127.0.0.1:8484").unwrap();
-    let described: BTreeSet<String> = crate::openapi::tests::operations(&spec)
-        .into_iter()
-        .filter(|(_, path, _)| !path.starts_with("/db/"))
-        .map(|(method, path, _)| format!("{} {}", method.to_ascii_uppercase(), normalized(&path)))
-        .collect();
-    let undescribed: Vec<&String> = handled.difference(&described).collect();
-    let unrouted: Vec<&String> = described.difference(&handled).collect();
-    assert!(
-        undescribed.is_empty(),
-        "routes missing in openapi/server.json: {undescribed:#?}"
-    );
-    assert!(
-        unrouted.is_empty(),
-        "described in openapi/server.json but not routed (or not found by the scan): \
-         {unrouted:#?}"
-    );
-    assert!(
-        handled.len() > 50,
-        "the scan found {} routes",
-        handled.len()
-    );
-    // The database description's route is answered (the mount's own test checks it fully).
-    assert!(spec["paths"]["/db/{name}/openapi.json"]["get"].is_object());
-}
-
-#[test]
 fn server_settings_are_for_admins_audited_and_based_on_the_files_revision() {
     let fx = fixture("access-config");
     let alice = Who::Bearer(&fx.alice);
@@ -5525,3 +5456,6 @@ fn attaching_a_model_to_a_database_is_for_admins_only() {
     assert_eq!(refused.status(), 404, "{}", json_of(&refused));
     assert!(fx.loader.registry().get("n").is_err());
 }
+
+#[path = "api_version_tests.rs"]
+mod api_version_tests;

@@ -280,6 +280,6 @@ The database may be loaded. Through a running server, the console streams the do
 
 ## Running queries
 
-The Runs tab, and `GET /api/admin/runs`, list the queries that wait or run on every loaded
+The Runs tab, and `GET /api/v1/admin/runs`, list the queries that wait or run on every loaded
 database, whatever their client, with a Stop button per run ([Runs](../reference/admin_api.md#runs)).
 It is for admins only: an admin sees every client's query texts.

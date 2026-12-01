@@ -33,7 +33,7 @@ import { realRows, BASE_IS_FROZEN } from './admin-api.js';
 import ServerSettings from './server-settings-view.js';
 import { newDatabaseText } from './server-settings-api.js';
 import {
-  admin, list, reload, requestOptions, errorNotice, notify, noticeClass, useFreshData, useSort, SortTh, FormError,
+  admin, list, reload, requestOptions, errorNotice, notify, noticeClass, useFreshData, useSort, SortTh, FormError, announceApi,
 } from './shared.js';
 
 /** The settings client (model: ./settings-api.js). */
@@ -73,6 +73,7 @@ export default {
   components: { SortTh, FormError, ServerSettings },
   props: { api: { type: Object, required: true }, params: { type: Object, default: () => ({}) } },
   setup(props) {
+    announceApi(props.api);
     const s = reactive({
       name: '', picked: '', answer: null, revision: '', read: false, error: null, busy: '',
       description: '', editingDescription: false, edits: {}, formErrors: {}, tick: 0,

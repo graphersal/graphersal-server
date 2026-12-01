@@ -6,7 +6,7 @@ the server (or fails the database) instead of being ignored.
 
 | File | Written by | Read |
 |---|---|---|
-| `server.toml` | you (`init` writes a commented file with the defaults, or yours: `init --config FILE --set KEY=VALUE`), and the server (`config set`, the web UI's Settings, `PUT /api/admin/config`) | at start, some keys at every create, upload or load; some changed at runtime |
+| `server.toml` | you (`init` writes a commented file with the defaults, or yours: `init --config FILE --set KEY=VALUE`), and the server (`config set`, the web UI's Settings, `PUT /api/v1/admin/config`) | at start, some keys at every create, upload or load; some changed at runtime |
 | `access.toml` | the server and the console (`user ...`, the Users tab, the admin API) | at start, then kept in memory |
 | `aliases.toml` | the server (`db alias ...`, the Databases tab, the admin API) | at start, then kept in memory |
 | `mcp.toml` | the server (`mcp ...`, the MCP tab, the admin API) | at start, then kept in memory |
@@ -38,7 +38,7 @@ read_only = false           # its first read_only flag (changeable per database)
 # durability = "every-commit"   # its first journal durability (changeable per database)
 
 [limits]
-upload_bytes = 4294967296   # the largest import upload (POST /api/admin/import), 4 GiB
+upload_bytes = 4294967296   # the largest import upload (POST /api/v1/admin/import), 4 GiB
 max_connections = 256       # open connections served at once (one more: 503 + Retry-After)
 header_timeout_secs = 30    # a request's head must arrive within this
 idle_timeout_secs = 60      # a connection without a running request is closed after this
@@ -72,10 +72,10 @@ public_scheme = "http"      # "https" when a reverse proxy ends TLS (Secure logi
 
 The **Read** column says when the server reads a key, and so when a change applies. A change
 made through the admin API (the web UI's Settings tab, `graphersal-server config set` with a
-running server, `PUT /api/admin/config`) is applied at once where the column says
+running server, `PUT /api/v1/admin/config`) is applied at once where the column says
 **live** (the query limits: every loaded database's runs that start afterwards; a run already
 going keeps its limits); a **restart** key is saved and listed as *restart pending* (the
-Settings tab, the top bar's badge, `config get`, `status`, `GET /api/admin/server`) until the
+Settings tab, the top bar's badge, `config get`, `status`, `GET /api/v1/admin/server`) until the
 next start; **create** keys apply to the next new database. A hand edit of the file applies at
 the next start (or, for create keys, when they are read; for the query limits at a database's
 next load).
@@ -119,7 +119,7 @@ Every key can be changed without editing the file by hand: the web UI's Settings
 (server.toml)" in its picker; "Server defaults" for the `[defaults]` and `[limits.query]`
 every database inherits), `graphersal-server config set KEY VALUE --dir DIR` (offline on the
 directory, or through its running server like the `db` commands; `config unset KEY` back to
-the default, `config get [KEY]`, `config check [FILE]`) and `PUT /api/admin/config`. Keys are
+the default, `config get [KEY]`, `config check [FILE]`) and `PUT /api/v1/admin/config`. Keys are
 named with dots (`limits.upload_bytes`, `limits.query.timeout_ms`, `http.allowed_hosts`). A
 change is:
 
@@ -169,7 +169,7 @@ browser sessions: a new login ends that user's oldest. The logout clears the coo
 `[limits.query]` here applies to every database; a database's `database.toml`
 may carry its own `[limits.query]`, whose keys win one by one (`0` there lifts a global limit
 for that database; set or cleared at runtime with `graphersal-server db set NAME limit KEY
-VALUE|--clear`, `PUT /api/admin/databases/<name>/settings` or the web UI's Settings
+VALUE|--clear`, `PUT /api/v1/admin/databases/<name>/settings` or the web UI's Settings
 tab). Both files are read again whenever a database is loaded and whenever a limit changes
 through the server (a database's settings, `config set limits.query.*`): the change applies at
 once to a loaded database's runs that start afterwards (a run already going keeps its limits).
@@ -228,14 +228,14 @@ current = "acme-2026.3"
 ```
 
 Aliases and database names share one namespace. `/db/<alias>/...` and the MCP endpoint resolve
-an alias on every request, so a flip (`PUT /api/admin/aliases/<alias>`) takes effect at once. A
-rename (`POST /api/admin/aliases/<alias>/rename`) rewrites the file in one atomic step. An
+an alias on every request, so a flip (`PUT /api/v1/admin/aliases/<alias>`) takes effect at once. A
+rename (`POST /api/v1/admin/aliases/<alias>/rename`) rewrites the file in one atomic step. An
 alias whose target is missing is dropped at start and reported in the listing's `problems`.
 
 ## `mcp.toml`
 
 The runtime switches of the MCP endpoints ([MCP](../guide/mcp.md#switches-at-runtime-the-mcp-tab-mcptoml)),
-written by the server (the web UI's MCP tab, `PUT /api/admin/mcp...`, `graphersal-server mcp
+written by the server (the web UI's MCP tab, `PUT /api/v1/admin/mcp...`, `graphersal-server mcp
 ...`), whole and atomically. `init` writes it with `enabled = false` and `expose_new = false`:
 a new server offers nothing to MCP. A missing file (a server directory made by an older
 version) means MCP on, every database offered, new names hidden, nothing forced read-only. A
@@ -321,8 +321,8 @@ max_traversers = 0               # 0: no limit here, whatever server.toml says
 | `read_only` | `false` | writes through the database's API and MCP endpoint are refused; a base is always read-only |
 | `created` | none | the creation time (UTC, RFC 3339) |
 | `description` | `""` | free text, one line (the settings change refuses line breaks and control characters, at most 1000 characters) |
-| `[limits.query] ...` | none (`server.toml`'s) | the database's own query limits, the same keys as `server.toml`'s `[limits.query]`; each key set here wins over the global one. Read at every load and at every limit change through the server, so a change applies at once to a loaded database's new runs (a hand edit at the next load). Set or cleared at runtime by the settings change (`db set NAME limit KEY VALUE\|--clear`, `PUT /api/admin/databases/<name>/settings`, the Settings tab; validated like this file); may also be edited by hand while the server runs (every other rewrite of the file keeps the file's limits). `[limits]` holds only `query`: the memory ceiling is server-wide |
-| `durability` | `"every-commit"` | when the database's journal (WAL) is synced to disk: `"every-commit"` (every commit, before it returns), `"os"` (never explicitly: the operating system writes it) or `"interval-<ms>"` (at a commit when at least `<ms>` milliseconds passed since the last sync; `<ms>` from 1 to 3600000). Read when the database is loaded: a change (`db set NAME durability MODE`, `PUT /api/admin/databases/<name>/settings`, the Settings tab) is written at once and applies at the next load; `db info` and the settings show the mode a loaded database runs with and that a reload is needed. Not written when it is the default. A base ignores it and the settings change refuses another mode for it (its Store is never opened for writing). What each mode may lose in a crash: [Journal Durability](../guide/durability.md) |
+| `[limits.query] ...` | none (`server.toml`'s) | the database's own query limits, the same keys as `server.toml`'s `[limits.query]`; each key set here wins over the global one. Read at every load and at every limit change through the server, so a change applies at once to a loaded database's new runs (a hand edit at the next load). Set or cleared at runtime by the settings change (`db set NAME limit KEY VALUE\|--clear`, `PUT /api/v1/admin/databases/<name>/settings`, the Settings tab; validated like this file); may also be edited by hand while the server runs (every other rewrite of the file keeps the file's limits). `[limits]` holds only `query`: the memory ceiling is server-wide |
+| `durability` | `"every-commit"` | when the database's journal (WAL) is synced to disk: `"every-commit"` (every commit, before it returns), `"os"` (never explicitly: the operating system writes it) or `"interval-<ms>"` (at a commit when at least `<ms>` milliseconds passed since the last sync; `<ms>` from 1 to 3600000). Read when the database is loaded: a change (`db set NAME durability MODE`, `PUT /api/v1/admin/databases/<name>/settings`, the Settings tab) is written at once and applies at the next load; `db info` and the settings show the mode a loaded database runs with and that a reload is needed. Not written when it is the default. A base ignores it and the settings change refuses another mode for it (its Store is never opened for writing). What each mode may lose in a crash: [Journal Durability](../guide/durability.md) |
 | `needs_model` | none | the repository of an embedding model the database's Store names but does not hold, set by an import whose source names a model that `models/` lacks too (one `models/` holds is taken from there at the import): the database is listed as `needs-model` and cannot load until `models add <repo>` (the marker is removed then, or by the first successful load) |
 
 Unknown keys are an error (the database is listed `failed`). The server writes the file
@@ -357,5 +357,5 @@ last user. A base that layers name cannot be deleted, replaced by a restore or m
   root.
 - **The import inbox** (`imports/`): files put there by any means (scp, a mounted volume) are
   imported by an admin by name (`import DIR --inbox FILE`, the Import tab,
-  `POST /api/admin/import {"inbox"}`). The inbox is flat, and a link leading outside it is
+  `POST /api/v1/admin/import {"inbox"}`). The inbox is flat, and a link leading outside it is
   refused. The source path form (`{"path"}`) is admin-only as well.

@@ -39,7 +39,7 @@ done
 URL="http://127.0.0.1:$PORT"
 # Wait until both databases are loaded (auto-load).
 for _ in $(seq 1 120); do
-  states=$(curl -s -H "Authorization: Bearer $ADMIN" "$URL/api/admin/databases" |
+  states=$(curl -s -H "Authorization: Bearer $ADMIN" "$URL/api/v1/admin/databases" |
     python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(" ".join(e["state"] for e in d["databases"]))' 2>/dev/null || true)
   [ "$states" = "loaded loaded" ] && break
   sleep 0.5

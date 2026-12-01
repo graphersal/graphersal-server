@@ -1,0 +1,1193 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "graphersal-server UI-internal HTTP endpoints (NOT A PUBLIC API, EXPERIMENTAL)",
+    "version": "0.0.0",
+    "summary": "Endpoints only graphersal-server's own web UI uses: not a public API, may change in any release without backward compatibility.",
+    "description": "**NOT A PUBLIC API.** These endpoints serve only graphersal-server's own web UI (the admin tabs and the sign-in page served at `/`) and its console: the browser login and logout (a browser session cookie; every other client sends `Authorization: Bearer <token>` and never needs them), the settings screen's aggregated view of a database, the MCP profile editor's built-in texts and preview. They live under `/api/ui/` (unversioned) and may change or disappear in ANY release, minor or patch, without a deprecation window and without backward compatibility; every operation carries `x-internal: true`. Do not build a client on them: the public API is `/openapi.json` (`/api/v1/`). The former `/api/...` paths of these endpoints are still answered as deprecated aliases (listed here with `deprecated: true`) until the UI no longer needs them; nothing about them is promised.\n\nSecurity, conventions and the checks every request passes: as in `/openapi.json`.",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
+    "x-experimental": true,
+    "x-internal": true
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8484",
+      "description": "Replaced by the URL the request came to (or the one `graphersal-server openapi` was given)."
+    }
+  ],
+  "tags": [
+    {
+      "name": "meta",
+      "description": "The API descriptions."
+    },
+    {
+      "name": "session",
+      "description": "Login, logout, the caller and its databases."
+    },
+    {
+      "name": "databases",
+      "description": "Admin: create, list, load, settings."
+    },
+    {
+      "name": "mcp",
+      "description": "Admin: the MCP switches and usage."
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "sessionCookie": []
+    }
+  ],
+  "paths": {
+    "/openapi-ui.json": {
+      "get": {
+        "operationId": "getServerUiOpenapi",
+        "summary": "This description (UI-internal)",
+        "description": "The OpenAPI description of the endpoints only the server's own UI uses (this document; not a public API), `servers` set to the URL the request came to. Public: it carries no data.",
+        "x-internal": true,
+        "tags": [
+          "meta"
+        ],
+        "x-graphersal-access": "public",
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "The OpenAPI 3.1 document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/HostRefused"
+          }
+        }
+      }
+    },
+    "/api/ui/openapi.json": {
+      "get": {
+        "operationId": "getServerUiOpenapiUnderUi",
+        "summary": "This description (under /api/ui)",
+        "description": "The same as `/openapi-ui.json`.",
+        "x-internal": true,
+        "tags": [
+          "meta"
+        ],
+        "x-graphersal-access": "public",
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "The OpenAPI 3.1 document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/HostRefused"
+          }
+        }
+      }
+    },
+    "/api/ui/login": {
+      "post": {
+        "operationId": "postLogin",
+        "summary": "Browser login",
+        "description": "Starts a browser session for a user token: the answer sets the cookie `gs_session` (`HttpOnly; SameSite=Strict; Path=/`, `Max-Age` = the session lifetime, `[sessions] lifetime_secs` (default 30 days; 400 days with `0`); `Secure` with `public_scheme = \"https\"`). Clients that are not browsers send `Authorization: Bearer <token>` instead and never need this. Runs before authentication: a stale cookie does not block it.",
+        "x-internal": true,
+        "tags": [
+          "session"
+        ],
+        "x-graphersal-access": "public",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "The user token (64 hex digits)."
+                  }
+                },
+                "required": [
+                  "token"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Logged in; `Set-Cookie: gs_session=...`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "principal": {
+                      "$ref": "#/components/schemas/Principal"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/BadCredentials"
+          },
+          "403": {
+            "$ref": "#/components/responses/HostRefused"
+          },
+          "405": {
+            "$ref": "#/components/responses/NotAllowed"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/login": {
+      "post": {
+        "operationId": "postLoginDeprecated",
+        "summary": "Browser login (deprecated alias)",
+        "description": "**Deprecated alias** of `POST /api/ui/login` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/ui/login`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/ui/login>; rel=\"successor-version\"`. Call `/api/ui/login` instead.\n\nStarts a browser session for a user token: the answer sets the cookie `gs_session` (`HttpOnly; SameSite=Strict; Path=/`, `Max-Age` = the session lifetime, `[sessions] lifetime_secs` (default 30 days; 400 days with `0`); `Secure` with `public_scheme = \"https\"`). Clients that are not browsers send `Authorization: Bearer <token>` instead and never need this. Runs before authentication: a stale cookie does not block it.",
+        "deprecated": true,
+        "x-deprecated-since": "0.4.0",
+        "x-replacement": "/api/ui/login",
+        "x-internal": true,
+        "tags": [
+          "session"
+        ],
+        "x-graphersal-access": "public",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "The user token (64 hex digits)."
+                  }
+                },
+                "required": [
+                  "token"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Logged in; `Set-Cookie: gs_session=...`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "principal": {
+                      "$ref": "#/components/schemas/Principal"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/BadCredentials"
+          },
+          "403": {
+            "$ref": "#/components/responses/HostRefused"
+          },
+          "405": {
+            "$ref": "#/components/responses/NotAllowed"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/ui/logout": {
+      "post": {
+        "operationId": "postLogout",
+        "summary": "Browser logout",
+        "description": "Ends the browser session of the request's `gs_session` cookie (if any) and clears the cookie (`Max-Age=0`). `loggedOut: false`: there was no live session.",
+        "x-internal": true,
+        "tags": [
+          "session"
+        ],
+        "x-graphersal-access": "public",
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Logged out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "loggedOut": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/HostRefused"
+          },
+          "405": {
+            "$ref": "#/components/responses/NotAllowed"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/logout": {
+      "post": {
+        "operationId": "postLogoutDeprecated",
+        "summary": "Browser logout (deprecated alias)",
+        "description": "**Deprecated alias** of `POST /api/ui/logout` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/ui/logout`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/ui/logout>; rel=\"successor-version\"`. Call `/api/ui/logout` instead.\n\nEnds the browser session of the request's `gs_session` cookie (if any) and clears the cookie (`Max-Age=0`). `loggedOut: false`: there was no live session.",
+        "deprecated": true,
+        "x-deprecated-since": "0.4.0",
+        "x-replacement": "/api/ui/logout",
+        "x-internal": true,
+        "tags": [
+          "session"
+        ],
+        "x-graphersal-access": "public",
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Logged out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "loggedOut": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/HostRefused"
+          },
+          "405": {
+            "$ref": "#/components/responses/NotAllowed"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/ui/admin/databases/{name}/settings": {
+      "get": {
+        "operationId": "getSettings",
+        "summary": "Everything about a database",
+        "description": "The Database settings view: the row, aliases, layers, query limits (override, server default, effective, in effect), MCP rows, grants that reach it, admins, backups, the Store's creation parameters, recovery. `{name}` may be an alias (`requested`). `ETag`: its `revision`.",
+        "x-internal": true,
+        "tags": [
+          "databases"
+        ],
+        "x-graphersal-access": "admin",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A database's name or an alias (an alias answers its database's row)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/HostRefused"
+          },
+          "404": {
+            "$ref": "#/components/responses/AdminNotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/admin/databases/{name}/settings": {
+      "get": {
+        "operationId": "getSettingsDeprecated",
+        "summary": "Everything about a database (deprecated alias)",
+        "description": "**Deprecated alias** of `GET /api/ui/admin/databases/{name}/settings` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/ui/admin/databases/{name}/settings`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/ui/admin/databases/{name}/settings>; rel=\"successor-version\"`. Call `/api/ui/admin/databases/{name}/settings` instead.\n\nThe Database settings view: the row, aliases, layers, query limits (override, server default, effective, in effect), MCP rows, grants that reach it, admins, backups, the Store's creation parameters, recovery. `{name}` may be an alias (`requested`). `ETag`: its `revision`.",
+        "deprecated": true,
+        "x-deprecated-since": "0.4.0",
+        "x-replacement": "/api/ui/admin/databases/{name}/settings",
+        "x-internal": true,
+        "tags": [
+          "databases"
+        ],
+        "x-graphersal-access": "admin",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A database's name or an alias (an alias answers its database's row)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/HostRefused"
+          },
+          "404": {
+            "$ref": "#/components/responses/AdminNotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/ui/admin/mcp/builtin": {
+      "get": {
+        "operationId": "getMcpBuiltin",
+        "summary": "The built-in MCP texts",
+        "description": "What a profile starts from: graphersal-mcp's built-in instructions, every built-in tool with its description (and the one a reader gets), the resources, the server name and the limits.",
+        "x-internal": true,
+        "tags": [
+          "mcp"
+        ],
+        "x-graphersal-access": "admin",
+        "responses": {
+          "200": {
+            "description": "The built-in texts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpBuiltin"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/HostRefused"
+          },
+          "404": {
+            "$ref": "#/components/responses/AdminNotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/admin/mcp/builtin": {
+      "get": {
+        "operationId": "getMcpBuiltinDeprecated",
+        "summary": "The built-in MCP texts (deprecated alias)",
+        "description": "**Deprecated alias** of `GET /api/ui/admin/mcp/builtin` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/ui/admin/mcp/builtin`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/ui/admin/mcp/builtin>; rel=\"successor-version\"`. Call `/api/ui/admin/mcp/builtin` instead.\n\nWhat a profile starts from: graphersal-mcp's built-in instructions, every built-in tool with its description (and the one a reader gets), the resources, the server name and the limits.",
+        "deprecated": true,
+        "x-deprecated-since": "0.4.0",
+        "x-replacement": "/api/ui/admin/mcp/builtin",
+        "x-internal": true,
+        "tags": [
+          "mcp"
+        ],
+        "x-graphersal-access": "admin",
+        "responses": {
+          "200": {
+            "description": "The built-in texts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpBuiltin"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/HostRefused"
+          },
+          "404": {
+            "$ref": "#/components/responses/AdminNotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/ui/admin/mcp/preview": {
+      "post": {
+        "operationId": "previewMcpProfile",
+        "summary": "What an agent sees",
+        "description": "Runs graphersal-mcp's own `initialize`, `tools/list` and `resources/list` for a profile (absent: the name's effective one; null: the built-in one) on the database's context when it is loaded (else an empty graph), at a level (`read` or `write`), or for `/mcp` (`endpoint` `server`). With a `name` the answer's `directoryBlock` is the text \"Instructions for this database\" that `/mcp` gives a caller at that level after `use_graph` (the previewed profile in place of the name's own, or of the server default for `server`). Nothing is saved.",
+        "x-internal": true,
+        "tags": [
+          "mcp"
+        ],
+        "x-graphersal-access": "admin",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "profile": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/McpProfile"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "endpoint": {
+                    "enum": [
+                      "database",
+                      "server"
+                    ]
+                  },
+                  "level": {
+                    "enum": [
+                      "read",
+                      "write"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What an agent sees.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/HostRefused"
+          },
+          "404": {
+            "$ref": "#/components/responses/AdminNotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/admin/mcp/preview": {
+      "post": {
+        "operationId": "previewMcpProfileDeprecated",
+        "summary": "What an agent sees (deprecated alias)",
+        "description": "**Deprecated alias** of `POST /api/ui/admin/mcp/preview` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/ui/admin/mcp/preview`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/ui/admin/mcp/preview>; rel=\"successor-version\"`. Call `/api/ui/admin/mcp/preview` instead.\n\nRuns graphersal-mcp's own `initialize`, `tools/list` and `resources/list` for a profile (absent: the name's effective one; null: the built-in one) on the database's context when it is loaded (else an empty graph), at a level (`read` or `write`), or for `/mcp` (`endpoint` `server`). With a `name` the answer's `directoryBlock` is the text \"Instructions for this database\" that `/mcp` gives a caller at that level after `use_graph` (the previewed profile in place of the name's own, or of the server default for `server`). Nothing is saved.",
+        "deprecated": true,
+        "x-deprecated-since": "0.4.0",
+        "x-replacement": "/api/ui/admin/mcp/preview",
+        "x-internal": true,
+        "tags": [
+          "mcp"
+        ],
+        "x-graphersal-access": "admin",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "profile": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/McpProfile"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "endpoint": {
+                    "enum": [
+                      "database",
+                      "server"
+                    ]
+                  },
+                  "level": {
+                    "enum": [
+                      "read",
+                      "write"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What an agent sees.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/HostRefused"
+          },
+          "404": {
+            "$ref": "#/components/responses/AdminNotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "A user token: 64 hex digits (256 random bits), shown once by `graphersal-server user add` / `user token` or the admin API. The console's operator token (`server.run`) works the same."
+      },
+      "sessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "gs_session",
+        "description": "The browser session cookie `POST /api/ui/login` sets (HttpOnly, SameSite=Strict)."
+      }
+    },
+    "headers": {
+      "ETag": {
+        "description": "`\"<revision>\"`: send it back as `If-Match`.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "An invalid name, body, query or schema.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "No credentials (`{\"error\", \"login\": \"/\"}`, `WWW-Authenticate: Bearer`), or a token nobody holds.",
+        "headers": {
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Unauthorized"
+            }
+          }
+        }
+      },
+      "BadCredentials": {
+        "description": "A token nobody holds, or an ended session cookie (cleared with the answer). Never answered as anonymous.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Unauthorized"
+            }
+          }
+        }
+      },
+      "AdminNotFound": {
+        "description": "No such database, alias, user, model or backup; or the caller is logged in without the admin role (the admin API does not exist for it).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotAllowed": {
+        "description": "The method is not allowed on this path.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "TooLarge": {
+        "description": "The body is larger than allowed.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "HostRefused": {
+        "description": "A `Host` the server does not answer to, or an `Origin` of another site.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Failure": {
+        "description": "A Store or file operation failed.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Unavailable": {
+        "description": "The server is starting or stopping; retry (`Retry-After: 1`).",
+        "headers": {
+          "Retry-After": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "What went wrong, in one sentence."
+          },
+          "help": {
+            "type": "string",
+            "description": "What to do."
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "Unauthorized": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string",
+            "description": "The login page (`/`)."
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "Principal": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`user:<name>`, `operator`, `everyone`, or null (anonymous)."
+          },
+          "kind": {
+            "enum": [
+              "user",
+              "operator",
+              "everyone",
+              "anonymous"
+            ]
+          },
+          "admin": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Entry": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The database's name (an alias row: the alias)."
+          },
+          "state": {
+            "enum": [
+              "unloaded",
+              "loading",
+              "loaded",
+              "needs-model",
+              "failed",
+              "maintenance"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "plain",
+              "layer"
+            ]
+          },
+          "role": {
+            "enum": [
+              "normal",
+              "base"
+            ]
+          },
+          "readOnly": {
+            "type": "boolean"
+          },
+          "autoLoad": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "base": {
+            "type": "string",
+            "description": "A layer's base."
+          },
+          "created": {
+            "type": "string",
+            "description": "UTC, RFC 3339."
+          },
+          "reason": {
+            "type": "string"
+          },
+          "damage": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "aliasOf": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "integer"
+          },
+          "memoryBytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "sharedMemoryBytes": {
+            "type": "integer"
+          },
+          "pooled": {
+            "type": "boolean"
+          },
+          "pooledBy": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "linkWarning": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string",
+            "description": "Of its `database.toml`: send it with a settings change."
+          },
+          "leftoverGrantsRemoved": {
+            "type": "integer",
+            "description": "Grants left on a NEW name, removed first (absent when none)."
+          }
+        },
+        "required": [
+          "name",
+          "state"
+        ],
+        "description": "One database (listing rows and most actions' answers); see `book/src/reference/admin_api.md` \"Entry\"."
+      },
+      "Settings": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "requested": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "database": {
+            "$ref": "#/components/schemas/Entry"
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "layers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "limits": {
+            "type": "object"
+          },
+          "durability": {
+            "type": "object",
+            "description": "The journal durability: `value` (database.toml's mode), `loaded`, `inEffect` (the mode the loaded Store was opened with, else null), `reloadNeeded`, `applies`, `maxIntervalMs`, `locked` (a base), `help`.",
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "loaded": {
+                "type": "boolean"
+              },
+              "inEffect": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reloadNeeded": {
+                "type": "boolean"
+              },
+              "applies": {
+                "type": "string"
+              },
+              "maxIntervalMs": {
+                "type": "integer"
+              },
+              "locked": {
+                "type": "boolean"
+              },
+              "help": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "mcp": {
+            "type": "object"
+          },
+          "grants": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "admins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "backups": {
+            "type": "object"
+          },
+          "store": {
+            "type": "object"
+          },
+          "storeError": {
+            "type": "string"
+          },
+          "recovery": {
+            "type": "object"
+          },
+          "serverDefaults": {
+            "type": "object",
+            "description": "What a new database starts with: `autoLoad`, `readOnly`, `durability`, `chunkBytes`, `damagePolicy` (`server.toml [defaults]`), `mcpExposeNew` (`mcp.toml`); or `{error}`."
+          }
+        },
+        "required": [
+          "name",
+          "revision"
+        ]
+      },
+      "McpProfile": {
+        "type": "object",
+        "description": "An MCP profile: the JSON of graphersal's `--mcp-config` file (`tools.include`/`exclude`/`overrides`, `instructions {mode, text}`, `saved_query_tools`, `resources`, `server_name`, `server_title`, `answer_limit_chars`, `descriptions`; keys starting with `_` are comments), the instructions inline (an instructions `file` is refused).",
+        "additionalProperties": true
+      },
+      "McpBuiltin": {
+        "type": "object",
+        "properties": {
+          "instructions": {
+            "type": "string"
+          },
+          "directoryInstructions": {
+            "type": "string"
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "resources": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "serverName": {
+            "type": "string"
+          },
+          "serverTitle": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "answerLimitChars": {
+            "type": "integer"
+          },
+          "minAnswerChars": {
+            "type": "integer"
+          },
+          "maxInstructionsChars": {
+            "type": "integer"
+          }
+        }
+      },
+      "McpPreview": {
+        "type": "object",
+        "properties": {
+          "instructions": {
+            "type": "string"
+          },
+          "serverInfo": {
+            "type": "object"
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "resources": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "level": {
+            "enum": [
+              "read",
+              "write"
+            ]
+          },
+          "readOnly": {
+            "type": "boolean"
+          },
+          "loaded": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}
