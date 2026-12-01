@@ -18,7 +18,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   context a host of the shared MCP endpoint); graphersal-mcp (the endpoint, directory mode).
 - The four Graphersal crates (graphersal, graphersal-serve, graphersal-session, graphersal-mcp)
   from crates.io, pinned exactly (EXPERIMENTAL crates, exact pin during 0.x), all on the same
-  version (today `=0.10.1`); `Cargo.lock` is committed and CI builds `--locked`. Never commit
+  version (today `=0.10.2`); `Cargo.lock` is committed and CI builds `--locked`. Never commit
   path dependencies or a `[patch]` section (`cargo publish` and `cargo deny` refuse them).
   graphersal also with `model-download` (S1: the server-side
   Hugging Face download; it brings `model2vec`, so the server runs the models it stores). The embedded playground
