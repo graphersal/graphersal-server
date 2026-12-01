@@ -52,7 +52,7 @@ server runs.
 
 ### Server backups are secrets
 
-A server backup (`graphersal-server backup`, `GET /api/admin/server-backup`, the Backups tab's
+A server backup (`graphersal-server backup`, `GET /api/v1/admin/server-backup`, the Backups tab's
 "Download server backup"; [Backups and Restore](backups.md#back-up-the-whole-server)) holds `access.toml`:
 every user's token HASH (SHA-256) and last four characters, the roles and the grants, beside
 every setting (and with `--with-databases` every database's data). A hash is not a token, but
@@ -110,10 +110,10 @@ With `[access] enabled = false` every request is the admin principal `everyone` 
 credentials keep their identity). `everyone` is refused only what would hand out or use real
 credentials, with `403`:
 
-- the shutdown (`POST /api/admin/shutdown`, `stop` through the API) and the server backup
-  (`GET /api/admin/server-backup`, it holds the token hashes);
-- a new user (`POST /api/admin/users`) and a new token for a user (`POST
-  /api/admin/users/<name>/token`): otherwise a request without credentials could make itself
+- the shutdown (`POST /api/v1/admin/shutdown`, `stop` through the API) and the server backup
+  (`GET /api/v1/admin/server-backup`, it holds the token hashes);
+- a new user (`POST /api/v1/admin/users`) and a new token for a user (`POST
+  /api/v1/admin/users/<name>/token`): otherwise a request without credentials could make itself
   an admin token and get past the two refusals above.
 
 Nothing else is refused. Whoever reaches the address reads, changes and deletes every database,
@@ -126,11 +126,11 @@ machine, a container nobody else talks to); it protects no data.
 An admin (the operator, a user with the admin role) acts with the file access of the OS account
 the server runs as:
 
-- `POST /api/admin/import {"path"}` and `POST /api/admin/models {"path"}` (the console's
+- `POST /api/v1/admin/import {"path"}` and `POST /api/v1/admin/models {"path"}` (the console's
   `import DIR SOURCE`, `models add SOURCE`) read any file or directory that account can read. Only
   what parses imports (GraphSON, GraphML, a snapshot, a Store directory, a model); errors never
   echo a file's content, but a readable Store of another server directory imports fine;
-- `PUT /api/admin/config` with `jobs.backup_root` (applies at the next start) moves the file root
+- `PUT /api/v1/admin/config` with `jobs.backup_root` (applies at the next start) moves the file root
   of every database's backup jobs to any directory that account can write.
 
 Give the admin role only to people you would let act as that account on its files. Run every
@@ -173,7 +173,7 @@ runs (stopping them with `POST /db/<name>/api/cancel`) and names its changes (`G
 keys both by the principal's identity too, which the server sets on every request to a
 database: another principal sending the same id gets another key and stops nothing. The change
 feed shows a reader only its own page ids; a change of another identity is `by: "another
-identity"` without its detail. The run administration (`/api/admin/runs`) shows each run's key
+identity"` without its detail. The run administration (`/api/v1/admin/runs`) shows each run's key
 as `<length>:<identity>/page:<id>`.
 
 ## Pages and framing

@@ -11,7 +11,8 @@
 //! resolved per request, `409` for a database that is not loaded), the server's own UI at `/`
 //! (the embedded playground showing the `server` UI profile: its Databases, Backups, Import,
 //! Export and Models tabs, served from `/server-ui/`), `/api/info` and
-//! the admin API (`/api/admin/...`: list, create, delete, clone, load, unload, read-only,
+//! the admin API (`/api/v1/admin/...`, versioned in its path with the former `/api/...`
+//! paths as deprecated aliases; list, create, delete, clone, load, unload, read-only,
 //! auto-load, aliases, backup, backups, restore, export, import, models) over ONE admin core ([`ops::Admin`]) that the console's `db` and `models` commands
 //! ([`console`]) use too, on the directory itself or through the running server's API, and
 //! the shared embedding models ([`models`]: one copy of every model blob in `models/blobs/`,
@@ -26,7 +27,7 @@
 //! ([`audit`]). The router enforces them on every route but the probes, the root `/api/info`
 //! and the UI files: the admin API (Runs included) for admins only, each database by the
 //! principal's level (none = it does not exist for them, read = read-only requests), `/mcp`
-//! per principal; `POST /api/login` / `POST /api/logout` for browsers (the `gs_session`
+//! per principal; `POST /api/ui/login` / `POST /api/ui/logout` for browsers (the `gs_session`
 //! cookie). Browser and MCP sessions survive a restart ([`sessions`]: hashes only, in the
 //! server directory's `sessions/`). The server listens on the loopback by default and warns when it listens on any
 //! other address (tokens travel in clear text over plain HTTP).

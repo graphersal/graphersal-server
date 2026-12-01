@@ -2,7 +2,18 @@
 //! the `Host`/`Origin` checks (every request but the probes), the browser login and logout,
 //! then authentication ([`Access::authenticate`]: wrong credentials are `401`, never anonymous;
 //! the principal's identity goes onto the request), then the routes, each refused per
-//! principal:
+//! principal.
+//!
+//! The server's own API is versioned in its path ([`crate::api_version`]): the public endpoints
+//! under `/api/v1/`, the ones only the server's own UI uses under `/api/ui/` (the browser login
+//! and logout, `GET /api/ui/admin/databases/<name>/settings`, `/api/ui/admin/mcp/builtin` and
+//! `/api/ui/admin/mcp/preview`); every former `/api/<endpoint>` path is a deprecated alias (the
+//! same answer plus `Deprecation` and `Link`), `/api/info` the unversioned discovery endpoint
+//! (also `/api/v1/info`), and an endpoint asked in the wrong form (a UI one under `/api/v1/`, a
+//! public one under `/api/ui/`) `404` naming its path, before authentication. Right after the
+//! Host check every path is normalised to its unversioned form, so every check below (and
+//! [`Router::may_run_without_credentials`], [`crate::admin_api::is_upload`]) matches the same
+//! endpoint for the three forms; the list below names them unversioned.
 //!
 //! - `POST /api/login {"token"}`: a browser session for a user token, its id in the
 //!   `gs_session` cookie (`Max-Age=<the session lifetime (default 30 days), else 400 days>; HttpOnly;
@@ -25,9 +36,11 @@
 //! - `GET /api/info`: the server's identity, its UI profile (`uiProfile`) and the principal
 //!   (`principal {id, kind, admin}`); for anonymous only what the login page needs (`server`,
 //!   `protocol`, `dev`, `experimental`, `uiProfile`, `principal`, `login: "/"`); everyone gets
-//!   `openapi` (`/openapi.json`) and `databaseOpenapi` (`/db/{name}/openapi.json`).
-//! - `GET /openapi.json`: the server's own OpenAPI description, public (before
-//!   authentication, like the UI files); `GET /db/<name>/openapi.json` (and
+//!   `openapi` (`/openapi.json`), `openapiFiles` (`{server, ui}`), `apiPaths` (`{v1, ui}`) and
+//!   `databaseOpenapi` (`/db/{name}/openapi.json`).
+//! - `GET /openapi.json` (also `/api/v1/openapi.json`) and `GET /openapi-ui.json` (also
+//!   `/api/ui/openapi.json`): the server's own OpenAPI descriptions, the public one and the
+//!   UI's, both public (before authentication, like the UI files); `GET /db/<name>/openapi.json` (and
 //!   `/db/<name>/api/openapi.json`): the database's, behind the grant check of the mount but
 //!   also while it is not loaded ([`crate::openapi`]).
 //! - `GET /api/databases`: the databases and aliases the principal may reach, with its level

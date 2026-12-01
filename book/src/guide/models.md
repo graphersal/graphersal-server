@@ -150,8 +150,8 @@ graphersal-server db create kb --model org/model --default-model org/model --dir
 - In the web UI: Databases tab, the row's "…" menu, "Add model…" (it lists the shared models the
   database's Store does not hold yet, with "Make it the default model"); the "New database"
   form's "Embedding models" picks models and a default for a new plain database.
-- The admin API: `POST /api/admin/databases/<name>/models` with `{"repo": "org/model",
-  "default": true}`, and `models`/`defaultModel` in the body of `POST /api/admin/databases`
+- The admin API: `POST /api/v1/admin/databases/<name>/models` with `{"repo": "org/model",
+  "default": true}`, and `models`/`defaultModel` in the body of `POST /api/v1/admin/databases`
   ([Admin API](../reference/admin_api.md#give-a-database-a-model)).
 
 ## The default model
@@ -182,7 +182,7 @@ a model](#give-a-database-a-model)). `db info acme` shows them and the default u
 - Refused for a layer (its base's models serve it, with the base's default), for a base (frozen
   for good) and for a read-only database (turn read-only off, set the default, turn it on
   again); also while the database is being loaded or unloaded.
-- The admin API: `PUT /api/admin/databases/<name>/default-model` with `{"model": "org/model"}`
+- The admin API: `PUT /api/v1/admin/databases/<name>/default-model` with `{"model": "org/model"}`
   or `{"model": null}` ([Admin API](../reference/admin_api.md#the-default-model)).
 
 ## Remove a model

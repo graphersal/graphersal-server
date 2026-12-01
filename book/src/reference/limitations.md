@@ -4,9 +4,9 @@ What this version does not do, or does differently than you might expect.
 
 
 - A **base is frozen forever** (by design: layers depend on its exact state). A base with data
-  comes from an import with role base (`import ... --role base`, `POST /api/admin/import?...
+  comes from an import with role base (`import ... --role base`, `POST /api/v1/admin/import?...
   &role=base`) or from promoting an unloaded plain database (`db promote NAME`, `POST
-  /api/admin/databases/<name>/promote`). Promotion is one way: no command turns a base back
+  /api/v1/admin/databases/<name>/promote`). Promotion is one way: no command turns a base back
   into an ordinary database. To change a base's data, build a new base (clone it before
   promoting, or import again) and rebuild the layers over it. A base cannot get an embedding
   model later, so a source naming a model that neither it nor `models/` carries is refused as
@@ -16,7 +16,7 @@ What this version does not do, or does differently than you might expect.
   `needs-model` database (since Graphersal 0.7.1, like a snapshot naming a model it does not
   carry): add the model to `models/` (`models add`, or the Models tab) and it is resolved. As a
   base (`--role base`) such a source is refused (`409`): a base cannot get a model later.
-- The **run administration** (the Runs tab, `/api/admin/runs`) is under the admin surface and
+- The **run administration** (the Runs tab, `/api/v1/admin/runs`) is under the admin surface and
   is for admins only: an admin sees every client's query texts and can stop them. The databases' own pages (`/db/<name>/`) do not offer it. A run id
   is unique within its database only.
 - A model archive is a **ustar `.tar`**, uncompressed or gzip-compressed (`tar -cf model.tar

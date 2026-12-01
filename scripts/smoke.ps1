@@ -379,6 +379,39 @@ try {
     Expect-Status 401
     Ok
 
+    $script:step = "api v1: versioned paths, deprecated aliases, the two descriptions"
+    Req GET /api/v1/admin/databases
+    Expect-Status 200
+    Expect ((Header Deprecation) -eq "") "a v1 answer says Deprecation: $(Header Deprecation)"
+    Req GET /api/admin/databases
+    Expect-Status 200
+    Expect ((Header Deprecation) -eq "@1796083200") "the alias's Deprecation: $(Header Deprecation)"
+    $link = ""
+    foreach ($key in $script:Head.Keys) {
+        if ($key -ieq "Link") { $link = (@($script:Head[$key]) -join ", ") }
+    }
+    Expect ($link.Contains('</api/v1/admin/databases>; rel="successor-version"') -and
+        $link.Contains('</openapi.json>; rel="deprecation"')) "the alias's Link: $link"
+    Req GET /api/v1/info
+    Expect-Status 200
+    Expect-Json apiPaths.v1 /api/v1
+    Expect-Json openapiFiles.ui /openapi-ui.json
+    Expect ((Header Deprecation) -eq "") "/api/v1/info is deprecated"
+    Req GET /api/ui/admin/databases -Auth ""
+    Expect-Status 404
+    Expect-BodyContains "it is served at /api/v1/admin/databases"
+    foreach ($spec in @("/openapi.json", "/api/v1/openapi.json")) {
+        Req GET $spec -Auth ""
+        Expect-Status 200
+        Expect-Json info.title "graphersal-server HTTP API v1"
+    }
+    foreach ($spec in @("/openapi-ui.json", "/api/ui/openapi.json")) {
+        Req GET $spec -Auth ""
+        Expect-Status 200
+        Expect-Json info.x-internal true
+    }
+    Ok
+
     $script:step = "connection limits in the start block (h2c skipped on Windows)"
     $logLines = Get-Content $script:log
     Expect (@($logLines | Where-Object { $_ -match 'connections: *up to 256 open \(HTTP/1\.1, h2c\)$' }).Count -gt 0) `

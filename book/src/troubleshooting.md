@@ -376,9 +376,9 @@ Stores open. Nothing has to be repaired by hand first:
    (unloaded) or `--name NEW` brings one back: everything after the backup is lost, so prefer a
    lossless repair when the repair report says so.
 
-The same routes for scripts: `POST /api/admin/databases/<name>/verify`, `POST
-/api/admin/verify`, `POST /api/admin/databases/<name>/repair`, `POST
-/api/admin/databases/<name>/swap`, `GET /api/admin/recovery`
+The same routes for scripts: `POST /api/v1/admin/databases/<name>/verify`, `POST
+/api/v1/admin/verify`, `POST /api/v1/admin/databases/<name>/repair`, `POST
+/api/v1/admin/databases/<name>/swap`, `GET /api/v1/admin/recovery`
 ([Admin API](reference/admin_api.md#verify-repair-and-swap)).
 
 ## A database is in maintenance
@@ -514,7 +514,7 @@ deadline.
 - `404` for a database's real name while the alias works: the grant names the alias, and an
   alias grant reaches the database only through the alias ([Grants on
   aliases](guide/access.md#grants-on-aliases)).
-- `404` on `/api/admin/...`: the user is not an admin. `user admin NAME on`.
+- `404` on `/api/v1/admin/...`: the user is not an admin. `user admin NAME on`.
 - `409` "the graph is served read-only": a `read` grant, a read-only database or a base.
 
 ## Requests through a proxy get 403

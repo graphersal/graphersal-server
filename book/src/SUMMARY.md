@@ -37,7 +37,7 @@
 # Project
 
 - [Release Notes](release_notes/index.md)
-  - [0.3.4 (draft)](release_notes/0.3.4.md)
+  - [0.4.0 (draft)](release_notes/0.4.0.md)
   - [0.3.3](release_notes/0.3.3.md)
   - [0.3.2](release_notes/0.3.2.md)
   - [0.3.1](release_notes/0.3.1.md)

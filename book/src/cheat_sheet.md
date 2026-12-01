@@ -211,11 +211,11 @@ graphersal-server status --dir ./srv --server 127.0.0.1:8484
 ```bash
 TOKEN=<a user token>
 curl -s http://127.0.0.1:8484/readyz                                   # 200 when ready
-curl -s http://127.0.0.1:8484/api/databases -H "Authorization: Bearer $TOKEN"   # my databases
+curl -s http://127.0.0.1:8484/api/v1/databases -H "Authorization: Bearer $TOKEN"   # my databases
 curl -s -X POST http://127.0.0.1:8484/db/acme/api/execute -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -d '{"script": "g.v().count().next()"}'
-curl -s http://127.0.0.1:8484/api/admin/databases -H "Authorization: Bearer $TOKEN"   # admin: every database
-curl -s -X POST http://127.0.0.1:8484/api/admin/databases/acme/load -H "Authorization: Bearer $TOKEN"
+curl -s http://127.0.0.1:8484/api/v1/admin/databases -H "Authorization: Bearer $TOKEN"   # admin: every database
+curl -s -X POST http://127.0.0.1:8484/api/v1/admin/databases/acme/load -H "Authorization: Bearer $TOKEN"
 ```
 
 ## Common tasks

@@ -106,6 +106,6 @@ graphersal-server config set defaults.durability interval-1000 --dir ./srv
 ```
 
 In the web UI: the Settings tab of the database, section "Journal durability" (the server's
-default: "Server defaults"). Over HTTP: `PUT /api/admin/databases/<name>/settings` with
+default: "Server defaults"). Over HTTP: `PUT /api/v1/admin/databases/<name>/settings` with
 `{"durability": "interval-1000"}` ([Admin API](../reference/admin_api.md#database-settings)).
 The keys: [Configuration Reference](../reference/configuration.md#databasetoml).

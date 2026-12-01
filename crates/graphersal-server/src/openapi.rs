@@ -3,7 +3,7 @@
 //!
 //! - `GET /openapi.json` (also `/api/v1/openapi.json`): the server's own PUBLIC routes (the
 //!   probes, `/api/v1/info`, `/api/v1/databases`, the admin API below `/api/v1/admin/`, each
-//!   with its deprecated unversioned alias: [`crate::api_version`]), the hand-written
+//!   with its deprecated unversioned alias), the hand-written
 //!   `openapi/server.json` with `info.version` = this crate's version and `servers` = the URL
 //!   the request came to. `GET /openapi-ui.json` (also `/api/ui/openapi.json`): the endpoints
 //!   only the server's own UI uses (`/api/ui/...`: the browser login and logout, the settings

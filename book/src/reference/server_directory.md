@@ -94,7 +94,7 @@ An upgrade, step by step:
 4. The record says `done`. The upgrade is logged, audited (`server directory upgraded from
    format 1 to 2 ...`), shown in the `serve` start block (a warning row and the section
    "Directory upgrade"), in the note of the console command that ran it, and in `status` (`last
-   upgrade`). `GET /api/admin/server` answers it as `directoryFormat`.
+   upgrade`). `GET /api/v1/admin/server` answers it as `directoryFormat`.
 
 A crash or an error before `server.toml` is written leaves the old format in it: the next
 start (or console command) puts the copied files back, removes the `absent` ones, and runs the
@@ -158,7 +158,7 @@ running server; it is trustworthy only while `server.lock` is held (a crash leav
 the next server overwrites it).
 
 `graphersal-server status` reads both: a held lock is a running server (its facts come from
-`GET /api/admin/server`, the uptime from `started_at_ms` when the server does not answer); a
+`GET /api/v1/admin/server`, the uptime from `started_at_ms` when the server does not answer); a
 `server.run` without the lock is reported as stale. `graphersal-server stop` removes a stale
 one (holding the lock meanwhile) and `start` refuses while the lock is held.
 
@@ -253,7 +253,7 @@ size read from the model's own manifest inside the blob; the databases holding i
 `needs-model` databases waiting for it; the users holding a copy). It is rebuilt at every
 listing and model change and never read back: edits are lost.
 
-`graphersal-server models list|add|remove` and `/api/admin/models` manage it
+`graphersal-server models list|add|remove` and `/api/v1/admin/models` manage it
 ([Admin API](admin_api.md#models)): a model is added from a Model2Vec model directory, a `.tar` or `.tar.gz`
 of one (unpacked safely into `tmp/` first) or a `.gsnap` carrying models, on the server's machine
 or uploaded through the web UI's Models tab (the upload goes through `tmp/` too).
@@ -289,7 +289,7 @@ not here: [Concurrent changes](#concurrent-changes).)
 The import inbox: put a `.gsnap`, a `.gstore`, a Store directory, a GraphSON or a GraphML file
 here by any means (scp, a mounted volume, a shared folder), and an admin imports it by its NAME:
 the web UI's Import tab lists the inbox ("A file of the server's import inbox"), the admin API
-lists it (`GET /api/admin/imports`) and imports one entry (`POST /api/admin/import {"inbox":
+lists it (`GET /api/v1/admin/imports`) and imports one entry (`POST /api/v1/admin/import {"inbox":
 "<file>", "name", ...}`), the console as `graphersal-server import DIR --list` and
 `graphersal-server import DIR --inbox FILE --name NAME`. The import copies what it needs: the
 file stays in the inbox (remove it yourself when done); the import runs within the request, as
@@ -364,7 +364,7 @@ What writes which file at runtime, and under which lock:
 
 | File | Writers | Lock |
 |---|---|---|
-| `server.toml` | `init` (`--config`/`--set`), the server settings change (`PUT /api/admin/config`, the Settings tab, `config set`/`unset`: read, revision check, write, then the running server applies its `now` keys) | `init`: the server lock (an existing directory is never rewritten); a change: the settings writer's mutex (a leaf), online; offline the server lock (one console command) |
+| `server.toml` | `init` (`--config`/`--set`), the server settings change (`PUT /api/v1/admin/config`, the Settings tab, `config set`/`unset`: read, revision check, write, then the running server applies its `now` keys) | `init`: the server lock (an existing directory is never rewritten); a change: the settings writer's mutex (a leaf), online; offline the server lock (one console command) |
 | `server.lock` | `serve`, the offline console, `start` | the OS file lock itself |
 | `server.run` | `serve` at start (removed at stop); `stop` removes a stale one | the server lock |
 | `server.open` | the loader: each load start, load end and unload (removed at a clean stop) | its writer's mutex (a leaf, taken before the loader's state is read, never while it is held) |
@@ -372,7 +372,7 @@ What writes which file at runtime, and under which lock:
 | `access.toml` | user and grant changes (admin API, console), alias rename/remove and database delete (grants follow), a new name taking leftover grants, the first admin (`init`, `serve`: created new, never replaced) | the access file's lock (`Access`), online; offline the server lock (one console command) |
 | `aliases.toml` | alias set/flip, rename, remove | the registry's write lock |
 | `mcp.toml` | the MCP switches and profiles (admin API, MCP tab, console `mcp`), alias rename (settings move) and remove, database delete and a new name (settings dropped) | the MCP settings' write lock (a leaf: it takes no other lock; a change of a name's settings holds the registry's read lock around it while the name must exist) |
-| `databases/<name>/database.toml` | read-only, auto-load, promote, the `needs_model` marker, the settings change (description, read-only, auto-load and the `[limits.query]` overrides in ONE write: `PUT /api/admin/databases/<name>/settings`, `db set`, the Settings tab); a new database's file is written in its build in `tmp/` before the rename into `databases/` | the registry's write lock, held across the revision check, the read of the file's current limits, the write and the memory update (read-only, also through the settings, also the loader's flip lock, taken before the registry) |
+| `databases/<name>/database.toml` | read-only, auto-load, promote, the `needs_model` marker, the settings change (description, read-only, auto-load and the `[limits.query]` overrides in ONE write: `PUT /api/v1/admin/databases/<name>/settings`, `db set`, the Settings tab); a new database's file is written in its build in `tmp/` before the rename into `databases/` | the registry's write lock, held across the revision check, the read of the file's current limits, the write and the memory update (read-only, also through the settings, also the loader's flip lock, taken before the registry) |
 | `databases/<name>/verify.json` | every verify of the database (the last one replaces it) | none needed: each write is one whole file (`write_atomic`), the last verify wins |
 | `databases/<name>/store/` | the graphersal engine (the Store, its WAL, the database's job definitions); a layer reset (`db reset-layer`, `POST .../reset-layer`), the default model (`models default`) and a model attach (`models attach`, `POST .../models`: the model's commit, its blob hard-linked from `models/blobs/`) are commits of it | the engine's own (one open Store per database; the reset holds the graph's write lock; an unloaded database's reset, default model or attach also the loader's lock, so nothing loads it meanwhile; the attach's link into `blobs/` takes the models lock) |
 | `databases/` (add, remove), `trash/` | create, clone, import, restore (rename of a build), repair (a new database built in `tmp/`), delete, restore over a database, swap (the old directory to `trash/`, the copy renamed) | the registry's write lock; delete, promote and a restore over a database also hold the loader's lock (nothing loads meanwhile) |

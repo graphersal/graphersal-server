@@ -40,7 +40,7 @@ max_sessions_per_identity = 16  # MCP sessions one principal holds; a new one en
 `true`). While they do, `mcp.toml`'s `enabled` is the switch operators use: MCP answers only when
 both are on (`server.toml` off wins: no endpoint is built). An admin switches it at runtime, with
 no restart, in the web UI's **MCP** tab, with the admin
-API (`GET`/`PUT /api/admin/mcp`, `PUT /api/admin/mcp/databases/<name>`;
+API (`GET`/`PUT /api/v1/admin/mcp`, `PUT /api/v1/admin/mcp/databases/<name>`;
 [Admin API](../reference/admin_api.md#mcp)) or the console:
 
 ```bash
@@ -75,7 +75,7 @@ The server keeps them in `mcp.toml` of the server directory ([Configuration Refe
 ### New servers and new databases
 
 - **A new server has MCP off.** `init` writes `mcp.toml` with `enabled = false` and `expose_new =
-  false`. Switch it on in the MCP tab, with `PUT /api/admin/mcp {"enabled": true}` or with
+  false`. Switch it on in the MCP tab, with `PUT /api/v1/admin/mcp {"enabled": true}` or with
   `graphersal-server mcp on`.
 - **A new name is hidden from MCP.** Every database the server creates (create, import, clone, a
   restore into a new name, repair) and every new alias gets an entry `exposed = false` in
@@ -85,7 +85,7 @@ The server keeps them in `mcp.toml` of the server directory ([Configuration Refe
   `--no-mcp` (`"mcp": false`) hides it whatever the default. The answer carries `"mcpExposed"`
   and the console prints the command that exposes it.
 - **The server-wide default** is `mcp.toml`'s `expose_new` (default `false`): the MCP tab's
-  checkbox "Expose new databases and aliases", `PUT /api/admin/mcp {"exposeNew": true}`,
+  checkbox "Expose new databases and aliases", `PUT /api/v1/admin/mcp {"exposeNew": true}`,
   `graphersal-server mcp expose-new on`. It applies to names created from now on; the names there
   keep their settings. `mcp status` shows it.
 - **What keeps its setting**: a restore over an existing database, a promotion to a base and a
@@ -99,7 +99,7 @@ The server keeps them in `mcp.toml` of the server directory ([Configuration Refe
 
 ### Usage statistics
 
-The MCP tab, `GET /api/admin/mcp` (`usage`) and `graphersal-server mcp status` (through a
+The MCP tab, `GET /api/v1/admin/mcp` (`usage`) and `graphersal-server mcp status` (through a
 running server) show what agents did since the server started (in memory, reset by a restart):
 the open MCP sessions (per user, per database: a session's selection on `/mcp` or the database
 of its `/db/<name>/mcp`), the tool calls in total, per tool, per user and per database with their
@@ -299,9 +299,9 @@ graphersal-server mcp profile set default.json --dir DIR      # the server defau
 
 `set` reads a graphersal `--mcp-config` file and puts the text of the instructions `file` it
 names (relative to the configuration file) into the profile. The admin API routes are
-`GET|PUT|DELETE /api/admin/mcp/profile` (the server default), `GET|PUT|DELETE
-/api/admin/mcp/databases/<name>/profile`, `GET /api/admin/mcp/builtin` (the built-in texts) and
-`POST /api/admin/mcp/preview` ([Admin API](../reference/admin_api.md#mcp-profiles)). Every change
+`GET|PUT|DELETE /api/v1/admin/mcp/profile` (the server default), `GET|PUT|DELETE
+/api/v1/admin/mcp/databases/<name>/profile`, `GET /api/ui/admin/mcp/builtin` (the built-in texts) and
+`POST /api/ui/admin/mcp/preview` ([Admin API](../reference/admin_api.md#mcp-profiles)). Every change
 is audited (`MCP profile of '<name>' set|cleared`, `server default MCP profile set|cleared`).
 
 ### Serve an existing graphersal --mcp-config setup from the server
@@ -374,14 +374,14 @@ databases that have one of their own with `"hasInstructions": true`.
 
 A session that selected an alias keeps the alias's name:
 
-- **Re-pointed** (`PUT /api/admin/aliases/<alias> {"target"}`): the next call works on the new
+- **Re-pointed** (`PUT /api/v1/admin/aliases/<alias> {"target"}`): the next call works on the new
   database, silently. Errors of the new database (read-only, not loaded) are ordinary tool
   errors.
-- **Removed** (`DELETE /api/admin/aliases/<alias>`): a call fails with `... (this MCP session
+- **Removed** (`DELETE /api/v1/admin/aliases/<alias>`): a call fails with `... (this MCP session
   selected "<alias>", which names no graph now): pick another graph: list_graphs, then
   use_graph`, as long as no database or alias of that name exists. An alias created again under
   the name simply works on.
-- **Renamed** (`POST /api/admin/aliases/<alias>/rename {"name"}`, console `db alias rename OLD
+- **Renamed** (`POST /api/v1/admin/aliases/<alias>/rename {"name"}`, console `db alias rename OLD
   NEW`, web UI "Rename…"): the session moves to the new name. Its next tool answer starts with
   one line `note: alias "<old>" was renamed to "<new>"`; several renames before that call give
   one note from the first old name to the current one (none when they lead back to the first
@@ -433,7 +433,7 @@ A per-database endpoint of a database that is not loaded answers the mount's `40
 
 - A base (`role = "base"`) is read-only for good: its agents see only the reading tools.
 - A database whose read-only flag an operator turned on (`PUT
-  /api/admin/databases/<name>/read-only`) keeps its tool list, but every write of an agent is
+  /api/v1/admin/databases/<name>/read-only`) keeps its tool list, but every write of an agent is
   refused with a read-only error at once; turning it off allows writes again (no reload).
 
 ## Limits of this version
