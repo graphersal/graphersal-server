@@ -36,6 +36,7 @@
 pub mod access;
 pub mod admin;
 mod admin_api;
+mod api_version;
 mod archive;
 pub mod audit;
 mod client;

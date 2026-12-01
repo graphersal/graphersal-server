@@ -108,14 +108,14 @@ pub fn server_backup_with_token(
     )
 }
 
-/// The download of `GET /api/admin/server-backup` into `<out>.part` (mode `0600`), renamed
+/// The download of `GET /api/v1/admin/server-backup` into `<out>.part` (mode `0600`), renamed
 /// into `out`.
 fn download(server: RunInfo, out: &Path, with_databases: bool) -> Result<Outcome, ServerError> {
     let mut part_name = out.file_name().unwrap_or_default().to_os_string();
     part_name.push(".part");
     let part = out.with_file_name(part_name);
     let url = format!(
-        "/api/admin/server-backup{}",
+        "/api/v1/admin/server-backup{}",
         if with_databases {
             "?withDatabases=1"
         } else {

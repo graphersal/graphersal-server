@@ -970,7 +970,7 @@ fn offline(
 ) -> Result<Value, ServerError> {
     let bytes = body.map(Value::to_string).unwrap_or_default().into_bytes();
     let length = bytes.len();
-    let url = format!("/api/admin/{path}");
+    let url = crate::api_version::path_of(method, &format!("admin/{path}"));
     let mut request = Request::new(method.clone(), &url, Cursor::new(bytes))
         .with_header("Content-Type", "application/json")
         .with_body_length(Some(length));
@@ -1026,7 +1026,7 @@ fn export_remote(server: &RunInfo, path: &str, command: &DbCommand) -> Result<Va
         });
     };
     let part = part_path(out);
-    let url = format!("/api/admin/{path}");
+    let url = crate::api_version::path_of(&Method::Get, &format!("admin/{path}"));
     let deadline = Instant::now() + START_WAIT;
     let answer = loop {
         let mut file =
@@ -1116,7 +1116,7 @@ fn remote(
     body: Option<&Value>,
 ) -> Result<Value, ServerError> {
     let deadline = Instant::now() + START_WAIT;
-    let url = format!("/api/admin/{path}");
+    let url = crate::api_version::path_of(method, &format!("admin/{path}"));
     loop {
         let (status, json) =
             crate::client::request(server.address, bearer(server), method.as_str(), &url, body)?;

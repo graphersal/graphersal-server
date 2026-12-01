@@ -5525,3 +5525,6 @@ fn attaching_a_model_to_a_database_is_for_admins_only() {
     assert_eq!(refused.status(), 404, "{}", json_of(&refused));
     assert!(fx.loader.registry().get("n").is_err());
 }
+
+#[path = "api_version_tests.rs"]
+mod api_version_tests;

@@ -15,7 +15,7 @@
 
 import { reactive, computed, watch } from 'vue';
 import {
-  serverBackupPath, fetchServerBackup, SERVER_BACKUP_WARNING,
+  apiPath, serverBackupPath, fetchServerBackup, SERVER_BACKUP_WARNING,
   backupRows, restoreOverAction, nameProblem, existingNameProblem, restoredName, NAME_HINT, RESTORE_GRANTS_NOTE, confirmText, outcomeText, outcomeTone, bytesText, realRows, kindHelp, kindCell,
 } from './admin-api.js';
 import {
@@ -41,7 +41,7 @@ export default {
     // The server backup (below the database's backups).
     const sb = reactive({ full: false, busy: false, error: null });
     const withHeaders = Object.keys(headers).length > 0;
-    const serverBackupHref = computed(() => new URL(serverBackupPath({ withDatabases: sb.full }).path, ROOT).href);
+    const serverBackupHref = computed(() => new URL(apiPath('GET', serverBackupPath({ withDatabases: sb.full }).path), ROOT).href);
     function serverBackupStarted() {
       sb.error = null;
       notify({ tone: 'ok', text: 'The server backup is being prepared; the download starts when it is written.' });

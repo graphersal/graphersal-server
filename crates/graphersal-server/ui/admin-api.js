@@ -8,7 +8,33 @@
 // with `Content-Type: application/json` (unknown fields are refused, so the builders send only
 // the documented ones), errors `{"error": <sentence>, "help"?: <text>}` shown verbatim
 // (`AdminError`). Actions take REAL database names; an alias is changed only through the alias
-// routes. Paths are relative to the server root (the base the client is created with).
+// routes. Paths are relative to the server root (the base the client is created with). The
+// builders name each endpoint by its unversioned path (`api/admin/...`, `api/login`); every
+// request goes out at its versioned path (`apiPath`: `api/v1/...`, or `api/ui/...` for the
+// endpoints only this UI uses), so the deprecated unversioned aliases are never called.
+
+/**
+ * The path a request of the builders (`api/<endpoint>`, relative to the root, optionally with a
+ * query) is sent to: its versioned form, as the server's table (`src/api_version.rs`
+ * `class_of`) places it: the endpoints only this UI uses under `api/ui/` (the browser login and
+ * logout, the settings view `GET api/admin/databases/<name>/settings`, the MCP profile editor's
+ * `api/admin/mcp/builtin` and `api/admin/mcp/preview`), every other one under `api/v1/`.
+ * `api/info` (the version-neutral discovery endpoint), a path already versioned and a path
+ * outside `api/` stay as they are.
+ */
+export function apiPath(method, path) {
+  const m = /^(\/?)api\/([^?#]*)(.*)$/.exec(String(path));
+  if (!m) return path;
+  const [, lead, endpoint, rest] = m;
+  if (endpoint === 'info' || endpoint.startsWith('v1/') || endpoint.startsWith('ui/')) return path;
+  const segs = endpoint.replace(/\/$/, '').split('/');
+  const verb = String(method || 'GET').toUpperCase();
+  const ui = (segs.length === 1 && (segs[0] === 'login' || segs[0] === 'logout'))
+    || (segs.length === 3 && segs[0] === 'admin' && segs[1] === 'mcp' && (segs[2] === 'builtin' || segs[2] === 'preview'))
+    || (segs.length === 4 && segs[0] === 'admin' && segs[1] === 'databases' && segs[2] !== '' && segs[3] === 'settings'
+      && (verb === 'GET' || verb === 'HEAD'));
+  return `${lead}api/${ui ? 'ui' : 'v1'}/${endpoint}${rest}`;
+}
 
 /**
  * The rule of a NEW database, alias or user name, mirrored from the server's `names` module
@@ -283,7 +309,7 @@ export async function sendAdmin({ base, fetch, headers = {}, onRefusal = null },
   if (typeof request.ifMatch === 'string' && request.ifMatch) init.headers['If-Match'] = `"${request.ifMatch}"`;
   let r;
   try {
-    r = await fetch(new URL(request.path, base), init);
+    r = await fetch(new URL(apiPath(request.method, request.path), base), init);
   } catch (err) {
     throw new AdminError(`The server could not be reached: ${err && err.message ? err.message : err}`);
   }
@@ -1032,7 +1058,7 @@ export async function fetchServerBackup({ base, fetch = globalThis.fetch, header
   const target = serverBackupPath({ withDatabases });
   let r;
   try {
-    r = await fetch(new URL(target.path, base).href, { cache: 'no-store', headers: { ...headers } });
+    r = await fetch(new URL(apiPath('GET', target.path), base).href, { cache: 'no-store', headers: { ...headers } });
   } catch (err) {
     throw new AdminError(`The server could not be reached: ${err && err.message ? err.message : err}`);
   }
@@ -1208,7 +1234,7 @@ export function uploadImport({ base, headers = {}, XHR = globalThis.XMLHttpReque
       return;
     }
     xhr = new XHR();
-    xhr.open('POST', String(new URL(upload.path, base)));
+    xhr.open('POST', String(new URL(apiPath('POST', upload.path), base)));
     for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
     xhr.setRequestHeader('Accept', 'application/json');
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');

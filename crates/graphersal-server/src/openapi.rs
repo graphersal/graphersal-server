@@ -1,11 +1,15 @@
 //! The OpenAPI descriptions the server hands to HTTP clients (round 3 B-OPENAPI; the repository's
 //! `book/src/guide/http_clients.md`):
 //!
-//! - `GET /openapi.json`: the server's own routes (the probes, login/logout, `/api/info`,
-//!   `/api/databases`, the whole admin API), the hand-written `openapi/server.json` with
-//!   `info.version` = this crate's version and `servers` = the URL the request came to. Public
-//!   (no credentials: it carries no data). A test walks the route tables of the router and the
-//!   admin API, so a route cannot stay undescribed.
+//! - `GET /openapi.json` (also `/api/v1/openapi.json`): the server's own PUBLIC routes (the
+//!   probes, `/api/v1/info`, `/api/v1/databases`, the admin API below `/api/v1/admin/`, each
+//!   with its deprecated unversioned alias: [`crate::api_version`]), the hand-written
+//!   `openapi/server.json` with `info.version` = this crate's version and `servers` = the URL
+//!   the request came to. `GET /openapi-ui.json` (also `/api/ui/openapi.json`): the endpoints
+//!   only the server's own UI uses (`/api/ui/...`: the browser login and logout, the settings
+//!   screen's view, the MCP profile editor's helpers; not a public API), `openapi/server-ui.json`
+//!   made the same way. Both public (no credentials: they carry no data). A test walks the route
+//!   tables of the router and the admin API, so a route cannot stay undescribed.
 //! - `GET /db/<name>/openapi.json` (also `/db/<name>/api/openapi.json`): one database's own HTTP
 //!   API, built from the engine's description (graphersal-serve's `openapi.json`, taken from
 //!   the pinned crate by asking a throwaway context once: [`engine_spec`]; it carries the
@@ -33,8 +37,12 @@ use serde_json::{Map, Value, json};
 use crate::config::{PublicScheme, ServerConfig};
 use crate::error::ServerError;
 
-/// The path of the server's own description.
+/// The path of the server's own (public) description.
 pub const SERVER_SPEC_PATH: &str = "/openapi.json";
+
+/// The path of the description of the endpoints only the server's own UI uses (not a public
+/// API).
+pub const SERVER_UI_SPEC_PATH: &str = "/openapi-ui.json";
 
 /// The path template of a database's description (`{name}`: a database's name or an alias).
 pub const DATABASE_SPEC_TEMPLATE: &str = "/db/{name}/openapi.json";
@@ -42,8 +50,11 @@ pub const DATABASE_SPEC_TEMPLATE: &str = "/db/{name}/openapi.json";
 /// The paths below a mount that answer the database's description (relative to `/db/<name>/`).
 pub(crate) const DATABASE_SPEC_PATHS: [&str; 2] = ["openapi.json", "api/openapi.json"];
 
-/// The hand-written description of the server's own routes.
+/// The hand-written description of the server's own public routes.
 const SERVER_SPEC: &str = include_str!("../openapi/server.json");
+
+/// The hand-written description of the routes only the server's own UI uses.
+const SERVER_UI_SPEC: &str = include_str!("../openapi/server-ui.json");
 
 /// The paths of the engine's description the server does not serve below `/db/<name>/`: the
 /// probes (`/healthz`, `/readyz`: the server's own, in its description), the engine's run
@@ -66,10 +77,21 @@ const METHODS: [&str; 8] = [
     "get", "put", "post", "delete", "options", "head", "patch", "trace",
 ];
 
-/// The server's own description with `servers` = `base_url` (no trailing `/`).
+/// The server's own public description with `servers` = `base_url` (no trailing `/`).
 pub fn server_spec(base_url: &str) -> Result<Value, ServerError> {
-    let mut spec: Value =
-        serde_json::from_str(SERVER_SPEC).map_err(|err| invalid("server", err))?;
+    spec_of(SERVER_SPEC, "server", base_url)
+}
+
+/// The description of the endpoints only the server's own UI uses (not a public API, no
+/// compatibility promise) with `servers` = `base_url` (no trailing `/`).
+pub fn server_ui_spec(base_url: &str) -> Result<Value, ServerError> {
+    spec_of(SERVER_UI_SPEC, "server-ui", base_url)
+}
+
+/// The hand-written description `text` (`what` names it in an error) with this crate's version
+/// and `servers` = `base_url`.
+fn spec_of(text: &str, what: &str, base_url: &str) -> Result<Value, ServerError> {
+    let mut spec: Value = serde_json::from_str(text).map_err(|err| invalid(what, err))?;
     spec["info"]["version"] = json!(env!("CARGO_PKG_VERSION"));
     spec["servers"] = json!([{
         "url": trim_base(base_url),
