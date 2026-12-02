@@ -26,10 +26,9 @@ pub(crate) const DEPRECATED_SINCE: &str = "0.4.0";
 /// The `Deprecation` header of a deprecated alias: the RELEASE DATE of [`DEPRECATED_SINCE`]
 /// (RFC 9745 allows only a date there: a structured-field date, `@` and Unix seconds; the
 /// version stays in the OpenAPI files' `x-deprecated-since`). A release step sets it to the
-/// release date of the release that first ships the deprecation; until 0.4.0 is released it
-/// holds 2026-12-01T00:00:00Z, the day the versioned paths were decided (graphersal-serve's
-/// `DEPRECATION_HEADER` holds the same day).
-pub(crate) const DEPRECATION_HEADER: &str = "@1796083200";
+/// release date of the release that first ships the deprecation: 2026-12-02T00:00:00Z, the
+/// release date of 0.4.0 (graphersal-serve 0.11.0's `DEPRECATION_HEADER` holds the same day).
+pub(crate) const DEPRECATION_HEADER: &str = "@1796169600";
 
 /// The root path of the public description (`openapi/server.json`).
 pub(crate) const PUBLIC_SPEC: &str = "/openapi.json";
@@ -344,7 +343,7 @@ mod tests {
             .and_then(|a| a.deprecation(&Method::Get))
             .unwrap();
         let [(d, date), (l, link)] = deprecated.headers();
-        assert_eq!((d, date.as_str()), ("Deprecation", "@1796083200"));
+        assert_eq!((d, date.as_str()), ("Deprecation", "@1796169600"));
         assert_eq!(l, "Link");
         assert_eq!(
             link,

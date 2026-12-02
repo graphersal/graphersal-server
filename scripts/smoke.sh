@@ -291,7 +291,7 @@ expect_status 200
 [ -z "$(header Deprecation)" ] || fail "a v1 answer says Deprecation: $(header Deprecation)"
 req GET /api/admin/databases
 expect_status 200
-[ "$(header Deprecation)" = "@1796083200" ] || fail "the alias's Deprecation: $(header Deprecation)"
+[ "$(header Deprecation)" = "@1796169600" ] || fail "the alias's Deprecation: $(header Deprecation)"
 case "$(header Link)" in
   "</api/v1/admin/databases>; rel=\"successor-version\", </openapi.json>; rel=\"deprecation\"; type=\"application/json\"") ;;
   *) fail "the alias's Link: $(header Link)" ;;

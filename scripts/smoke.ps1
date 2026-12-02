@@ -385,7 +385,7 @@ try {
     Expect ((Header Deprecation) -eq "") "a v1 answer says Deprecation: $(Header Deprecation)"
     Req GET /api/admin/databases
     Expect-Status 200
-    Expect ((Header Deprecation) -eq "@1796083200") "the alias's Deprecation: $(Header Deprecation)"
+    Expect ((Header Deprecation) -eq "@1796169600") "the alias's Deprecation: $(Header Deprecation)"
     $link = ""
     foreach ($key in $script:Head.Keys) {
         if ($key -ieq "Link") { $link = (@($script:Head[$key]) -join ", ") }

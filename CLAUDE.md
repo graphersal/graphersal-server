@@ -454,7 +454,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   (PUT stays public), `admin/mcp/builtin`, `admin/mcp/preview`. ONE table `class_of(method,
   endpoint)`; `ApiPath::parse` (form V1|Ui|Legacy), `misplaced` (wrong form = `404 "unknown
   endpoint <path>: it is served at <path>"`, before authentication), `deprecation` ->
-  `Deprecated::headers` (`Deprecation: DEPRECATION_HEADER` `@1796083200` = the release date of
+  `Deprecated::headers` (`Deprecation: DEPRECATION_HEADER` `@1796169600` = the release date of
   `DEPRECATED_SINCE` `0.4.0`, a release step sets it; one `Link: <successor>;
   rel="successor-version", </openapi.json|/openapi-ui.json>; rel="deprecation";
   type="application/json"`), `canonical(method, path)` = the unversioned `/api/<endpoint>` every

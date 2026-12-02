@@ -28,7 +28,7 @@ The server's own API is versioned in its path, the same way as each database's A
   ...) answers exactly like its successor, plus two headers:
 
   ```text
-  Deprecation: @1796083200
+  Deprecation: @1796169600
   Link: </api/v1/admin/databases>; rel="successor-version", </openapi.json>; rel="deprecation"; type="application/json"
   ```
 
