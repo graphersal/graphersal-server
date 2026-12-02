@@ -4,16 +4,9 @@
 last release shipped it: the baseline of the compatibility check (`src/openapi_compat.rs`,
 `cargo test openapi_compat`, report in `target/openapi-compat-report.md`).
 
-Today it is **0.3.3**: `git show v0.3.3:crates/graphersal-server/openapi/server.json` with two
-changes and every other byte as released:
-
-- `info.version` is `0.3.3` (the file in `openapi/` holds `0.0.0`; the server stamps its version
-  when it serves it);
-- the five operations that 0.4.0 moved to the internal UI file (`openapi/server-ui.json`, no
-  compatibility promise) are left out, so the baseline holds only what is public from 0.4.0 on:
-  `POST /api/login`, `POST /api/logout`, `GET /api/admin/databases/{name}/settings`,
-  `GET /api/admin/mcp/builtin`, `POST /api/admin/mcp/preview`. Their old paths still answer, as
-  deprecated aliases listed in `openapi/server-ui.json`.
+Today it is **0.4.0**: `openapi/server.json` of the v0.4.0 tag with `info.version` set to
+`0.4.0`. (The first snapshot, 0.3.3's, left out the five operations 0.4.0 moved to the internal
+UI file `openapi/server-ui.json`, so that move was not reported as a break.)
 
 Refresh it at a release (after the report was reviewed; `book/src/compatibility.md` "At a
 release"), from the repository root:

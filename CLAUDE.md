@@ -487,8 +487,8 @@ cited from tracked files). When this file disagrees with the code, the code wins
 - `openapi_compat` (COMPAT, `#[cfg(test)]`; module docs = the contract): a COPY of
   graphersal-serve's `src/openapi_compat.rs` (engine main 14b21ed0, `pub(crate)` there): keep its
   rules, sections and wording in step with the engine's. Compares `openapi/server.json` with the
-  last release's snapshot `openapi-released/server.json` (`README.md` beside it: 0.3.3's file
-  without the five operations now internal, `info.version` = the release); `server-ui.json` is
+  last release's snapshot `openapi-released/server.json` (`README.md` beside it: 0.4.0's
+  `openapi/server.json` since the 0.4.0 release, `info.version` = the release); `server-ui.json` is
   read only to tell "moved from the public API to the UI-internal file" from "removed". Report
   `<workspace>/target/openapi-compat-report.md` (`$CARGO_TARGET_DIR` honoured) + a summary on
   stderr past the capture: breaking changes of non-deprecated elements, removals of deprecated
