@@ -21,6 +21,10 @@ What this version does not do, or does differently than you might expect.
   is unique within its database only.
 - A model archive is a **ustar `.tar`**, uncompressed or gzip-compressed (`tar -cf model.tar
   -C <model dir> .`, `tar -czf model.tar.gz ...`); zstd, bzip2, xz and `.zip` are not taken.
+- **A stop does not cancel a scheduled job's run** (graphersal-serve offers no cancel for it):
+  the stop cancels every query, then closes the Stores after about a second whatever still
+  runs; a job's commit in progress is awaited by the Store's close, a later one is refused
+  (a closed Store refuses every commit).
 - **A layer reset waits for running queries** at most 30 s (the graph's write lock), then
   refuses and names the runs to cancel; it is undone by a rollback of the layer's Store (its
   playground's Store menu) or a backup, not by a console command.

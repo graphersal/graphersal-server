@@ -45,6 +45,19 @@
 //! context are done, drops the context (the session thread ends) and shuts the Store down
 //! cleanly (a checkpoint per the Store's normal close). [`Loader::shutdown`] unloads every
 //! database when the server stops.
+//!
+//! **At the server's stop** ([`Loader::shutdown`]) the order is built for speed, as the
+//! graphersal CLI's dev server stops: every loaded database's queued and running runs are
+//! cancelled at once (`Runs::cancel_all`: they end at their next cancel check), the requests
+//! holding a context get [`STOP_WAIT`] in all (not per database), then the databases are closed
+//! IN PARALLEL: the plain databases and layers first, the bases after every layer is closed.
+//! A scheduled-job run cannot be cancelled through graphersal-serve's API: it is not awaited
+//! past [`STOP_WAIT`] either; `Store::shutdown` waits for a commit in progress, and a later
+//! commit of the run is refused by the closed Store. When the process exits right after the
+//! stop (`Loader::set_keep_graphs_at_stop`, set by `graphersal-server serve`), a database whose
+//! Store closed cleanly is NOT freed: its graph's memory is left to the process's exit (freeing
+//! a graph of gigabytes allocation by allocation takes minutes on some systems and serves
+//! nothing). A database whose close failed is freed as before.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -73,6 +86,14 @@ use crate::registry::{DatabaseEntry, DbState, Registry};
 /// How long [`Loader::unload`] waits for the scheduled-job runs and the requests of a database
 /// before it closes the Store anyway (a commit after that is refused by the closed Store).
 pub const UNLOAD_WAIT: Duration = Duration::from_secs(30);
+
+/// How long [`Loader::shutdown`] (the server stops) waits in all, after cancelling every run,
+/// for the requests and scheduled-job runs still holding a database's context before it closes
+/// the Stores anyway: one deadline for every database, not one per database.
+pub const STOP_WAIT: Duration = Duration::from_secs(1);
+
+/// The most threads beside the stopping one that close databases in parallel at the stop.
+const MAX_CLOSE_THREADS: usize = 16;
 
 /// The help text of a base database's read-only refusals.
 const BASE_HELP: &str = "A base database is always served read-only: layers are made over it, \
@@ -159,6 +180,9 @@ struct State {
     loaded: BTreeMap<String, LoadedDb>,
     loading: BTreeSet<String>,
     unloading: BTreeSet<String>,
+    /// The databases whose Store did not close cleanly at their last unload: they stay in
+    /// `server.open` (checked after the next start) until they are loaded again.
+    unclean: BTreeSet<String>,
     pool: BTreeMap<String, PoolEntry>,
 }
 
@@ -194,6 +218,9 @@ pub struct Loader {
     /// The background load threads (joined by [`Loader::shutdown`]).
     threads: Mutex<Vec<JoinHandle<()>>>,
     stopping: AtomicBool,
+    /// Whether the graphs of the cleanly closed databases are left to the process's exit at
+    /// the stop (`Loader::set_keep_graphs_at_stop`).
+    keep_graphs_at_stop: AtomicBool,
     unload_wait: Duration,
     /// The server's MCP endpoint, shared by every context it builds (`None`: MCP is off).
     mcp: Option<Arc<Mcp>>,
@@ -218,6 +245,9 @@ pub struct Loader {
     recovery: std::sync::OnceLock<Arc<crate::recovery::Recovery>>,
     /// The server-side model download (S1, [`crate::model_download`]): one at a time.
     downloads: crate::model_download::Downloads,
+    /// The databases in the order their closes ended (tests: the stop's order).
+    #[cfg(test)]
+    closed: Mutex<Vec<String>>,
 }
 
 /// The memory of the loaded databases ([`Loader::memory`]): the engine's footprint of each
@@ -322,6 +352,7 @@ impl Loader {
             flips: Mutex::new(()),
             threads: Mutex::new(Vec::new()),
             stopping: AtomicBool::new(false),
+            keep_graphs_at_stop: AtomicBool::new(false),
             unload_wait: UNLOAD_WAIT,
             mcp,
             mcp_control: std::sync::OnceLock::new(),
@@ -331,6 +362,8 @@ impl Loader {
             open_record: std::sync::OnceLock::new(),
             recovery: std::sync::OnceLock::new(),
             downloads: crate::model_download::Downloads::default(),
+            #[cfg(test)]
+            closed: Mutex::new(Vec::new()),
         })
     }
 
@@ -343,6 +376,45 @@ impl Loader {
     pub(crate) fn set_open_record(&self, record: Arc<crate::recovery::OpenRecord>) {
         let _ = self.open_record.set(record);
         self.record_open();
+    }
+
+    /// Leaves the graphs of the databases whose Store closes cleanly at [`Loader::shutdown`] to
+    /// the process's exit (`true`) instead of freeing them (module docs): only for a process
+    /// that exits right after the stop (`graphersal-server serve`; [`crate::ServeOptions`]).
+    /// A live [`Loader::unload`] always frees its database.
+    pub(crate) fn set_keep_graphs_at_stop(&self, keep: bool) {
+        self.keep_graphs_at_stop.store(keep, Ordering::SeqCst);
+    }
+
+    /// Whether a close now leaves its graph to the process's exit (the server stops and the
+    /// process exits after it).
+    fn keeps_graphs(&self) -> bool {
+        self.stopping.load(Ordering::SeqCst) && self.keep_graphs_at_stop.load(Ordering::SeqCst)
+    }
+
+    /// Cancels every queued and running run of every loaded database (graphersal-serve's
+    /// `Runs::cancel_all`: a run ends at its next cancel check, a queued one when it starts);
+    /// answers how many were cancelled. The server's stop calls it before it waits for the
+    /// running requests. Scheduled-job runs are not in a context's run registry: they are not
+    /// cancelled.
+    pub(crate) fn cancel_runs(&self) -> usize {
+        let contexts: Vec<(String, Arc<Context>)> = self
+            .lock()
+            .loaded
+            .values()
+            .map(|db| (db.name.clone(), db.context.clone()))
+            .collect();
+        let mut cancelled = 0;
+        for (name, context) in contexts {
+            match context.runs().cancel_all() {
+                Ok(count) => cancelled += count,
+                Err(err) => tracing::warn!(
+                    target: "graphersal_server",
+                    "database '{name}': its runs cannot be cancelled: {err}"
+                ),
+            }
+        }
+        cancelled
     }
 
     /// Whether this loader keeps `server.open` (a writer is set).
@@ -360,8 +432,8 @@ impl Loader {
         self.recovery.get()
     }
 
-    /// Writes the open set (loaded and loading databases) into `server.open`, when a writer is
-    /// set. Never called with the loader's state lock held (the writer's lock comes first).
+    /// Writes the open set (loaded, loading and unloading databases, and those whose last close
+    /// failed) into `server.open`, when a writer is set. Never called with the loader's state lock held (the writer's lock comes first).
     fn record_open(&self) {
         let Some(record) = self.open_record.get() else {
             return;
@@ -369,10 +441,14 @@ impl Loader {
         let _guard = record.guard();
         let names: BTreeSet<String> = {
             let state = self.lock();
+            // A database being closed is still open on disk, and one whose close failed stays
+            // until it is loaded again: both are checked after a kill.
             state
                 .loaded
                 .keys()
                 .chain(state.loading.iter())
+                .chain(state.unloading.iter())
+                .chain(state.unclean.iter())
                 .cloned()
                 .collect()
         };
@@ -665,6 +741,8 @@ impl Loader {
                 ));
             }
             state.loading.insert(key.clone());
+            // Recorded as loading from now on (its earlier failed close is the open's to find).
+            state.unclean.remove(&key);
             if let Err(err) = self.registry.set_state(&key, DbState::Loading) {
                 // Deleted meanwhile.
                 state.loading.remove(&key);
@@ -772,15 +850,32 @@ impl Loader {
         };
         tracing::info!(target: "graphersal_server", "unloading database '{key}'");
         let closed = self.close(db);
-        self.lock().unloading.remove(&key);
-        let _ = self.registry.set_state(&key, DbState::Unloaded);
+        self.finish_close(&key, &closed);
+        closed.map(|()| true)
+    }
+
+    /// The end of the close of the database `key` (an unload, or the server's stop): no longer
+    /// unloading, state `unloaded`. Only a cleanly closed Store leaves the open set: one whose
+    /// close failed stays in `server.open` and is checked after the next start as if the
+    /// server had been killed.
+    fn finish_close(&self, key: &str, closed: &Result<(), ServerError>) {
+        {
+            let mut state = self.lock();
+            state.unloading.remove(key);
+            if closed.is_err() {
+                state.unclean.insert(key.to_string());
+            }
+        }
+        #[cfg(test)]
+        self.closed
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push(key.to_string());
+        let _ = self.registry.set_state(key, DbState::Unloaded);
         self.changed.notify_all();
-        // Only a cleanly closed Store leaves the open set: one whose close failed is checked
-        // after the next start as if the server had been killed.
         if closed.is_ok() {
             self.record_open();
         }
-        closed.map(|()| true)
     }
 
     /// Turns read-only on or off for the database `name`: persisted in its `database.toml`
@@ -963,11 +1058,20 @@ impl Loader {
         }
     }
 
-    /// Unloads every database (the server stops): no new load starts, the running loads are
-    /// awaited, then the layers are unloaded before the bases. Every failure is logged; the
-    /// first is answered.
+    /// Unloads every database (the server stops; module docs, "At the server's stop"): no new
+    /// load starts, every run is cancelled, the running loads are awaited, the requests get
+    /// [`STOP_WAIT`] in all, then the databases are closed in parallel, the plain databases and
+    /// layers before the bases. Every failure is logged; the first (by name) is answered.
     pub fn shutdown(&self) -> Result<(), ServerError> {
         self.stopping.store(true, Ordering::SeqCst);
+        // The running queries end at their next cancel check instead of being awaited.
+        let cancelled = self.cancel_runs();
+        if cancelled > 0 {
+            tracing::info!(
+                target: "graphersal_server",
+                "stopping: {cancelled} running or queued queries cancelled"
+            );
+        }
         // A model download stops at its next chunk; its thread cleans up after itself.
         if let Some((true, status)) = self.downloads.cancel() {
             tracing::info!(
@@ -992,22 +1096,116 @@ impl Loader {
                 tracing::error!(target: "graphersal_server", "a load thread panicked (a bug)");
             }
         }
-        let mut names: Vec<(bool, String)> = self
-            .lock()
-            .loaded
-            .values()
-            .map(|db| (db.kind == Kind::Base, db.name.clone()))
-            .collect();
-        // Layers and plain databases first, the bases after their layers.
-        names.sort();
+        // Every loaded database leaves the map at once (no request reaches it any more; it
+        // stays in the open set while it is closed); the ones loaded while the threads were
+        // joined get their runs cancelled too.
+        let (layers_and_plain, bases) = {
+            let mut state = self.lock();
+            let names: Vec<String> = state.loaded.keys().cloned().collect();
+            let mut first = Vec::new();
+            let mut bases = Vec::new();
+            for name in names {
+                let Some(db) = state.loaded.remove(&name) else {
+                    continue;
+                };
+                if let Err(err) = db.context.runs().cancel_all() {
+                    tracing::warn!(
+                        target: "graphersal_server",
+                        "database '{name}': its runs cannot be cancelled: {err}"
+                    );
+                }
+                state.unloading.insert(name);
+                if db.kind == Kind::Base {
+                    bases.push(db);
+                } else {
+                    first.push(db);
+                }
+            }
+            (first, bases)
+        };
+        let count = layers_and_plain.len() + bases.len();
+        if count == 0 {
+            return Ok(());
+        }
+        tracing::info!(target: "graphersal_server", "stopping: closing {count} databases");
+        let started = Instant::now();
+        let deadline = started + STOP_WAIT;
+        // Layers and plain databases first, the bases after all their layers are closed.
+        let mut results = self.close_in_parallel(layers_and_plain, deadline);
+        results.extend(self.close_in_parallel(bases, deadline));
+        results.sort_by(|a, b| a.0.cmp(&b.0));
         let mut first = None;
-        for (_, name) in names {
-            if let Err(err) = self.unload(&name) {
+        for (_, closed) in results {
+            if let Err(err) = closed {
                 tracing::warn!(target: "graphersal_server", "at stop: {err}");
                 first.get_or_insert(err);
             }
         }
+        tracing::info!(
+            target: "graphersal_server",
+            "stopping: {count} databases closed in {} ms",
+            started.elapsed().as_millis()
+        );
         first.map_or(Ok(()), Err)
+    }
+
+    /// Closes `dbs` (already out of the map, marked unloading) on parallel threads, the
+    /// requests holding them awaited until `deadline` at most; answers each close's result by
+    /// name. The calling thread closes databases too, so a thread that cannot be spawned only
+    /// makes the close slower.
+    fn close_in_parallel(
+        &self,
+        dbs: Vec<LoadedDb>,
+        deadline: Instant,
+    ) -> Vec<(String, Result<(), ServerError>)> {
+        if dbs.is_empty() {
+            return Vec::new();
+        }
+        let helpers = dbs.len().saturating_sub(1).min(MAX_CLOSE_THREADS);
+        let queue = Mutex::new(dbs);
+        let results = Mutex::new(Vec::new());
+        let work = || {
+            loop {
+                let next = queue.lock().unwrap_or_else(|p| p.into_inner()).pop();
+                let Some(db) = next else {
+                    break;
+                };
+                let name = db.name.clone();
+                let closed = self.close_until(db, deadline, STOP_WAIT);
+                self.finish_close(&name, &closed);
+                results
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .push((name, closed));
+            }
+        };
+        std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for index in 0..helpers {
+                match std::thread::Builder::new()
+                    .name(format!("graphersal-server-close-{index}"))
+                    .spawn_scoped(scope, work)
+                {
+                    Ok(handle) => handles.push(handle),
+                    Err(err) => {
+                        tracing::warn!(
+                            target: "graphersal_server",
+                            "stopping: a close thread cannot be spawned ({err}); closing on \
+                             fewer threads"
+                        );
+                        break;
+                    }
+                }
+            }
+            work();
+            // Joined here, so a panic is logged instead of being raised by the scope.
+            for handle in handles {
+                if handle.join().is_err() {
+                    tracing::error!(target: "graphersal_server", "a close thread panicked (a bug)");
+                }
+            }
+        });
+        results.into_inner().unwrap_or_else(|p| p.into_inner())
     }
 
     /// The loader's state (a poisoned lock is taken over: every change keeps it consistent).
@@ -1026,7 +1224,9 @@ impl Loader {
             state.loading.remove(&key);
             let next = match result {
                 Ok(db) if self.stopping.load(Ordering::SeqCst) => {
-                    // The server stops: closed again below, never served.
+                    // The server stops: closed again below, never served (open on disk until
+                    // then: in the open set as unloading).
+                    state.unloading.insert(key.clone());
                     leftover = Some(db);
                     DbState::Unloaded
                 }
@@ -1048,7 +1248,8 @@ impl Loader {
         };
         self.changed.notify_all();
         if let Some(db) = leftover {
-            let _ = self.close(db);
+            let closed = self.close(db);
+            self.finish_close(&key, &closed);
         }
         self.record_open();
         match &state_now {
@@ -1376,14 +1577,32 @@ impl Loader {
         if let Some(entry) = state.pool.get_mut(base) {
             entry.users.remove(user);
             if entry.users.is_empty() {
-                state.pool.remove(base);
+                if let Some(entry) = state.pool.remove(base)
+                    && self.keeps_graphs()
+                {
+                    // The process exits after the stop: the frozen base graph is not freed
+                    // (module docs, "At the server's stop").
+                    std::mem::forget(entry.base);
+                }
                 tracing::info!(target: "graphersal_server", "base '{base}' left the pool");
             }
         }
     }
 
-    /// Closes an unloaded database (module docs).
-    fn close(&self, mut db: LoadedDb) -> Result<(), ServerError> {
+    /// Closes an unloaded database (module docs), its requests and scheduled-job runs awaited
+    /// for [`UNLOAD_WAIT`] at most.
+    fn close(&self, db: LoadedDb) -> Result<(), ServerError> {
+        self.close_until(db, Instant::now() + self.unload_wait, self.unload_wait)
+    }
+
+    /// [`Loader::close`] awaiting the requests and scheduled-job runs until `deadline` at most
+    /// (`waited`: that wait's length, for the warning).
+    fn close_until(
+        &self,
+        mut db: LoadedDb,
+        deadline: Instant,
+        waited: Duration,
+    ) -> Result<(), ServerError> {
         let name = db.name.clone();
         if let Some(ticker) = db.ticker.take()
             && let Err(err) = ticker.stop()
@@ -1391,7 +1610,6 @@ impl Loader {
             tracing::warn!(target: "graphersal_server", "database '{name}': {err}");
         }
         // The scheduled-job runs and the requests holding the context finish first.
-        let deadline = Instant::now() + self.unload_wait;
         loop {
             let runs = db.context.background_runs().unwrap_or(0);
             let holders = Arc::strong_count(&db.context) - 1;
@@ -1402,13 +1620,14 @@ impl Loader {
                 tracing::warn!(
                     target: "graphersal_server",
                     "database '{name}': closing with {runs} scheduled-job runs and {holders} \
-                     requests still running (waited {} s); a commit they make is refused",
-                    self.unload_wait.as_secs()
+                     requests still running (waited {} ms); a commit they make is refused",
+                    waited.as_millis()
                 );
                 break;
             }
             std::thread::sleep(Duration::from_millis(5));
         }
+        let keep = self.keeps_graphs();
         let LoadedDb {
             context,
             store,
@@ -1417,25 +1636,51 @@ impl Loader {
             base,
             ..
         } = db;
-        // The session's job queue closes: the session thread ends.
-        drop(context);
-        drop(served_layer);
+        let mut context = Some(context);
+        let mut served_layer = served_layer;
+        if !keep {
+            // The session's job queue closes: the session thread ends.
+            context = None;
+            served_layer = None;
+        }
         let mut result = Ok(());
-        if let Some(store) = store
+        if let Some(store) = &store
             && let Err(err) = store.shutdown()
         {
             result = Err(close_error(&name, &err.to_string()));
         }
-        if let Some(store) = layer_store
+        if let Some(store) = &layer_store
             && let Err(err) = store.shutdown()
         {
             result = Err(close_error(&name, &err.to_string()));
+        }
+        let kept = keep && result.is_ok();
+        if kept {
+            // The server stops and the process exits right after (as the graphersal CLI's dev
+            // server: `Store::shutdown`, then `process::exit`): the Store is closed cleanly
+            // (journal synced, clean flag written, lock released), so freeing its graph would
+            // only cost time: a graph of gigabytes freed allocation by allocation takes
+            // minutes on some systems (Windows with a paged-out working set). These handles
+            // keep it alive until the OS takes the whole process back. A failed close is
+            // freed as before (below), and a live unload never gets here.
+            std::mem::forget(context);
+            std::mem::forget(served_layer);
+            std::mem::forget(store);
+            std::mem::forget(layer_store);
+        } else {
+            drop((context, served_layer, store, layer_store));
         }
         if let Some(base) = base {
             self.release_base(&base, &name);
         }
         if let Err(err) = &result {
             tracing::warn!(target: "graphersal_server", "{err}");
+        } else if kept {
+            tracing::info!(
+                target: "graphersal_server",
+                "database '{name}' is closed (its Store closed cleanly; its memory is left to \
+                 the process's exit)"
+            );
         } else {
             tracing::info!(target: "graphersal_server", "database '{name}' is unloaded");
         }

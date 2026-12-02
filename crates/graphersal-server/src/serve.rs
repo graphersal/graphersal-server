@@ -56,9 +56,11 @@
 //! the connection ends with HTTP/2's own GOAWAY instead of a lingering close.
 //!
 //! [`Running::stop`] stops it: the lifecycle answers `503 stopping`, the listening socket is
-//! closed, idle connections are closed and running requests get five seconds to finish,
-//! every database is unloaded ([`Loader::shutdown`]: its Store closed cleanly), the runtime is
-//! shut down, `server.run` is removed and the lock released.
+//! closed, idle connections are closed, every running query is cancelled and the running
+//! requests get two seconds to end, every database is unloaded ([`Loader::shutdown`]: the
+//! Stores closed cleanly, in parallel), the runtime is shut down, `server.run` is removed and
+//! the lock released. With [`ServeOptions::with_exit_after_stop`] the graphs of the cleanly
+//! closed databases are not freed: the process exits right after the stop.
 //!
 //! Safety: every route but the probes, `/api/info` and the UI files needs a principal with
 //! access ([`crate::access`], enforced by the router); tokens travel in clear text over plain
@@ -111,8 +113,9 @@ use crate::sessions::FileSessions;
 /// its connection is closed (module docs).
 pub const MAX_DECLARED_BODY_BYTES: usize = 4 * graphersal_serve::MAX_BODY_BYTES;
 
-/// How long [`Running::stop`] waits for running requests.
-const STOP_GRACE: Duration = Duration::from_secs(5);
+/// How long [`Running::stop`] waits for running requests, after their queries were cancelled
+/// (and for the accept task to end).
+const STOP_GRACE: Duration = Duration::from_secs(2);
 
 /// How long a closing connection discards what its client still sends (module docs).
 const LINGER: Duration = Duration::from_secs(2);
@@ -206,6 +209,10 @@ pub struct ServeOptions {
     /// What `POST /api/admin/shutdown` calls to have this server stopped (`None`: the route
     /// answers `409`).
     pub stop_hook: Option<StopHook>,
+    /// Whether the process exits right after [`Running::stop`]
+    /// ([`ServeOptions::with_exit_after_stop`]): the graphs of the cleanly closed databases are
+    /// then left to the process's exit instead of being freed.
+    pub exit_after_stop: bool,
     /// The body deadline of requests without credentials (tests shorten it; `None`:
     /// [`UNAUTHENTICATED_BODY_DEADLINE`]).
     pub(crate) body_deadline: Option<Duration>,
@@ -283,6 +290,16 @@ impl ServeOptions {
     /// The options with the hook `POST /api/admin/shutdown` calls ([`StopHook`]).
     pub fn with_stop_hook(mut self, hook: StopHook) -> Self {
         self.stop_hook = Some(hook);
+        self
+    }
+
+    /// The options for a process that exits right after [`Running::stop`] (`graphersal-server
+    /// serve` does): the stop closes every database's Store cleanly but does not free the
+    /// graphs of the cleanly closed ones (freeing gigabytes allocation by allocation can take
+    /// minutes and serves nothing when the process ends next). Default `false`: a library
+    /// caller that keeps running after the stop gets the memory back.
+    pub fn with_exit_after_stop(mut self, exit: bool) -> Self {
+        self.exit_after_stop = exit;
         self
     }
 
@@ -521,6 +538,9 @@ pub fn start(
                 Loader::with_backup_root(registry.clone(), host_check, mcp, Some(backup_root));
             running.loader.set_mcp_control(mcp_control);
             running.loader.set_live_config(live.clone());
+            running
+                .loader
+                .set_keep_graphs_at_stop(options.exit_after_stop);
             running.registry = registry;
             running
                 .loader
@@ -716,6 +736,15 @@ impl Running {
         let _ = listener
             .runtime
             .block_on(async { tokio::time::timeout(STOP_GRACE, accept).await });
+        // The running queries end at their next cancel check instead of being awaited (as the
+        // graphersal CLI's dev server stops).
+        let cancelled = self.loader.cancel_runs();
+        if cancelled > 0 {
+            tracing::info!(
+                target: "graphersal_server",
+                "stopping: {cancelled} running or queued queries cancelled"
+            );
+        }
         let deadline = Instant::now() + STOP_GRACE;
         while self.shared.in_flight.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));

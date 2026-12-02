@@ -201,9 +201,10 @@ docker inspect --format '{{.State.Health.Status}}' gsrv     # starting, then hea
 
 ## Stopping and restarting
 
-`docker stop` sends SIGTERM: the server unloads its databases (each Store closed cleanly),
-removes `server.run`, releases its lock and exits with code 0. Give a server with large loaded databases time to close them (`docker stop -t
-60`). Everything lives in `/data`: a new container on the same volume (`docker rm gsrv`, then
+`docker stop` sends SIGTERM: the server cancels the running queries, closes every database's
+Store cleanly (all at once), removes `server.run`, releases its lock and exits with code 0. Give
+a server with large loaded databases time to close their Stores (`docker stop -t 60`): closing
+writes a checkpoint when one is due. Everything lives in `/data`: a new container on the same volume (`docker rm gsrv`, then
 the same `docker run`) serves the same databases, users and tokens; `init` does not run again,
 because `/data` is not empty. Browser sessions survive a restart.
 

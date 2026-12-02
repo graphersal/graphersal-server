@@ -304,8 +304,12 @@ and the start block name it.
 ## The server does not stop
 
 `graphersal-server stop` asks the server to stop through its admin API, the same clean stop as
-Ctrl+C: every database is unloaded and its Store closed. Unloading waits up to 30 seconds per
-database for running requests and jobs, so a busy server takes a while.
+Ctrl+C: the running queries are cancelled, the requests still running get about two seconds,
+then every database's Store is closed cleanly, all databases at once (the layers before their
+base). The memory of the loaded databases is not freed one graph at a time: the process exits
+and the operating system takes it back, so a stop with large databases is quick. What still
+takes time is closing a Store itself (its journal synced, and a checkpoint when one is due), and
+a database whose load is still running: the stop waits for the load to end.
 
 | Message | Fix |
 |---|---|

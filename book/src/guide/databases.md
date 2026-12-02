@@ -68,7 +68,9 @@ graphersal-server db unload acme --dir ./srv
 reason) or `needs-model`. Loading a layer loads its base first, shared by every layer over it.
 
 `db unload` gives running requests and jobs up to 30 seconds, then closes the Store. A base
-that loaded layers use cannot be unloaded.
+that loaded layers use cannot be unloaded. Stopping the server does not wait like that: it
+cancels the running queries and closes every Store at once ([The server does not
+stop](../troubleshooting.md#the-server-does-not-stop)).
 
 Load it at every start, or stop doing so:
 

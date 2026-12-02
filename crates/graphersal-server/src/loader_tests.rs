@@ -819,3 +819,204 @@ fn the_journal_durability_is_passed_to_the_store_and_kept_until_the_next_load() 
     assert!(loader.unload("l1").unwrap());
     assert!(loader.unload("base").unwrap());
 }
+
+// ---- The server's stop (fast stop): runs cancelled, Stores closed in parallel, graphs left to
+// the process's exit.
+
+/// A weak handle on the open plain Store of the loaded database `name` (nothing kept strong).
+fn weak_store(loader: &Loader, name: &str) -> std::sync::Weak<Store> {
+    let (context, store) = loader.open_store_of(name).expect("loaded");
+    drop(context);
+    match store {
+        OpenStoreRef::Plain(store) => Arc::downgrade(&store),
+        OpenStoreRef::Layer(_) => panic!("{name} is a layer"),
+    }
+}
+
+/// Waits (at most `WAIT`) until nothing holds `weak`'s value: the session thread ends shortly
+/// after its context is dropped.
+fn freed<T>(weak: &std::sync::Weak<T>) -> bool {
+    let deadline = Instant::now() + WAIT;
+    while weak.strong_count() > 0 {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
+
+#[test]
+fn the_stop_closes_every_database_cleanly_and_leaves_their_graphs_to_the_exit() {
+    let temp = TempDir::new("loader-stop-keep");
+    let dir = server(&temp);
+    store_db(&dir, "one", "", TraversalGraph::tinkerpop_modern());
+    store_db(&dir, "two", "", TraversalGraph::tinkerpop_modern());
+    let loader = loader_of(&dir);
+    loader.set_open_record(Arc::new(crate::recovery::OpenRecord::new(dir.clone(), 1)));
+    loader.set_keep_graphs_at_stop(true);
+    assert_eq!(load(&loader, "one"), DbState::Loaded);
+    assert_eq!(load(&loader, "two"), DbState::Loaded);
+    run(&loader.context("one").unwrap(), WRITE).expect("a write");
+    run(&loader.context("two").unwrap(), WRITE).expect("a write");
+    let open = crate::recovery::OpenFile::read(&dir)
+        .unwrap()
+        .expect("server.open");
+    assert_eq!(open.databases, ["one", "two"]);
+    let weak = [weak_store(&loader, "one"), weak_store(&loader, "two")];
+
+    let begun = Instant::now();
+    loader.shutdown().expect("a clean stop");
+    let took = begun.elapsed();
+    assert!(loader.loaded().is_empty());
+    assert_eq!(state(&loader, "one"), DbState::Unloaded);
+    assert_eq!(state(&loader, "two"), DbState::Unloaded);
+    // Both Stores closed cleanly (the lock released: they open again), no database left open.
+    assert_eq!(closed_store(&dir, "one"), (7, true));
+    assert_eq!(closed_store(&dir, "two"), (7, true));
+    let open = crate::recovery::OpenFile::read(&dir)
+        .unwrap()
+        .expect("server.open");
+    assert!(open.databases.is_empty(), "{:?}", open.databases);
+    // Not freed: the process exits after the stop.
+    for weak in &weak {
+        assert!(weak.upgrade().is_some(), "the graph was freed at the stop");
+    }
+    if !skip_on_ci("timing") {
+        assert!(
+            took < Duration::from_secs(10),
+            "the stop took {} ms",
+            took.as_millis()
+        );
+    }
+}
+
+#[test]
+fn a_live_unload_frees_the_graph_also_where_the_stop_keeps_it() {
+    let temp = TempDir::new("loader-unload-frees");
+    let dir = server(&temp);
+    store_db(&dir, "live", "", TraversalGraph::tinkerpop_modern());
+    store_db(&dir, "kept", "", TraversalGraph::tinkerpop_modern());
+    let loader = loader_of(&dir);
+    loader.set_keep_graphs_at_stop(true);
+    assert_eq!(load(&loader, "live"), DbState::Loaded);
+    assert_eq!(load(&loader, "kept"), DbState::Loaded);
+    let live = weak_store(&loader, "live");
+    let kept = weak_store(&loader, "kept");
+    assert!(loader.unload("live").unwrap());
+    assert!(freed(&live), "a live unload frees its database");
+    assert_eq!(closed_store(&dir, "live"), (6, true));
+    loader.shutdown().expect("a clean stop");
+    assert!(kept.upgrade().is_some(), "left to the process's exit");
+    assert_eq!(closed_store(&dir, "kept"), (6, true));
+}
+
+#[test]
+fn without_an_exit_after_the_stop_the_stop_frees_the_graphs() {
+    let temp = TempDir::new("loader-stop-frees");
+    let dir = server(&temp);
+    store_db(&dir, "acme", "", TraversalGraph::tinkerpop_modern());
+    let loader = loader_of(&dir);
+    assert_eq!(load(&loader, "acme"), DbState::Loaded);
+    let weak = weak_store(&loader, "acme");
+    loader.shutdown().expect("a clean stop");
+    assert!(freed(&weak), "a library caller gets the memory back");
+    assert_eq!(closed_store(&dir, "acme"), (6, true));
+}
+
+/// A query that runs until it is cancelled.
+const ENDLESS: &str = "let n = 0; while true { n += 1; } n";
+
+#[test]
+fn the_stop_cancels_a_running_query_instead_of_waiting_for_it() {
+    let temp = TempDir::new("loader-stop-cancel");
+    let dir = server(&temp);
+    store_db(&dir, "acme", "", TraversalGraph::tinkerpop_modern());
+    store_db(&dir, "idle", "", TraversalGraph::tinkerpop_modern());
+    let loader = loader_of(&dir);
+    loader.set_keep_graphs_at_stop(true);
+    assert_eq!(load(&loader, "acme"), DbState::Loaded);
+    assert_eq!(load(&loader, "idle"), DbState::Loaded);
+    let context = loader.context("acme").unwrap();
+    let (started, running) = channel();
+    // A request as the HTTP layer runs one: registered in the context's runs, with its token.
+    let request = std::thread::spawn(move || {
+        let token = graphersal::exec::CancelToken::new();
+        let runs = context.runs().clone();
+        let _registered = runs
+            .register("test", None, token.clone())
+            .expect("registered");
+        let _ = started.send(());
+        context
+            .call(move |session| {
+                session.execute_with_cancel(
+                    ENDLESS,
+                    &RunOptions::default(),
+                    Arc::new(graphersal::auth::AllowAll),
+                    &token,
+                )
+            })
+            .expect("the session answers")
+    });
+    running.recv().expect("the request runs");
+    std::thread::sleep(Duration::from_millis(100));
+    let begun = Instant::now();
+    loader.shutdown().expect("a clean stop");
+    let took = begun.elapsed();
+    let answer: Value = serde_json::from_str(&request.join().unwrap()).unwrap();
+    assert_eq!(answer["ok"], Value::Bool(false), "{answer}");
+    assert!(
+        answer.to_string().to_lowercase().contains("cancel"),
+        "{answer}"
+    );
+    assert_eq!(closed_store(&dir, "acme"), (6, true));
+    assert_eq!(closed_store(&dir, "idle"), (6, true));
+    if !skip_on_ci("timing") {
+        assert!(
+            took < Duration::from_secs(10),
+            "the stop waited {} ms (UNLOAD_WAIT is {} s)",
+            took.as_millis(),
+            UNLOAD_WAIT.as_secs()
+        );
+    }
+}
+
+#[test]
+fn at_the_stop_layers_close_before_their_base_and_every_store_cleanly() {
+    let temp = TempDir::new("loader-stop-layers");
+    let dir = server(&temp);
+    base_db(&dir, "base");
+    layer_db(&dir, "l1", "base");
+    layer_db(&dir, "l2", "base");
+    store_db(&dir, "plain", "", TraversalGraph::tinkerpop_modern());
+    let loader = loader_of(&dir);
+    loader.set_keep_graphs_at_stop(true);
+    for name in ["l1", "base", "l2", "plain"] {
+        assert_eq!(load(&loader, name), DbState::Loaded, "{name}");
+    }
+    run(&loader.context("l1").unwrap(), WRITE).expect("a layer write");
+    run(&loader.context("l2").unwrap(), WRITE).expect("a layer write");
+    loader.shutdown().expect("a clean stop");
+    let order = loader.closed.lock().unwrap().clone();
+    assert_eq!(order.len(), 4, "{order:?}");
+    let at = |name: &str| order.iter().position(|n| n == name).expect(name);
+    assert!(at("base") > at("l1") && at("base") > at("l2"), "{order:?}");
+    assert!(at("base") > at("plain"), "{order:?}");
+    assert!(loader.pooled_bases().is_empty());
+    for layer in ["l1", "l2"] {
+        let inspected = Store::inspect(store_path(&dir, layer)).expect("inspect");
+        assert!(inspected.clean, "{layer} closed cleanly");
+    }
+    assert!(Store::inspect(store_path(&dir, "base")).unwrap().clean);
+    assert_eq!(closed_store(&dir, "plain"), (6, true));
+    // The layers kept their commits.
+    let opened = layer_base_of_store(store_path(&dir, "base")).expect("the base");
+    let layer = Store::<LayeredGraph>::open_layer(
+        store_path(&dir, "l1"),
+        &opened.base,
+        StoreOptions::new(),
+    )
+    .expect("the layer opens");
+    assert_eq!(layer.graph().read().vertex_count().unwrap(), 7);
+    layer.close().expect("the layer closes");
+}

@@ -166,8 +166,9 @@ one (holding the lock meanwhile) and `start` refuses while the lock is held.
 
 `server.open` (round 3) names the databases the running server has open: rewritten
 atomically (with the directory's `fsync`) when a load starts, when it ends and after an unload,
-and removed at a clean stop (after every Store closed cleanly). A database whose Store could not
-be closed cleanly at an unload stays listed.
+and removed at a clean stop (after every Store closed cleanly). A database stays listed while
+its Store is being closed, and a database whose Store could not be closed cleanly (at an unload
+or at the stop) stays listed until it is loaded again.
 
 ```toml
 pid = 12345

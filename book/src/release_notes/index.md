@@ -3,6 +3,8 @@
 What each version changes. The release workflow uses the page of the tagged version
 (`book/src/release_notes/<version>.md`) as the text of the GitHub release.
 
+- [0.4.1](0.4.1.md) (draft): a server with large loaded databases stops in seconds (queries
+  cancelled, Stores closed in parallel, memory left to the process's exit).
 - [0.4.0](0.4.0.md): on Graphersal 0.11.0 (each database's API versioned under
   `/db/<name>/api/v1/`, `POST /db/<name>/api/v1/gql`, three description files per database);
   the server's HTTP API versioned in its path (`/api/v1/`, the web

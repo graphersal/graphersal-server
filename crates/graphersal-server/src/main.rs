@@ -630,9 +630,13 @@ fn serve_command(args: &[String]) -> ExitCode {
     // request of the admin API (`graphersal-server stop`) takes the same way.
     let (stop_tx, stop_rx) = mpsc::channel::<()>();
     let hook_tx = stop_tx.clone();
-    let options = options.with_stop_hook(StopHook::new(move || {
-        let _ = hook_tx.send(());
-    }));
+    // The process exits right after the stop: the graphs of the cleanly closed databases are
+    // left to the exit instead of being freed (as the graphersal CLI's dev server stops).
+    let options = options
+        .with_stop_hook(StopHook::new(move || {
+            let _ = hook_tx.send(());
+        }))
+        .with_exit_after_stop(true);
     static SIGNALLED: AtomicBool = AtomicBool::new(false);
     if let Err(err) = ctrlc::set_handler(move || {
         if SIGNALLED.swap(true, Ordering::SeqCst) {

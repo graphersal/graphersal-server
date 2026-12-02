@@ -456,8 +456,8 @@ fn model_blobs(blobs: &Path) -> usize {
 
 /// The stderr line when a stop signal arrived.
 pub fn stopping_text() -> String {
-    "Stopping: no new requests; the running ones get 5 s, then every database is unloaded \
-     and its Store closed."
+    "Stopping: no new requests; the running queries are cancelled, then every database's \
+     Store is closed (in parallel)."
         .to_string()
 }
 

@@ -904,7 +904,14 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `background_runs() == 0` and for the requests holding the `Arc<Context>` (strong count),
   context dropped, `Store::shutdown`), `set_read_only` (persist via the admin core, then
   `Context::set_read_only`; a base refuses `false`), `auto_load` (after `router.ready()`),
-  `shutdown` (at server stop: joins the loads, unloads layers before bases), `context(name)`
+  `shutdown` (at server stop, fast stop: `cancel_runs` (every context's `Runs::cancel_all`,
+  also called by `Running::shutdown` before its 2 s `STOP_GRACE`), joins the loads, one
+  `STOP_WAIT` (1 s) deadline for all holders, `close_in_parallel` (scoped threads over a queue,
+  layers and plain first, bases after); with `set_keep_graphs_at_stop` (=
+  `ServeOptions::with_exit_after_stop`, set by `main.rs` serve only) a cleanly closed database's
+  context/Stores/served layer and a pooled `LayerBase` are `mem::forget`-ten (the process exits;
+  a failed close and a live `unload` free as before); `server.open` = loaded + loading +
+  unloading + `unclean` (failed closes, until loaded again); `finish_close`), `context(name)`
   for the resolver (`mounts`). Contexts: `launch` + `context_builder(listener HostCheck clone)`,
   `mount_path("/db/<name>")`, `read_only(config)` + `runtime_read_only(help)`, a job ticker
   (plain/layer); with MCP on `shared_mcp(mcp)`, a base also `mcp_profile(Profile::new(true))`
