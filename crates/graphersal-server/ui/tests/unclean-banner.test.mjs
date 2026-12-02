@@ -100,7 +100,10 @@ test('blocked or missing storage: nothing kept, nothing thrown', () => {
 
 test('the Databases tab wires the rule, the server start time and the lasting ×', () => {
   const tab = readFileSync(new URL('../databases-tab.js', import.meta.url), 'utf8');
-  assert.match(tab, /uncleanBannerShown\(uncleanReport\.value/);
+  assert.match(tab, /uncleanBannerShown\(report, \{/);
+  // A finished report waits for the server's start time: an old one never flashes on load.
+  assert.match(tab, /if \(!serverRead\.value && report && report\.done === true\) return null;/);
+  assert.match(tab, /finally \{\s*serverRead\.value = true;/);
   assert.match(tab, /server\.startedAtMs/);
   assert.match(tab, /loadUncleanDismissed\(localStore\(\)\)/);
   assert.match(tab, /saveUncleanDismissed\(localStore\(\), identity\)/);

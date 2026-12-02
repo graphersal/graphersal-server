@@ -138,12 +138,19 @@ export default {
     }
     /** When the running server started (`GET api/admin/server` `startedAtMs`), or null (unknown). */
     const serverStartedAtMs = ref(null);
+    /** Whether `GET api/admin/server` was answered (or failed) once: until then a finished report
+     * is not shown, so an old one does not flash while the start time is still unknown. */
+    const serverRead = ref(false);
     /** The dismissed report's identity: kept in localStorage, so × hides that shutdown for good. */
     const uncleanDismissed = ref(loadUncleanDismissed(localStore()));
     /** The banner's rows, only while the report is news (`uncleanBannerShown`), else null. */
-    const unclean = computed(() => (uncleanBannerShown(uncleanReport.value, {
-      serverStartedAtMs: serverStartedAtMs.value, dismissed: uncleanDismissed.value, databases: list.rows,
-    }) ? uncleanRows(uncleanReport.value) : null));
+    const unclean = computed(() => {
+      const report = uncleanReport.value;
+      if (!serverRead.value && report && report.done === true) return null;
+      return uncleanBannerShown(report, {
+        serverStartedAtMs: serverStartedAtMs.value, dismissed: uncleanDismissed.value, databases: list.rows,
+      }) ? uncleanRows(report) : null;
+    });
     function dismissUnclean() {
       const identity = uncleanIdentity(uncleanReport.value);
       uncleanDismissed.value = identity;
@@ -158,6 +165,8 @@ export default {
         serverStartedAtMs.value = server && typeof server.startedAtMs === 'number' ? server.startedAtMs : null;
       } catch {
         memory.value = [];
+      } finally {
+        serverRead.value = true;
       }
     }
 
