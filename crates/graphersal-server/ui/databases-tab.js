@@ -41,13 +41,19 @@
 // (`POST api/admin/databases/<name>/models`); "Default model…" on a Store without models offers
 // it. The create form (plain, ordinary databases) picks shared models and a default for the new
 // database (`models`, `defaultModel` of `POST api/admin/databases`).
+// An alias row's menu also loads or unloads the database it names (`aliasTargetActions`: the
+// database row's own rules and busy state; the same `loadDb`/`unloadDb` on that row) and has
+// "Go to "<db>"", as has the database name shown beside the alias (and in the Aliases table):
+// `goToDatabase` scrolls the database's row (`tr[data-db]` without `alias-row`) into view,
+// highlights it (`srv-row-flash`, a fading background in server-ui.css) and focuses its "…"
+// button; a missing row is a warn toast.
 
 import { reactive, ref, computed, nextTick } from 'vue';
 import {
   createBody, nameProblem, existingNameProblem, renameProblem, NAME_HINT, rowActions, confirmText, outcomeText, outcomeTone, loadAndWatch, baseNames, realRows,
   bytesText, transferActions, needsModelHint, poolText, promoteAction, resetLayerAction, isConflict, kindHelp, kindCell, BASE_HELP, PROMOTE_HELP, KIND_HELP,
   isOpenState, damageActions, verifyText, verifyVerdict, verifyHelp, verifyAllText, verifyAllLabel, runVerifyAll, verifyBadge, repairSummary, repairedName, uncleanRows, uncleanIdentity, uncleanBannerShown, loadUncleanDismissed, saveUncleanDismissed, REPAIR_HELP, RESTORE_HINT,
-  MCP_NEW_HELP, defaultModelAction, defaultModelChoices, attachModelAction, attachModelChoices, sharedModelRepos,
+  MCP_NEW_HELP, aliasTargetActions, defaultModelAction, defaultModelChoices, attachModelAction, attachModelChoices, sharedModelRepos,
 } from './admin-api.js';
 import { createSettings } from './settings-api.js';
 import {
@@ -83,6 +89,10 @@ const newDefaults = () => {
   return { readOnly: d.readOnly === true, autoLoad: d.autoLoad === true, mcp: d.mcp === true };
 };
 const freshDialog = () => ({ mode: null, source: '', form: emptyCreate(), alias: '', target: '', newName: '', existing: false, mcp: false, problems: [], error: null, busy: false, repaired: null, models: [], current: '', loadingModels: false, shared: [], makeDefault: false });
+
+/** The highlight class of a row "Go to" reached (server-ui.css `srv-row-flash`) and its time. */
+const ROW_FLASH = 'srv-row-flash';
+const ROW_FLASH_MS = 2500;
 
 export default {
   components: { SortTh, ActionMenu, FormError },
@@ -465,11 +475,44 @@ export default {
         { key: 'delete', text: 'Delete…', danger: true, enabled: a.delete.enabled, title: a.delete.title, run: () => deleteDb(row) },
       ];
     }
+    /** The database's row in the Databases table (never an alias row with the same name). */
+    function databaseRowElement(name) {
+      const quoted = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(name) : name;
+      return document.querySelector(`.srv-databases tr[data-db="${quoted}"]:not(.alias-row)`);
+    }
+    /**
+     * "Go to": scrolls the database's row into view (smooth unless the reader asked for reduced
+     * motion), highlights it for a moment (a repeated call restarts the highlight) and moves the
+     * keyboard focus to its "…" button. A row that is not there is a warn toast.
+     */
+    function goToDatabase(name) {
+      const tr = databaseRowElement(name);
+      if (!tr) {
+        notify({ tone: 'warn', text: `The database "${name}" is not in the table.`, help: 'Reload the page; it may have been deleted or renamed meanwhile.' });
+        return;
+      }
+      const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      tr.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
+      tr.classList.remove(ROW_FLASH);
+      void tr.offsetWidth; // restart the animation
+      tr.classList.add(ROW_FLASH);
+      clearTimeout(flashTimers.get(tr));
+      flashTimers.set(tr, setTimeout(() => { tr.classList.remove(ROW_FLASH); flashTimers.delete(tr); }, ROW_FLASH_MS));
+      const button = tr.querySelector('[data-menu-button]');
+      if (button) button.focus({ preventScroll: true });
+    }
+    const flashTimers = new Map();
     /** The actions of an alias row's "…" menu (in the database table). */
     function aliasItems(row) {
       const alias = list.aliases.find((x) => x.alias === row.name) || { alias: row.name, target: row.aliasOf };
       const idle = !busy[row.name];
+      const db = row.aliasOf;
+      const t = aliasTargetActions(row, list.rows, { busyOf: (name) => busy[name] });
       return [
+        { key: 'loadTarget', text: `Load "${db}"`, enabled: t.load.enabled, title: t.load.title, run: () => t.target && loadDb(t.target) },
+        { key: 'unloadTarget', text: `Unload "${db}"…`, enabled: t.unload.enabled, title: t.unload.title, run: () => t.target && unloadDb(t.target) },
+        { key: 'goTo', text: `Go to "${db}"`, title: 'Scroll to the database\'s own row and highlight it', run: () => goToDatabase(db) },
+        { key: 'sep-target', separator: true },
         { key: 'settings', text: `Settings of "${row.aliasOf}"…`, title: 'The settings of the database the alias names', run: () => openSettings(row) },
         { key: 'point', text: 'Point to…', enabled: idle, run: () => openAlias(alias) },
         { key: 'rename', text: 'Rename…', enabled: idle, title: 'A new name for the alias, same database; open MCP sessions that selected it follow', run: () => openRename(alias) },
@@ -488,7 +531,7 @@ export default {
       list, rows, aliases, memory, diskText, diskTitle, memoryText, memoryTitle, dbSort, aliasSort, kindHelp, baseHelp: BASE_HELP, mcpHelp: MCP_NEW_HELP, promoteHelp: PROMOTE_HELP, kindHelpOf: KIND_HELP, busy, dlg, dialog, acts, bases, databaseNames, showSize, showMemory,
       bytesText, needsModelHint, poolText, badgeText, rowItems, href: pageHref, reload, nameHint: NAME_HINT,
       unclean, dismissUnclean, isOpenState, verifyDb, verifyAll, verifyingAll, verifyRun, cancelVerifyAll, verifyAllLabel, verifyBadge, openRepair, swapRepaired, keepBoth, repairHelp: REPAIR_HELP, restoreHint: RESTORE_HINT,
-      loadDb, unloadDb, deleteDb, promoteDb, setFlag, openCreate, switchToAttach, openClone, openAlias, openRename, closeDialog, submitDialog, removeAlias,
+      loadDb, unloadDb, goToDatabase, deleteDb, promoteDb, setFlag, openCreate, switchToAttach, openClone, openAlias, openRename, closeDialog, submitDialog, removeAlias,
       openBackups: (name) => props.api.navigate('backups', name ? { db: name } : {}),
       openExport: (row) => props.api.navigate('export', { db: row.name }),
       openRuns: (row) => props.api.navigate('runs', { db: row.name }),
@@ -553,7 +596,7 @@ export default {
       <tbody>
         <tr v-for="row in rows" :key="(row.aliasOf ? '@' : '') + row.name" :data-db="row.name" :class="{ 'alias-row': row.aliasOf }">
           <td><a :href="href(row)" class="mono srv-name">{{ row.name }}</a>
-            <span v-if="row.aliasOf" class="muted"> → <span class="srv-alias-target">{{ row.aliasOf }}</span></span>
+            <span v-if="row.aliasOf" class="muted"> → <a href="#" class="srv-alias-target srv-go-to" data-go-to :title="'Go to the row of ' + row.aliasOf" @click.prevent="goToDatabase(row.aliasOf)">{{ row.aliasOf }}</a></span>
             <div v-if="row.description" class="muted srv-sub">{{ row.description }}</div></td>
           <td><span class="badge" :class="row.pooled && !isOpenState(row.state) ? 'accent' : row.tone" :title="row.damage || row.reason || poolText(row)">{{ badgeText(row) }}</span>
             <div v-if="row.reason" class="muted srv-sub">{{ row.reason }}</div>
@@ -599,7 +642,7 @@ export default {
       <tbody>
         <tr v-for="a in aliases" :key="a.alias" :data-alias="a.alias">
           <td class="mono">{{ a.alias }}</td>
-          <td class="mono">{{ a.target }}</td>
+          <td class="mono"><a href="#" class="srv-go-to" data-go-to :title="'Go to the row of ' + a.target" @click.prevent="goToDatabase(a.target)">{{ a.target }}</a></td>
           <td class="srv-actions">
             <button type="button" class="btn small" :disabled="!!busy[a.alias]" @click="openAlias(a)">Point to…</button>
             <button type="button" class="btn small" :disabled="!!busy[a.alias]" title="A new name for the alias, same database; open MCP sessions that selected it follow" @click="openRename(a)">Rename…</button>

@@ -61,12 +61,16 @@ memory (hover for the exact bytes and a layer's shared base).
   Settings tab), Runs… (a loaded database: opens the Runs tab filtered), Clone…,
   Backups…, Export…, Verify, Repair…, Promote to base…, Reset layer… (layer rows only),
   "OpenAPI description" (the database's
-  HTTP API description, in a new browser tab) and Delete…; an alias row has Settings of its
+  HTTP API description, in a new browser tab) and Delete…; an alias row has Load and Unload… of
+  its database (enabled exactly as on the database's own row), Go to (see below), Settings of its
   database, Point to…, Rename…, its OpenAPI description and Remove…. An action that does not
   apply to the row is greyed out, its tooltip says why. The menu works with the keyboard (Enter
   or ↓ opens it, ↑/↓/Home/End move, Escape closes it), closes on a click outside, and opens
   upward near the bottom of the window. Read-only and auto-load are the row's checkboxes. The
   table fits the window without a horizontal scroll bar (long names and descriptions wrap).
+- **Go to a database from an alias**: click the database name shown after an alias's arrow
+  (or in the Aliases table), or choose "Go to" in the alias row's menu. The table scrolls to the
+  database's own row, highlights it for a moment and puts the keyboard focus on its "…" button.
 - **Create** a database: plain, base, or layer over a base.
 - **Reset layer…** discards a layer's changes over its base after a confirmation that names
   what is lost (its added, changed and removed elements, its own schema and saved queries) and

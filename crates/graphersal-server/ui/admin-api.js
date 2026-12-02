@@ -522,6 +522,24 @@ export function rowActions(row, { busy = false, aliasTargets = [] } = {}) {
   };
 }
 
+/**
+ * The Load and Unload actions an alias row's menu offers for the database it names:
+ * `{target, load, unload}` (`target` = the real database's row of `rows`, or null), each action
+ * `{enabled, title}` exactly as on the database's own row (`rowActions` of that row with the
+ * database's busy state; `busyOf(name)` says whether an action runs on a name). A database row
+ * not in `rows` (a list read in between) leaves both disabled.
+ */
+export function aliasTargetActions(row, rows = [], { busyOf = () => false } = {}) {
+  const name = row && row.aliasOf;
+  const target = name ? rows.find((r) => r.name === name && !r.aliasOf) || null : null;
+  if (!target) {
+    const why = name ? `The database ${name} is not in the list: reload it` : 'Not an alias';
+    return { target: null, load: { enabled: false, title: why }, unload: { enabled: false, title: why } };
+  }
+  const a = rowActions(target, { busy: !!busyOf(target.name) });
+  return { target, load: a.load, unload: a.unload };
+}
+
 // ------------------------------------------------------------------ verify, repair, swap (B-CRASH)
 
 /** Whether a database state is loaded and served: `loaded`, or `maintenance` (loaded read-only, damaged). */

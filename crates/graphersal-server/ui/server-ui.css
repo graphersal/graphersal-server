@@ -117,6 +117,18 @@ p.srv-problems { padding-left: 0; }
 .srv-kind-cell { white-space: nowrap; }
 .srv-table .srv-kind-sub { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
 .srv-table td.srv-menu-cell { width: 1%; white-space: nowrap; text-align: right; overflow: visible; }
+/* "Go to" (an alias row's database name, its menu, the Aliases table): the database's row is
+   highlighted for 2.5 s, the background fading out (databases-tab.js goToDatabase). */
+.srv-go-to { color: inherit; text-decoration: underline dotted; text-underline-offset: 2px; }
+.srv-go-to:hover { color: var(--accent); }
+.srv-table tr.srv-row-flash > td { animation: srv-row-flash 2.5s ease-out; }
+@keyframes srv-row-flash {
+  0%, 30% { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  100% { background: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .srv-table tr.srv-row-flash > td { animation: none; background: color-mix(in srgb, var(--accent) 18%, transparent); }
+}
 
 /* The row actions menu (shared.js ActionMenu, ui/menu.js): fixed to the viewport, so a table
    wrapper never clips it. */
