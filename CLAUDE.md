@@ -541,7 +541,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `console::failed`), `db repair NAME [--name NEW]`, `db swap NAME WITH --yes` (usage error
   without `--yes`); help mapping in `console/help.rs`. UI: `admin-api.js` `isOpenState`,
   `damageActions`/`repairAction` (NOT in `rowActions`), `repairedName`, `verifyText`,
-  `verifyAllText`, `problemLines`, `repairSummary`, `uncleanRows`, `adminRequest.verify|
+  `verifyAllText`, `problemLines`, `repairSummary`, `uncleanRows`, `uncleanBannerShown` (the Databases tab's banner only while news: found by this run (`startedAtMs` of `GET /api/admin/server`), still checking, or a damaged db still in maintenance; × kept in localStorage `graphersal-server.unclean-dismissed` per `uncleanIdentity`), `adminRequest.verify|
   verifyAll|repair|swap|recovery`, `confirmText('swap')`; `databases.js` state `maintenance`
   (tone danger, row `damage`); `databases-tab.js` (Verify, Verify all, Repair… dialog with
   the report then "Let it take the name…"/"Keep both", the unclean box); `settings-api.js`

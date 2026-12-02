@@ -21,7 +21,10 @@
 // as a NEW database (the damaged one is not changed) and then offers "Let it take the name…"
 // (a confirmed swap: the damaged one moves to trash/) or "Keep both", with the hint to restore a
 // backup instead; above the table the last unclean shutdown (`GET api/admin/recovery`: the
-// databases the server had open when it was killed, each with its recovery and verify result).
+// databases the server had open when it was killed, each with its recovery and verify result),
+// only while it is news (./admin-api.js `uncleanBannerShown`: found by the running server, still
+// checking, or a damaged database still in maintenance); × hides that report for good (its
+// identity kept in localStorage `graphersal-server.unclean-dismissed`).
 // B-OPENAPI: each row's menu links its database's OpenAPI description (`db/<name>/openapi.json`).
 // Round 4 B-LAYER: "Reset layer…" (layer rows only, `resetLayerAction`) discards the layer's
 // changes over its base after a confirmation naming what is lost and what is kept; the outcome
@@ -43,12 +46,12 @@ import { reactive, ref, computed, nextTick } from 'vue';
 import {
   createBody, nameProblem, existingNameProblem, renameProblem, NAME_HINT, rowActions, confirmText, outcomeText, outcomeTone, loadAndWatch, baseNames, realRows,
   bytesText, transferActions, needsModelHint, poolText, promoteAction, resetLayerAction, isConflict, kindHelp, kindCell, BASE_HELP, PROMOTE_HELP, KIND_HELP,
-  isOpenState, damageActions, verifyText, verifyVerdict, verifyHelp, verifyAllText, verifyAllLabel, runVerifyAll, verifyBadge, repairSummary, repairedName, uncleanRows, REPAIR_HELP, RESTORE_HINT,
+  isOpenState, damageActions, verifyText, verifyVerdict, verifyHelp, verifyAllText, verifyAllLabel, runVerifyAll, verifyBadge, repairSummary, repairedName, uncleanRows, uncleanIdentity, uncleanBannerShown, loadUncleanDismissed, saveUncleanDismissed, REPAIR_HELP, RESTORE_HINT,
   MCP_NEW_HELP, defaultModelAction, defaultModelChoices, attachModelAction, attachModelChoices, sharedModelRepos,
 } from './admin-api.js';
 import { createSettings } from './settings-api.js';
 import {
-  admin, list, reload, patchRow, errorNotice, notify, pageHref, openapiHref, useFreshData, useSort, SortTh, ActionMenu, FormError, requestOptions, announceApi,
+  admin, list, reload, patchRow, errorNotice, notify, pageHref, openapiHref, useFreshData, useSort, SortTh, ActionMenu, FormError, requestOptions, announceApi, localStore,
 } from './shared.js';
 import { diskText, diskTitle, memoryText, memoryTitle, memoryRows, SIZE_COLUMNS } from './databases.js';
 
@@ -124,20 +127,35 @@ export default {
     const showSize = computed(() => list.rows.some((r) => !r.aliasOf && r.sizeBytes !== null));
     const showMemory = computed(() => list.rows.some((r) => !r.aliasOf && (r.memoryReported || r.memoryBytes !== null)));
     const memory = ref([]);
-    const unclean = ref(null);
+    const uncleanReport = ref(null);
     /** The last unclean shutdown (`GET api/admin/recovery`); an older server or a failure shows none. */
     async function readRecovery() {
       try {
-        unclean.value = uncleanRows((await admin.recovery()).uncleanShutdown);
+        uncleanReport.value = (await admin.recovery()).uncleanShutdown || null;
       } catch {
-        unclean.value = null;
+        uncleanReport.value = null;
       }
     }
-    const hideUnclean = ref(false);
+    /** When the running server started (`GET api/admin/server` `startedAtMs`), or null (unknown). */
+    const serverStartedAtMs = ref(null);
+    /** The dismissed report's identity: kept in localStorage, so × hides that shutdown for good. */
+    const uncleanDismissed = ref(loadUncleanDismissed(localStore()));
+    /** The banner's rows, only while the report is news (`uncleanBannerShown`), else null. */
+    const unclean = computed(() => (uncleanBannerShown(uncleanReport.value, {
+      serverStartedAtMs: serverStartedAtMs.value, dismissed: uncleanDismissed.value, databases: list.rows,
+    }) ? uncleanRows(uncleanReport.value) : null));
+    function dismissUnclean() {
+      const identity = uncleanIdentity(uncleanReport.value);
+      uncleanDismissed.value = identity;
+      saveUncleanDismissed(localStore(), identity);
+      if (!identity) uncleanReport.value = null;
+    }
     /** The memory summary (`GET api/admin/server`); an older server or a failure shows none. */
     async function readMemory() {
       try {
-        memory.value = memoryRows(await admin.server());
+        const server = await admin.server();
+        memory.value = memoryRows(server);
+        serverStartedAtMs.value = server && typeof server.startedAtMs === 'number' ? server.startedAtMs : null;
       } catch {
         memory.value = [];
       }
@@ -460,7 +478,7 @@ export default {
     return {
       list, rows, aliases, memory, diskText, diskTitle, memoryText, memoryTitle, dbSort, aliasSort, kindHelp, baseHelp: BASE_HELP, mcpHelp: MCP_NEW_HELP, promoteHelp: PROMOTE_HELP, kindHelpOf: KIND_HELP, busy, dlg, dialog, acts, bases, databaseNames, showSize, showMemory,
       bytesText, needsModelHint, poolText, badgeText, rowItems, href: pageHref, reload, nameHint: NAME_HINT,
-      unclean, hideUnclean, isOpenState, verifyDb, verifyAll, verifyingAll, verifyRun, cancelVerifyAll, verifyAllLabel, verifyBadge, openRepair, swapRepaired, keepBoth, repairHelp: REPAIR_HELP, restoreHint: RESTORE_HINT,
+      unclean, dismissUnclean, isOpenState, verifyDb, verifyAll, verifyingAll, verifyRun, cancelVerifyAll, verifyAllLabel, verifyBadge, openRepair, swapRepaired, keepBoth, repairHelp: REPAIR_HELP, restoreHint: RESTORE_HINT,
       loadDb, unloadDb, deleteDb, promoteDb, setFlag, openCreate, switchToAttach, openClone, openAlias, openRename, closeDialog, submitDialog, removeAlias,
       openBackups: (name) => props.api.navigate('backups', name ? { db: name } : {}),
       openExport: (row) => props.api.navigate('export', { db: row.name }),
@@ -492,7 +510,7 @@ export default {
       <button class="btn" type="button" @click="openImport" :disabled="!list.loaded || !!list.error">Import…</button>
       <button class="btn primary" type="button" @click="openCreate" :disabled="!list.loaded || !!list.error">New database…</button>
     </div>
-    <div v-if="unclean && !hideUnclean" class="notice srv-notice srv-unclean" :class="unclean.rows.some((r) => r.damaged) ? 'srv-error' : 'srv-warn-notice'" role="status" data-unclean>
+    <div v-if="unclean" class="notice srv-notice srv-unclean" :class="unclean.rows.some((r) => r.damaged) ? 'srv-error' : 'srv-warn-notice'" role="status" data-unclean>
       <div class="srv-notice-text">
         <span>Last unclean shutdown{{ unclean.when ? ' (found ' + unclean.when + ')' : '' }}: the server{{ unclean.pid ? ' with pid ' + unclean.pid : '' }} was killed or crashed. {{ unclean.rows.length ? 'The databases it had open were loaded again, their journals replayed and their Stores verified' + (unclean.done ? '' : ' (still checking…)') + ':' : 'No database was open.' }}{{ unclean.known ? '' : ' Its open databases were unknown: the auto-load ones were checked.' }}</span>
         <ul class="srv-unclean-list">
@@ -500,7 +518,7 @@ export default {
         </ul>
         <p v-if="unclean.rows.some((r) => r.damaged)" class="srv-help">A damaged database is served read-only (maintenance): Repair… on its row builds a repaired copy. {{ restoreHint }}</p>
       </div>
-      <button type="button" class="icon-btn" @click="hideUnclean = true" aria-label="Dismiss">×</button>
+      <button type="button" class="icon-btn" @click="dismissUnclean" aria-label="Dismiss">×</button>
     </div>
     <div v-if="list.error" class="notice srv-notice srv-error" role="alert">
       <div class="srv-notice-text"><span>The database list could not be read: {{ list.error.text }}</span>

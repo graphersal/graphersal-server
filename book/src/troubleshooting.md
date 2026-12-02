@@ -380,6 +380,15 @@ Stores open. Nothing has to be repaired by hand first:
    (unloaded) or `--name NEW` brings one back: everything after the backup is lost, so prefer a
    lossless repair when the repair report says so.
 
+**In the web UI** the Databases tab shows a "Last unclean shutdown" banner with the check of
+each database, but only while it is news: the running server found the unclean shutdown at its
+start, the check still runs, or a database the check found damaged is still in `maintenance`.
+After a clean restart an older report whose databases were all ok shows no banner. × hides the
+banner for good for that shutdown (the browser keeps the choice); the next unclean shutdown
+shows a new one. The report itself stays: `status`, `db info`, the Settings tab ("Damage and
+recovery") and `GET /api/v1/admin/recovery` keep showing the last unclean shutdown until the
+next one replaces it.
+
 The same routes for scripts: `POST /api/v1/admin/databases/<name>/verify`, `POST
 /api/v1/admin/verify`, `POST /api/v1/admin/databases/<name>/repair`, `POST
 /api/v1/admin/databases/<name>/swap`, `GET /api/v1/admin/recovery`

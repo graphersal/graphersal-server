@@ -801,6 +801,66 @@ export function uncleanRows(report) {
   };
 }
 
+/** The localStorage key of the last unclean shutdown whose banner was dismissed (its identity,
+ * `uncleanIdentity`). */
+export const UNCLEAN_DISMISSED_KEY = 'graphersal-server.unclean-dismissed';
+
+/**
+ * The identity of an unclean-shutdown report (`GET api/admin/recovery` `uncleanShutdown`):
+ * `<detectedAtMs>:<previousPid>`, or '' when the report carries no detection time. A new
+ * unclean shutdown always has another one.
+ */
+export function uncleanIdentity(report) {
+  if (!report || typeof report !== 'object' || typeof report.detectedAtMs !== 'number') return '';
+  return `${report.detectedAtMs}:${typeof report.previousPid === 'number' ? report.previousPid : ''}`;
+}
+
+/** The identity of the dismissed unclean-shutdown banner kept in `storage` (localStorage), or ''
+ * (none kept, unreadable, or no storage). Never throws. */
+export function loadUncleanDismissed(storage) {
+  try {
+    if (!storage) return '';
+    const text = storage.getItem(UNCLEAN_DISMISSED_KEY);
+    return typeof text === 'string' ? text : '';
+  } catch {
+    return '';
+  }
+}
+
+/** Keeps the identity of the dismissed unclean-shutdown banner in `storage`. Never throws: blocked
+ * storage only means the dismissal lasts until the page is loaded again. */
+export function saveUncleanDismissed(storage, identity) {
+  try {
+    if (storage && identity) storage.setItem(UNCLEAN_DISMISSED_KEY, identity);
+  } catch {
+    // a private window or blocked storage: the dismissal is kept in memory only
+  }
+}
+
+/**
+ * Whether the Databases tab shows the banner of the unclean-shutdown report `report` (the raw
+ * `uncleanShutdown`). The report stays on the server as history (`status`, `db info`, the
+ * settings view); the banner shows only while it is news, and never once dismissed
+ * (`dismissed` = the identity kept by `saveUncleanDismissed`, equal to `uncleanIdentity(report)`).
+ * News is any of: (a) the running server found it (`detectedAtMs` not before
+ * `serverStartedAtMs`, `GET api/admin/server` `startedAtMs`; an unknown start time counts as
+ * news, as an older server does not say it), (b) the check still runs (`done` false), (c) a
+ * database the check found damaged is still in `maintenance` in `databases` (the list's rows,
+ * `{name, state}`).
+ */
+export function uncleanBannerShown(report, { serverStartedAtMs = null, dismissed = '', databases = [] } = {}) {
+  if (!report || typeof report !== 'object' || !Array.isArray(report.databases)) return false;
+  const identity = uncleanIdentity(report);
+  if (identity && dismissed === identity) return false;
+  if (report.done !== true) return true;
+  if (typeof serverStartedAtMs !== 'number' || typeof report.detectedAtMs !== 'number') return true;
+  if (report.detectedAtMs >= serverStartedAtMs) return true;
+  const maintenance = new Set((Array.isArray(databases) ? databases : [])
+    .filter((r) => r && !r.aliasOf && r.state === 'maintenance')
+    .map((r) => r.name));
+  return report.databases.some((d) => d && d.outcome === 'damaged' && maintenance.has(d.name));
+}
+
 /** The note of the restore form: what a restore does not bring back. */
 export const RESTORE_GRANTS_NOTE = 'Grants do not come back with a restore: a deleted database\'s grants went with it, and a restore into a new name starts without any. Grant access again on the Users tab. A restore over the database itself keeps its grants.';
 

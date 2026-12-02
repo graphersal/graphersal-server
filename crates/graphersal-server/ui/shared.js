@@ -194,7 +194,7 @@ export function useFreshData(refresh) {
 }
 
 /** The page's localStorage, or null (blocked: the accessor itself may throw). */
-function localStore() {
+export function localStore() {
   try {
     return globalThis.localStorage || null;
   } catch {
