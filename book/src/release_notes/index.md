@@ -3,7 +3,9 @@
 What each version changes. The release workflow uses the page of the tagged version
 (`book/src/release_notes/<version>.md`) as the text of the GitHub release.
 
-- [0.4.0](0.4.0.md) (draft): the server's HTTP API versioned in its path (`/api/v1/`, the web
+- [0.4.0](0.4.0.md) (draft): on Graphersal 0.11.0 (each database's API versioned under
+  `/db/<name>/api/v1/`, `POST /db/<name>/api/v1/gql`, three description files per database);
+  the server's HTTP API versioned in its path (`/api/v1/`, the web
   UI's routes under `/api/ui/`, the old `/api/...` paths as deprecated aliases); one migration
   path for a directory upgrade and a server backup restore; the compatibility policy and the
   check of the public HTTP API against the last release.

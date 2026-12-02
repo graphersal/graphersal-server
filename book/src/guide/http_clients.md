@@ -12,13 +12,19 @@ access control in [Users, Tokens and Grants](access.md); the MCP endpoints, whic
 |---|---|---|---|
 | the server's | `GET /openapi.json` (also `/api/v1/openapi.json`; public, no token) | `graphersal-server openapi --dir DIR` | the server's public API: the probes, `GET /api/info`, `GET /api/v1/databases`, the whole admin API (`/api/v1/admin/...`), each with its deprecated `/api/...` alias |
 | the web UI's | `GET /openapi-ui.json` (also `/api/ui/openapi.json`; public, no token) | | the few routes only the server's own web UI uses (`/api/ui/...`: the browser login and logout, the settings screen's view, the MCP profile editor's helpers): **not a public API**, it may change in any release; do not build a client on it |
-| a database's | `GET /db/<name>/openapi.json` (also `/db/<name>/api/openapi.json`) | `graphersal-server openapi --dir DIR --db NAME` | the database's own HTTP API below `/db/<name>/`: queries (`POST /api/execute`, saved queries `POST /api/query`), schema, saved queries, indexes, compression, jobs, the Store (checkpoints, backups, history), elements, statistics, ... |
+| a database's data access | `GET /db/<name>/openapi.json` (also `/db/<name>/api/v1/openapi.json`; the deprecated `/db/<name>/api/openapi.json`) | `graphersal-server openapi --dir DIR --db NAME` | the public data access of the database below `/db/<name>/api/v1/`: queries (`POST /api/v1/execute`, GQL `POST /api/v1/gql`, saved queries `POST /api/v1/query`), their profiling and cancelling, the graph's summary, schema, statistics, elements, the change feed, the saved query list, the MCP endpoint |
+| a database's management | `GET /db/<name>/openapi-admin.json` (also `/db/<name>/api/v1/openapi-admin.json`) | `graphersal-server openapi --dir DIR --db NAME --file admin` | the public management of the database: schema writes, saved query definitions, indexes, compression, jobs, the Store (checkpoints, backups, history), memory and workload reports, export, layers, the journal |
+| a database's playground endpoints | `GET /db/<name>/openapi-ui.json` (also `/db/<name>/api/ui/openapi.json`) | `graphersal-server openapi --dir DIR --db NAME --file ui` | the endpoints only the playground uses (`/db/<name>/api/ui/...`): **not a public API** (EXPERIMENTAL, every operation `x-internal: true`) |
 
-All are OpenAPI 3.1 JSON. Use the database's description for data access, the server's for
-administration. `GET /api/info` names them (`openapi`: `/openapi.json`, `openapiFiles`:
-`{"server": "/openapi.json", "ui": "/openapi-ui.json"}`, `databaseOpenapi`:
-`/db/{name}/openapi.json`); `GET /api/v1/databases` names each reachable database's as
-`openapi`.
+All are OpenAPI 3.1 JSON. Use a database's data-access description for data access (its
+management description to manage it), the server's for administration. `GET /api/info` names
+them (`openapi`: `/openapi.json`, `openapiFiles`: `{"server": "/openapi.json", "ui":
+"/openapi-ui.json"}`, `databaseOpenapi`: `/db/{name}/openapi.json`, `databaseOpenapiFiles`:
+`{"data": "/db/{name}/openapi.json", "admin": "/db/{name}/openapi-admin.json", "ui":
+"/db/{name}/openapi-ui.json"}`); `GET /api/v1/databases` names each reachable database's as
+`openapi` (the data file) and `openapiFiles` (all three). A database's own
+`GET /db/<name>/api/info` names its files and prefixes too (`openapiFiles`, `apiPaths`), under
+its mount.
 
 **Versions.** The server's public routes live under `/api/v1/` (`GET /api/info` names the
 prefixes as `apiPaths`); new endpoints and new answer fields come without a new version, so a
@@ -27,7 +33,11 @@ client must ignore fields it does not know. The paths of 0.3 and before (`/api/a
 `Deprecation` and `Link: <new path>; rel="successor-version"`, for at least two minor
 releases: move a client to the path `Link` names ([Paths and
 versions](../reference/admin_api.md#paths-and-versions); what each release may change:
-[Compatibility Policy](../compatibility.md)). The web UI links them: "My databases" has an "OpenAPI" link per database, the
+[Compatibility Policy](../compatibility.md)). Each database's API is versioned the same way by
+the engine (Graphersal 0.11.0 on): its public endpoints under `/db/<name>/api/v1/...`, the
+playground's under `/db/<name>/api/ui/...`, and its unversioned paths `/db/<name>/api/...` are
+deprecated aliases whose answers carry the engine's `Deprecation` header and a `Link` naming
+the new path under the mount (`</db/acme/api/v1/execute>; rel="successor-version"`). The web UI links them: "My databases" has an "OpenAPI" link per database, the
 admin's Databases tab "OpenAPI description" in each row's "…" menu.
 
 **`servers`** is the URL the request came to: `server.toml [http] public_scheme` (`https`
@@ -39,7 +49,7 @@ URL` (`https://db.example.com`; a bare `host:port` gets the public scheme), else
 `[http] allowed_hosts` name, else the listen address. Everything but `servers` is the same as
 what the server answers.
 
-**A database's description and the access layer.** It needs at least a read grant on the
+**A database's descriptions and the access layer.** Each of the three needs at least a read grant on the
 name, like every route below `/db/<name>/` (anonymous without a grant: `401`; a user without
 one: `404`), and is answered also while the database is not loaded. Every principal that
 reaches the name gets the SAME document: it is not filtered by the caller's level. Instead
@@ -48,14 +58,16 @@ every operation carries `x-graphersal-access`:
 | `x-graphersal-access` | With a read grant | With a write grant |
 |---|---|---|
 | `read` | answered | answered |
-| `query` (`POST /api/execute`, `POST /api/query`) | runs under the reading authorizer: a script that writes fails (`execution.error`, status 200) and changes nothing | runs, may write |
+| `query` (`POST /api/v1/execute`, `POST /api/v1/gql`, `POST /api/v1/query` and their deprecated `/api/...` forms) | runs under the reading authorizer: a script that writes fails (`execution.error`, status 200) and changes nothing | runs, may write |
 | `write` (schema, elements, saved queries, indexes, jobs, save, Store operations, ...) | `409` (`the graph is served read-only: writes are refused`) | answered (a read-only database or a base still refuses: `409`) |
 
 Every operation also carries the access layer's answers: `401` (no credentials and no
 anonymous grant, or a token nobody holds), `404` (unknown or not granted), `409` (not loaded;
 on a writing operation also a read grant); where the engine itself answers the same code the
-description names both. The routes the server does not serve below a mount are left out (the
-probes, the engine's own run administration, the AI Chat of the dev server).
+description names both. The routes the server does not serve below a mount are left out, in
+their versioned and their deprecated forms (the probes, the engine's own run administration,
+the AI Chat of the dev server). The two public files are not EXPERIMENTAL (the engine's
+compatibility policy covers them); the playground's file is.
 
 The engine's part comes from graphersal-serve (the version this server is built with), with
 what its later versions added: the `409` of a read-only request on every writing route and
@@ -63,7 +75,7 @@ the `403` of a backup or fork path outside the server's backup root.
 
 ## Security
 
-Both descriptions declare two security schemes and accept either:
+Every description declares two security schemes and accepts either:
 
 | Scheme | OpenAPI | Use |
 |---|---|---|
@@ -74,7 +86,7 @@ The global `security` of a database's description is `[{bearerAuth: []}, {sessio
 when anonymous reaches that name too (an anonymous grant, or `server.toml [access] enabled =
 false`) it adds `{}` (no credentials). In the server's description the public operations
 (`/openapi.json`, login, logout, the probes) say `security: [{}]`, `/api/info`,
-`/api/v1/databases` and `/db/{name}/openapi.json` accept anonymous too, and every admin operation
+`/api/v1/databases` and a database's descriptions accept anonymous too, and every admin operation
 needs a token of the admin role (`x-graphersal-access: admin`).
 
 Wrong credentials are always `401`, never treated as anonymous. Tokens travel in clear text
@@ -93,6 +105,7 @@ BASE=http://127.0.0.1:8484
 # The descriptions
 curl -s "$BASE/openapi.json" -o server.openapi.json
 curl -s -H "Authorization: Bearer $TOKEN" "$BASE/db/acme/openapi.json" -o acme.openapi.json
+curl -s -H "Authorization: Bearer $TOKEN" "$BASE/db/acme/openapi-admin.json" -o acme.openapi-admin.json
 
 # The databases this token reaches, with its level
 curl -s -H "Authorization: Bearer $TOKEN" "$BASE/api/v1/databases"
@@ -100,12 +113,17 @@ curl -s -H "Authorization: Bearer $TOKEN" "$BASE/api/v1/databases"
 # A query (Gremlin in Rhai; one unit: it commits when ok)
 curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"script": "g.v().has_label(\"person\").values(\"name\").to_list()"}' \
-  "$BASE/db/acme/api/execute"
+  "$BASE/db/acme/api/v1/execute"
+
+# A GQL query with parameters: {ok, results, mutated, changes}, every row as JSON
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"query": "MATCH (p:person) WHERE p.age > $min RETURN p.name AS name", "params": {"min": 30}}' \
+  "$BASE/db/acme/api/v1/gql"
 
 # A saved query with named arguments: {ok, results, mutated, changes}
 curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"name": "people_older_than", "params": {"age": 30}}' \
-  "$BASE/db/acme/api/query"
+  "$BASE/db/acme/api/v1/query"
 
 # Admin: the databases, then a revision-checked change
 curl -s -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE/api/v1/admin/databases"
@@ -121,6 +139,7 @@ the directory):
 ```bash
 graphersal-server openapi --dir /srv/graphs --out server.openapi.json
 graphersal-server openapi --dir /srv/graphs --db acme --server https://db.example.com --out acme.openapi.json
+graphersal-server openapi --dir /srv/graphs --db acme --file admin --out acme.openapi-admin.json
 ```
 
 ## Generating a client

@@ -36,13 +36,16 @@
 //! - `GET /api/info`: the server's identity, its UI profile (`uiProfile`) and the principal
 //!   (`principal {id, kind, admin}`); for anonymous only what the login page needs (`server`,
 //!   `protocol`, `dev`, `experimental`, `uiProfile`, `principal`, `login: "/"`); everyone gets
-//!   `openapi` (`/openapi.json`), `openapiFiles` (`{server, ui}`), `apiPaths` (`{v1, ui}`) and
-//!   `databaseOpenapi` (`/db/{name}/openapi.json`).
+//!   `openapi` (`/openapi.json`), `openapiFiles` (`{server, ui}`), `apiPaths` (`{v1, ui}`),
+//!   `databaseOpenapi` (`/db/{name}/openapi.json`) and `databaseOpenapiFiles` (`{data, admin,
+//!   ui}`: the path templates of a database's three descriptions).
 //! - `GET /openapi.json` (also `/api/v1/openapi.json`) and `GET /openapi-ui.json` (also
 //!   `/api/ui/openapi.json`): the server's own OpenAPI descriptions, the public one and the
-//!   UI's, both public (before authentication, like the UI files); `GET /db/<name>/openapi.json` (and
-//!   `/db/<name>/api/openapi.json`): the database's, behind the grant check of the mount but
-//!   also while it is not loaded ([`crate::openapi`]).
+//!   UI's, both public (before authentication, like the UI files); `GET /db/<name>/openapi.json`,
+//!   `/db/<name>/openapi-admin.json` and `/db/<name>/openapi-ui.json` (and the engine's other
+//!   paths of each: `api/v1/openapi.json`, the deprecated `api/openapi.json`,
+//!   `api/v1/openapi-admin.json`, `api/ui/openapi.json`): the database's, behind the grant
+//!   check of the mount but also while it is not loaded ([`crate::openapi`]).
 //! - `GET /api/databases`: the databases and aliases the principal may reach, with its level
 //!   and the playground path of each ([`crate::user_api`]; anonymous: the ones its anonymous
 //!   grants open, often none), the web UI's "my databases" page.
@@ -622,15 +625,16 @@ impl Router {
         let Some(rest) = rest else {
             return mounts::redirect_to_slash(path, query);
         };
-        // The database's API description: the server's patch of the engine's, answered also
+        // The database's API descriptions: the server's patch of the engine's, answered also
         // while the database is not loaded (crate::openapi).
-        if crate::openapi::DATABASE_SPEC_PATHS.contains(&rest) {
+        if let Some(file) = crate::openapi::database_file_of(rest) {
             if !matches!(request.method(), Method::Get | Method::Head) {
                 return error_response(not_allowed(request.method(), path));
             }
-            return self
-                .database_spec(loader, access, request, name)
+            let answer = self
+                .database_spec(loader, access, request, name, file)
                 .unwrap_or_else(error_response);
+            return database_spec_deprecation(answer, name, rest);
         }
         // Only a check: the resolver takes the context again and holds it for the request.
         if loader.context(&entry.name).is_none() {
@@ -777,18 +781,20 @@ impl Router {
         Ok(Response::json(200, &spec))
     }
 
-    /// `GET /db/<name>/openapi.json` (the principal reaches `name`, checked before): the
-    /// database's API description ([`crate::openapi::database_spec`]); it names the
-    /// anonymous alternative when anonymous reaches `name` too (or access control is off).
+    /// `GET /db/<name>/openapi.json` (`openapi-admin.json`, `openapi-ui.json`; the principal
+    /// reaches `name`, checked before): the database's API description `file`
+    /// ([`crate::openapi::database_spec_of`]); it names the anonymous alternative when
+    /// anonymous reaches `name` too (or access control is off).
     fn database_spec(
         &self,
         loader: &Loader,
         access: &Access,
         request: &Request<'_>,
         name: &str,
+        file: crate::openapi::DatabaseFile,
     ) -> Result<Response, HttpError> {
         let base = self.base_url(request)?;
-        let engine = crate::openapi::engine_spec().map_err(|err| {
+        let engine = crate::openapi::engine_spec_of(file).map_err(|err| {
             tracing::error!(target: "graphersal_server", "{err}");
             HttpError::new(500, err.to_string())
         })?;
@@ -799,7 +805,7 @@ impl Router {
         let name = crate::names::fold(name);
         Ok(Response::json(
             200,
-            &crate::openapi::database_spec(&engine, &base, &name, anonymous),
+            &crate::openapi::database_spec_of(file, &engine, &base, &name, anonymous),
         ))
     }
 
@@ -838,6 +844,26 @@ impl Router {
     }
 }
 
+/// The answer of a database's description at `rest` (below `/db/<name>/`) with the engine's
+/// deprecation headers when `rest` is the deprecated `api/openapi.json` (the router answers it,
+/// so it sends what the engine sends on its aliases: `Deprecation` and one `Link` naming the
+/// successor and the file that documents the deprecation, both under the mount).
+fn database_spec_deprecation(answer: Response, name: &str, rest: &str) -> Response {
+    let (deprecated, successor) = crate::openapi::DEPRECATED_DATABASE_SPEC_PATH;
+    if rest != deprecated {
+        return answer;
+    }
+    answer
+        .with_header("Deprecation", crate::openapi::ENGINE_DEPRECATION_HEADER)
+        .with_header(
+            "Link",
+            &format!(
+                "</db/{name}/{successor}>; rel=\"successor-version\", </db/{name}/openapi.json>; \
+                 rel=\"deprecation\"; type=\"application/json\""
+            ),
+        )
+}
+
 /// A file of the `server` UI profile (`name` = the path after `/server-ui/`), `404` when the
 /// profile has no such file.
 fn profile_file(path: &str, name: &str) -> Result<Response, HttpError> {
@@ -864,7 +890,7 @@ fn is_page_request(method: &Method, path: &str) -> bool {
     !(rest == "api"
         || rest.starts_with("api/")
         || rest == "mcp"
-        || crate::openapi::DATABASE_SPEC_PATHS.contains(&rest))
+        || crate::openapi::database_file_of(rest).is_some())
 }
 
 /// `401 {"error": message, "login": "/"}` with `WWW-Authenticate: Bearer`; `clear`: the
@@ -1116,6 +1142,7 @@ fn info_value(
             "openapiFiles": openapi_files(),
             "apiPaths": api_paths(),
             "databaseOpenapi": crate::openapi::DATABASE_SPEC_TEMPLATE,
+            "databaseOpenapiFiles": crate::openapi::database_files_json("{name}"),
     }))
 }
 
@@ -1134,6 +1161,7 @@ fn anonymous_info() -> Result<serde_json::Value, HttpError> {
         "openapiFiles": openapi_files(),
         "apiPaths": api_paths(),
         "databaseOpenapi": crate::openapi::DATABASE_SPEC_TEMPLATE,
+        "databaseOpenapiFiles": crate::openapi::database_files_json("{name}"),
     }))
 }
 

@@ -187,14 +187,16 @@ fn the_server_description_is_a_valid_openapi_document() {
 #[test]
 fn the_engine_describes_read_only_requests_and_the_file_root() {
     let engine = engine_spec().unwrap();
+    // graphersal-serve 0.11.0: the management routes live in `openapi-admin.json`.
+    let admin = engine_spec_of(DatabaseFile::Admin).unwrap();
     assert_eq!(
-        engine["paths"]["/api/schema/set"]["post"]["responses"]["409"]["$ref"],
+        admin["paths"]["/api/schema/set"]["post"]["responses"]["409"]["$ref"],
         "#/components/responses/E409ReadOnlyRequest"
     );
-    assert!(engine["components"]["responses"]["E403FileRoot"].is_object());
-    assert!(engine["components"]["responses"]["E500FileRoot"].is_object());
+    assert!(admin["components"]["responses"]["E403FileRoot"].is_object());
+    assert!(admin["components"]["responses"]["E500FileRoot"].is_object());
     assert!(
-        engine["paths"]["/api/store/backup"]["post"]["responses"]["403"]["$ref"]
+        admin["paths"]["/api/store/backup"]["post"]["responses"]["403"]["$ref"]
             .as_str()
             .unwrap()
             .ends_with("E403FileRoot")
@@ -234,35 +236,70 @@ fn a_database_description_names_the_mount_security_and_the_access_answers() {
             .keys()
             .any(|p| p.starts_with("/api/ai/"))
     );
+    // graphersal-serve 0.11.0 splits its description into three files: the access layer is
+    // checked on each; `writes` collects every file's writing operations.
+    let specs: Vec<(DatabaseFile, Value)> = DatabaseFile::ALL
+        .into_iter()
+        .map(|file| {
+            let engine = engine_spec_of(file).unwrap();
+            let patched = database_spec_of(file, &engine, "https://db.example.com/", "acme", false);
+            (file, patched)
+        })
+        .collect();
     let mut writes = BTreeSet::new();
-    for (method, path, operation) in operations(&spec) {
-        let at = format!("{method} {path}");
-        for code in ["401", "404"] {
-            assert!(operation["responses"][code].is_object(), "{at}: {code}");
+    let mut per_file = Vec::new();
+    for (file, patched) in &specs {
+        check_structure(patched, file.file_name());
+        let before = writes.len();
+        // Counted independently from the engine's own file: an operation whose `409` is the
+        // engine's refusal of a read-only request, on a path the mounts serve.
+        let engine = engine_spec_of(*file).unwrap();
+        let expected = operations(&engine)
+            .into_iter()
+            .filter(|(_, path, _)| !is_not_mounted(path))
+            .filter(|(_, _, op)| {
+                let conflict = op["responses"]["409"]["$ref"].as_str().unwrap_or_default();
+                conflict.ends_with("/E409ReadOnlyRequest") || conflict.ends_with("/E409Write")
+            })
+            .count();
+        for (method, path, operation) in operations(patched) {
+            let at = format!("{method} {path}");
+            for code in ["401", "404"] {
+                assert!(operation["responses"][code].is_object(), "{at}: {code}");
+            }
+            // Every description path (openapi.json, openapi-admin.json, openapi-ui.json, any form).
+            let spec_route = path.ends_with(".json");
+            assert_eq!(
+                operation["responses"]["409"].is_object(),
+                !spec_route,
+                "{at}: 409 (the description is answered also when not loaded)"
+            );
+            let access = operation["x-graphersal-access"].as_str().unwrap();
+            if access == "write" {
+                writes.insert(at.clone());
+                let text = operation["responses"]["409"]["description"]
+                    .as_str()
+                    .unwrap();
+                assert!(text.contains("read grant"), "{at}: {text}");
+                assert!(text.contains("from the database's engine"), "{at}: {text}");
+            }
+            assert!(
+                ["read", "query", "write"].contains(&access),
+                "{at}: {access}"
+            );
         }
-        let spec_route = path.ends_with("openapi.json");
-        assert_eq!(
-            operation["responses"]["409"].is_object(),
-            !spec_route,
-            "{at}: 409 (the description is answered also when not loaded)"
-        );
-        let access = operation["x-graphersal-access"].as_str().unwrap();
-        if access == "write" {
-            writes.insert(at.clone());
-            let text = operation["responses"]["409"]["description"]
-                .as_str()
-                .unwrap();
-            assert!(text.contains("read grant"), "{at}: {text}");
-            assert!(text.contains("from the database's engine"), "{at}: {text}");
-        }
-        assert!(
-            ["read", "query", "write"].contains(&access),
-            "{at}: {access}"
-        );
+        assert_eq!(writes.len() - before, expected, "{}", file.file_name());
+        per_file.push(writes.len() - before);
     }
     // The engine's writing routes (graphersal-serve's route_access `Write`, without the run
-    // administration the mounts keep off).
-    assert_eq!(writes.len(), 35, "{writes:#?}");
+    // administration the mounts keep off): 35 endpoints, each under its versioned path and its
+    // deprecated alias (graphersal-serve 0.11.0), none in the data file.
+    assert_eq!(per_file, [0, 64, 6], "{writes:#?}");
+    let successors = writes
+        .iter()
+        .filter(|at| at.contains(" /api/v1/") || at.contains(" /api/ui/"))
+        .count();
+    assert_eq!(successors, 35, "{writes:#?}");
     for at in [
         "post /api/schema/set",
         "post /api/element/create",
@@ -282,7 +319,8 @@ fn a_database_description_names_the_mount_security_and_the_access_answers() {
         "read"
     );
     // A 404 the engine describes too is kept beside the access layer's.
-    let layout = spec["paths"]["/api/layout"]["post"]["responses"]["404"]["description"]
+    let ui = &specs[DatabaseFile::Ui.index()].1;
+    let layout = ui["paths"]["/api/layout"]["post"]["responses"]["404"]["description"]
         .as_str()
         .unwrap();
     assert!(layout.starts_with("graphersal-server:"), "{layout}");
@@ -327,4 +365,119 @@ fn the_offline_base_url_follows_server_toml() {
         Some("https://db.example.com")
     );
     assert_eq!(request_base_url(false, None), None);
+}
+
+/// DB-V1: each of the three files of a database (graphersal-serve 0.11.0) is patched in its
+/// versioned and its deprecated operations alike: the not-mounted routes left out in both
+/// forms, the access layer's answers everywhere (no `409` on the descriptions themselves), an
+/// alias marked as its successor, every query route `query` (`gql` too), and only the UI file
+/// EXPERIMENTAL and internal.
+#[test]
+fn every_database_file_is_patched_in_its_versioned_and_deprecated_forms() {
+    for file in DatabaseFile::ALL {
+        let engine = engine_spec_of(file).unwrap();
+        let spec = database_spec_of(file, &engine, "http://127.0.0.1:8484", "acme", false);
+        let what = file.file_name();
+        check_structure(&spec, what);
+        assert_eq!(spec["servers"][0]["url"], "http://127.0.0.1:8484/db/acme");
+        assert_eq!(spec["info"]["x-graphersal-database-file"], file.as_str());
+        let title = spec["info"]["title"].as_str().unwrap();
+        let internal = file == DatabaseFile::Ui;
+        assert_eq!(title.contains("EXPERIMENTAL"), internal, "{what}: {title}");
+        assert_eq!(
+            spec["info"]["x-experimental"].as_bool(),
+            internal.then_some(true)
+        );
+        assert_eq!(
+            spec["info"]["x-internal"].as_bool(),
+            internal.then_some(true)
+        );
+        let paths = spec["paths"].as_object().unwrap();
+        for path in paths.keys() {
+            assert!(
+                !(path.contains("/admin/runs") || path.contains("/ai/") || path.ends_with("z")),
+                "{what}: {path} is not mounted"
+            );
+        }
+        for (method, path, operation) in operations(&spec) {
+            let at = format!("{what}: {method} {path}");
+            for code in ["401", "404"] {
+                assert!(operation["responses"][code].is_object(), "{at}: {code}");
+            }
+            let spec_route = path.trim_start_matches('/').ends_with(".json");
+            assert_eq!(
+                operation["responses"]["409"].is_object(),
+                !spec_route,
+                "{at}"
+            );
+            let access = operation["x-graphersal-access"].as_str().unwrap();
+            if let Some(successor) = operation["x-replacement"].as_str() {
+                assert_eq!(
+                    spec["paths"][successor][&method]["x-graphersal-access"], access,
+                    "{at}: as {successor}"
+                );
+            }
+            let runs_query = method == "post"
+                && ["execute", "query", "gql"]
+                    .iter()
+                    .any(|end| path == format!("/api/{end}") || path == format!("/api/v1/{end}"));
+            assert_eq!(access == "query", runs_query, "{at}: {access}");
+        }
+        for (rest, of) in DATABASE_SPEC_PATHS {
+            if of == file {
+                assert!(paths.contains_key(&format!("/{rest}")), "{what}: /{rest}");
+            }
+        }
+    }
+    let admin = database_spec_of(
+        DatabaseFile::Admin,
+        &engine_spec_of(DatabaseFile::Admin).unwrap(),
+        "http://127.0.0.1:8484",
+        "acme",
+        false,
+    );
+    for path in [
+        "/api/v1/jobs/define",
+        "/api/v1/schema/set",
+        "/api/v1/store/backup",
+    ] {
+        assert_eq!(
+            admin["paths"][path]["post"]["x-graphersal-access"], "write",
+            "{path}"
+        );
+    }
+    let data = database_spec(
+        &engine_spec().unwrap(),
+        "http://127.0.0.1:8484",
+        "acme",
+        true,
+    );
+    assert_eq!(
+        data["paths"]["/api/v1/gql"]["post"]["x-graphersal-access"],
+        "query"
+    );
+    assert_eq!(data["security"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn database_files_have_names_and_paths() {
+    for file in DatabaseFile::ALL {
+        assert_eq!(DatabaseFile::of(file.as_str()), Some(file));
+        assert_eq!(database_file_of(file.file_name()), Some(file));
+    }
+    assert_eq!(DatabaseFile::of("public"), None);
+    assert_eq!(DatabaseFile::Admin.path_of("x"), "/db/x/openapi-admin.json");
+    assert_eq!(
+        database_file_of("api/v1/openapi.json"),
+        Some(DatabaseFile::Data)
+    );
+    assert_eq!(
+        database_file_of("api/ui/openapi.json"),
+        Some(DatabaseFile::Ui)
+    );
+    assert_eq!(database_file_of("api/ui/openapi-admin.json"), None);
+    assert_eq!(
+        database_files_json("{name}")["admin"],
+        "/db/{name}/openapi-admin.json"
+    );
 }

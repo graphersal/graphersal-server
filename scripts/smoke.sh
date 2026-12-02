@@ -411,6 +411,29 @@ execute acme-l 'g.v().has_label("person").count().next()'
 [ "$RESULT" = 2 ] || fail "acme-l holds $RESULT persons, expected 2"
 ok
 
+STEP="database api v1: GQL, a deprecated per-database path, the three descriptions"
+jreq POST /db/acme/api/v1/gql '{"query": "MATCH (p:person) RETURN p.name AS name"}'
+expect_status 200
+expect_json ok true
+expect_json results.0.name ada
+[ -z "$(header Deprecation)" ] || fail "a v1 database answer says Deprecation: $(header Deprecation)"
+req GET /db/acme/api/graph
+expect_status 200
+[ -n "$(header Deprecation)" ] || fail "the deprecated /db/acme/api/graph has no Deprecation"
+case "$(header Link)" in
+  "</db/acme/api/v1/graph>; rel=\"successor-version\""*) ;;
+  *) fail "the deprecated per-database path's Link: $(header Link)" ;;
+esac
+for spec in openapi.json openapi-admin.json openapi-ui.json; do
+  req GET "/db/acme/$spec"
+  expect_status 200
+  expect_json servers.0.url "$URL/db/acme"
+  expect_json info.x-graphersal-database acme
+done
+req GET /api/v1/info
+expect_json databaseOpenapiFiles.admin "/db/{name}/openapi-admin.json"
+ok
+
 STEP="console through the running server"
 "$BIN" db list --dir "$DIR" --json >"$WORK/list.json" 2>"$WORK/list.err" ||
   fail "db list: $(cat "$WORK/list.err")"

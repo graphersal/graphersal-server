@@ -168,7 +168,7 @@ graphersal-server user grant bob acme read --dir ./srv
 TOKEN=...                                        # bob's token
 curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"script": "g.v().has_label(\"person\").values(\"name\").to_list()"}' \
-  http://127.0.0.1:8484/db/acme/api/execute
+  http://127.0.0.1:8484/db/acme/api/v1/execute
 ```
 
 Connect an agent (MCP is off on a new server until you switch it on):

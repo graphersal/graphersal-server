@@ -4,7 +4,7 @@
     "title": "graphersal-server HTTP API v1",
     "version": "0.0.0",
     "summary": "The server's own public API: its identity, the caller's databases and the admin API.",
-    "description": "**Public, versioned.** The HTTP API of graphersal-server itself: the probes, the server's identity (`/api/info`), the caller's databases (`/api/v1/databases`) and the admin API below `/api/v1/admin/` (admins only). `info.version` is the server's version.\n\n**Versions.** The API is versioned in its path: the public endpoints are served under `/api/v1/` (this file), the endpoints only the server's own web UI uses under `/api/ui/` (`/openapi-ui.json`, not a public API). The former unversioned `/api/...` paths stay served as deprecated aliases (operations with `deprecated: true`, `x-deprecated-since` and `x-replacement`; answers with the headers `Deprecation` and `Link: <new path>; rel=\"successor-version\"`) for at least two minor releases. `GET /api/info` (also `/api/v1/info`) is the version-neutral discovery endpoint: its `protocol` (`graphersal/1`) names the major version of this API, `apiPaths` and `openapiFiles` where it lives. A public endpoint asked under `/api/ui/` (or a UI one under `/api/v1/`) is `404` naming its path. Compatibility: additive changes (new endpoints, new optional request fields, new response fields) come in any release, so a client must ignore response fields it does not know; a removal or other breaking change of a public endpoint goes deprecate-then-remove: never in a patch release, and only after the deprecation window (at least two minor releases). A change that cannot be made compatibly makes a `/api/v2/` beside `v1`. The repository's book, `book/src/reference/admin_api.md`, documents the paths and the deprecated aliases.\n\n**The databases.** Each database (or alias) `<name>` serves its own HTTP API below `/db/<name>/` (queries, schema, saved queries, indexes, jobs, Store, ...), described by its own document at `GET /db/<name>/openapi.json` (`/api/info` names the path template as `databaseOpenapi`, `GET /api/v1/databases` the path of each database as `openapi`); generate a client from that one for data access.\n\n**MCP.** `/mcp` (every database the caller may see) and `/db/<name>/mcp` (one database) are MCP endpoints (Streamable HTTP, JSON-RPC), not REST routes: point an MCP client at them with the same Bearer token. `404` when `server.toml [mcp] enabled = false`, `503` while `mcp.toml` switches MCP off; `/mcp` answers anonymous `401` unless anonymous holds a grant. See the repository's book, `book/src/guide/mcp.md`.\n\n**Security.** Send a user token as `Authorization: Bearer <64 hex digits>` (`bearerAuth`); a browser uses the `gs_session` cookie set by `POST /api/ui/login` (`sessionCookie`). Wrong credentials are `401`, never anonymous. The admin API needs the admin role: anonymous gets `401`, a user without the role `404` as if the API did not exist. With `server.toml [access] enabled = false` every request runs as the admin `everyone`, which is refused (`403`) only the shutdown, the server backup, new users and new tokens.\n\n**Every request** but the probes is checked by `Host` (the listen address's names and `server.toml [http] allowed_hosts`) and `Origin` (a browser page of another origin): `403`. While the server starts or stops it answers `503` with `Retry-After: 1`.\n\n**Conventions.** Request bodies are JSON (`Content-Type: application/json`, at most 16 MiB; unknown fields `400`), except the uploads of import and models. An error is `{\"error\", \"help\"?}`. Every answer carries `Cache-Control: no-store`, `X-Frame-Options: DENY` and a `Content-Security-Policy` refusing framing. A request that may run without credentials (the login; with access control on, one naming no credentials) has 10 s for its whole body; the login body is at most 4 KiB. Shared objects carry a `revision` (users and grants, aliases, each database's settings, the MCP settings): a change may name the revision it was based on (the body's `revision`, else `If-Match: \"<revision>\"`) and is refused with `409 {error, help, revision}` when someone else changed the object since; nothing changes. Every `GET` but the downloads also answers `HEAD`. The admin actions take real database names; names are case-insensitive. The repository's book (`book/src/reference/admin_api.md`) documents every answer in full; this description is deliberately looser.",
+    "description": "**Public, versioned.** The HTTP API of graphersal-server itself: the probes, the server's identity (`/api/info`), the caller's databases (`/api/v1/databases`) and the admin API below `/api/v1/admin/` (admins only). `info.version` is the server's version.\n\n**Versions.** The API is versioned in its path: the public endpoints are served under `/api/v1/` (this file), the endpoints only the server's own web UI uses under `/api/ui/` (`/openapi-ui.json`, not a public API). The former unversioned `/api/...` paths stay served as deprecated aliases (operations with `deprecated: true`, `x-deprecated-since` and `x-replacement`; answers with the headers `Deprecation` and `Link: <new path>; rel=\"successor-version\"`) for at least two minor releases. `GET /api/info` (also `/api/v1/info`) is the version-neutral discovery endpoint: its `protocol` (`graphersal/1`) names the major version of this API, `apiPaths` and `openapiFiles` where it lives. A public endpoint asked under `/api/ui/` (or a UI one under `/api/v1/`) is `404` naming its path. Compatibility: additive changes (new endpoints, new optional request fields, new response fields) come in any release, so a client must ignore response fields it does not know; a removal or other breaking change of a public endpoint goes deprecate-then-remove: never in a patch release, and only after the deprecation window (at least two minor releases). A change that cannot be made compatibly makes a `/api/v2/` beside `v1`. The repository's book, `book/src/reference/admin_api.md`, documents the paths and the deprecated aliases.\n\n**The databases.** Each database (or alias) `<name>` serves its own HTTP API below `/db/<name>/` (queries, schema, saved queries, indexes, jobs, Store, ...), described by the engine's three documents, made for this server: `GET /db/<name>/openapi.json` (the public data access: queries, `POST /db/<name>/api/v1/gql`, reads), `GET /db/<name>/openapi-admin.json` (the public database management) and `GET /db/<name>/openapi-ui.json` (the playground's own endpoints: not a public API). `/api/info` names the path templates as `databaseOpenapi` (the data file) and `databaseOpenapiFiles`, `GET /api/v1/databases` the paths of each database as `openapi` and `openapiFiles`; generate a client from the data file for data access.\n\n**MCP.** `/mcp` (every database the caller may see) and `/db/<name>/mcp` (one database) are MCP endpoints (Streamable HTTP, JSON-RPC), not REST routes: point an MCP client at them with the same Bearer token. `404` when `server.toml [mcp] enabled = false`, `503` while `mcp.toml` switches MCP off; `/mcp` answers anonymous `401` unless anonymous holds a grant. See the repository's book, `book/src/guide/mcp.md`.\n\n**Security.** Send a user token as `Authorization: Bearer <64 hex digits>` (`bearerAuth`); a browser uses the `gs_session` cookie set by `POST /api/ui/login` (`sessionCookie`). Wrong credentials are `401`, never anonymous. The admin API needs the admin role: anonymous gets `401`, a user without the role `404` as if the API did not exist. With `server.toml [access] enabled = false` every request runs as the admin `everyone`, which is refused (`403`) only the shutdown, the server backup, new users and new tokens.\n\n**Every request** but the probes is checked by `Host` (the listen address's names and `server.toml [http] allowed_hosts`) and `Origin` (a browser page of another origin): `403`. While the server starts or stops it answers `503` with `Retry-After: 1`.\n\n**Conventions.** Request bodies are JSON (`Content-Type: application/json`, at most 16 MiB; unknown fields `400`), except the uploads of import and models. An error is `{\"error\", \"help\"?}`. Every answer carries `Cache-Control: no-store`, `X-Frame-Options: DENY` and a `Content-Security-Policy` refusing framing. A request that may run without credentials (the login; with access control on, one naming no credentials) has 10 s for its whole body; the login body is at most 4 KiB. Shared objects carry a `revision` (users and grants, aliases, each database's settings, the MCP settings): a change may name the revision it was based on (the body's `revision`, else `If-Match: \"<revision>\"`) and is refused with `409 {error, help, revision}` when someone else changed the object since; nothing changes. Every `GET` but the downloads also answers `HEAD`. The admin actions take real database names; names are case-insensitive. The repository's book (`book/src/reference/admin_api.md`) documents every answer in full; this description is deliberately looser.",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -276,7 +276,7 @@
       "get": {
         "operationId": "getInfo",
         "summary": "Server identity and the caller",
-        "description": "The server's identity, its UI profile for the caller and the caller (`principal`). Anonymous gets only what the login page needs: `server`, `protocol`, `dev`, `experimental`, `uiProfile`, `principal`, `login`, `openapi`, `openapiFiles`, `apiPaths`, `databaseOpenapi`. `openapi` is the path of this description, `openapiFiles` the paths of both descriptions (`server`: this one; `ui`: the UI's, not a public API), `apiPaths` where the public (`v1`: `/api/v1`) and the UI's (`ui`: `/api/ui`) endpoints live, `databaseOpenapi` the path template of a database's (`/db/{name}/openapi.json`).",
+        "description": "The server's identity, its UI profile for the caller and the caller (`principal`). Anonymous gets only what the login page needs: `server`, `protocol`, `dev`, `experimental`, `uiProfile`, `principal`, `login`, `openapi`, `openapiFiles`, `apiPaths`, `databaseOpenapi`, `databaseOpenapiFiles`. `openapi` is the path of this description, `openapiFiles` the paths of both descriptions (`server`: this one; `ui`: the UI's, not a public API), `apiPaths` where the public (`v1`: `/api/v1`) and the UI's (`ui`: `/api/ui`) endpoints live, `databaseOpenapi` the path template of a database's data-access description (`/db/{name}/openapi.json`), `databaseOpenapiFiles` the path templates of all three descriptions of a database (`data`: `/db/{name}/openapi.json`, `admin`: `/db/{name}/openapi-admin.json`, `ui`: `/db/{name}/openapi-ui.json`, the playground's endpoints: not a public API).",
         "tags": [
           "session"
         ],
@@ -320,7 +320,7 @@
       "get": {
         "operationId": "getInfoUnversioned",
         "summary": "Server identity and the caller (unversioned)",
-        "description": "The version-neutral discovery endpoint (not deprecated): the same as `GET /api/v1/info`.\n\nThe server's identity, its UI profile for the caller and the caller (`principal`). Anonymous gets only what the login page needs: `server`, `protocol`, `dev`, `experimental`, `uiProfile`, `principal`, `login`, `openapi`, `openapiFiles`, `apiPaths`, `databaseOpenapi`. `openapi` is the path of this description, `openapiFiles` the paths of both descriptions (`server`: this one; `ui`: the UI's, not a public API), `apiPaths` where the public (`v1`: `/api/v1`) and the UI's (`ui`: `/api/ui`) endpoints live, `databaseOpenapi` the path template of a database's (`/db/{name}/openapi.json`).",
+        "description": "The version-neutral discovery endpoint (not deprecated): the same as `GET /api/v1/info`.\n\nThe server's identity, its UI profile for the caller and the caller (`principal`). Anonymous gets only what the login page needs: `server`, `protocol`, `dev`, `experimental`, `uiProfile`, `principal`, `login`, `openapi`, `openapiFiles`, `apiPaths`, `databaseOpenapi`, `databaseOpenapiFiles`. `openapi` is the path of this description, `openapiFiles` the paths of both descriptions (`server`: this one; `ui`: the UI's, not a public API), `apiPaths` where the public (`v1`: `/api/v1`) and the UI's (`ui`: `/api/ui`) endpoints live, `databaseOpenapi` the path template of a database's data-access description (`/db/{name}/openapi.json`), `databaseOpenapiFiles` the path templates of all three descriptions of a database (`data`: `/db/{name}/openapi.json`, `admin`: `/db/{name}/openapi-admin.json`, `ui`: `/db/{name}/openapi-ui.json`, the playground's endpoints: not a public API).",
         "tags": [
           "session"
         ],
@@ -364,7 +364,7 @@
       "get": {
         "operationId": "getMyDatabases",
         "summary": "The databases the caller may reach",
-        "description": "The databases and aliases the caller may reach (a grant on the name or on `*`; an alias also through a grant on the alias itself), sorted by name, with the caller's effective level, the playground path and the path of each database's OpenAPI description. Anonymous: the ones its anonymous grants open (often none: an empty list).",
+        "description": "The databases and aliases the caller may reach (a grant on the name or on `*`; an alias also through a grant on the alias itself), sorted by name, with the caller's effective level, the playground path and the paths of each database's OpenAPI descriptions (`openapi`: the data access; `openapiFiles`: all three). Anonymous: the ones its anonymous grants open (often none: an empty list).",
         "tags": [
           "session"
         ],
@@ -419,7 +419,7 @@
       "get": {
         "operationId": "getMyDatabasesDeprecated",
         "summary": "The databases the caller may reach (deprecated alias)",
-        "description": "**Deprecated alias** of `GET /api/v1/databases` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/databases`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/databases>; rel=\"successor-version\"`. Call `/api/v1/databases` instead.\n\nThe databases and aliases the caller may reach (a grant on the name or on `*`; an alias also through a grant on the alias itself), sorted by name, with the caller's effective level, the playground path and the path of each database's OpenAPI description. Anonymous: the ones its anonymous grants open (often none: an empty list).",
+        "description": "**Deprecated alias** of `GET /api/v1/databases` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/databases`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/databases>; rel=\"successor-version\"`. Call `/api/v1/databases` instead.\n\nThe databases and aliases the caller may reach (a grant on the name or on `*`; an alias also through a grant on the alias itself), sorted by name, with the caller's effective level, the playground path and the paths of each database's OpenAPI descriptions (`openapi`: the data access; `openapiFiles`: all three). Anonymous: the ones its anonymous grants open (often none: an empty list).",
         "deprecated": true,
         "x-deprecated-since": "0.4.0",
         "x-replacement": "/api/v1/databases",
@@ -10266,7 +10266,22 @@
           },
           "databaseOpenapi": {
             "type": "string",
-            "description": "The path template of a database's description: `/db/{name}/openapi.json`."
+            "description": "The path template of a database's data-access description: `/db/{name}/openapi.json`."
+          },
+          "databaseOpenapiFiles": {
+            "type": "object",
+            "description": "The path templates of a database's three descriptions: `data` (`/db/{name}/openapi.json`, the public data access), `admin` (`/db/{name}/openapi-admin.json`, the public database management) and `ui` (`/db/{name}/openapi-ui.json`, the endpoints only the playground uses: not a public API).",
+            "properties": {
+              "data": {
+                "type": "string"
+              },
+              "admin": {
+                "type": "string"
+              },
+              "ui": {
+                "type": "string"
+              }
+            }
           }
         }
       },
@@ -10297,7 +10312,22 @@
           },
           "openapi": {
             "type": "string",
-            "description": "`/db/<name>/openapi.json`."
+            "description": "`/db/<name>/openapi.json` (the data-access description)."
+          },
+          "openapiFiles": {
+            "type": "object",
+            "description": "The paths of the database's three descriptions: `data` (`/db/<name>/openapi.json`), `admin` (`/db/<name>/openapi-admin.json`) and `ui` (`/db/<name>/openapi-ui.json`, not a public API).",
+            "properties": {
+              "data": {
+                "type": "string"
+              },
+              "admin": {
+                "type": "string"
+              },
+              "ui": {
+                "type": "string"
+              }
+            }
           },
           "kind": {
             "enum": [

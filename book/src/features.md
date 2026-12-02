@@ -45,7 +45,7 @@ g.v().has_label("person").count().next()
 ```
 
 Save a script as a **named, parameterized query** in the database, and every client calls it by
-name: over HTTP (`POST /db/<name>/api/query`), from the playground, or as a tool of its own over
+name: over HTTP (`POST /db/<name>/api/v1/query`), from the playground, or as a tool of its own over
 MCP. Details: [Saved Queries](https://graphersal.dev/users_guide/saved_queries.html).
 
 ### Vector search and embeddings

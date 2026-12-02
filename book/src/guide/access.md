@@ -234,7 +234,7 @@ token, a revoke and a user's removal end that user's browser and MCP sessions at
 Send a token as `Authorization: Bearer <token>`:
 
 ```bash
-curl -s http://127.0.0.1:8484/db/acme/api/execute -H "Authorization: Bearer $TOKEN" \
+curl -s http://127.0.0.1:8484/db/acme/api/v1/execute -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -d '{"script": "g.v().count().next()"}'
 ```
 

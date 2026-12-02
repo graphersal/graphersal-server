@@ -68,7 +68,7 @@ Everything written after the backup is lost in the restored copy.
 ## Backup jobs
 
 Scheduled backup jobs (the playground's Jobs panel of a database, `POST
-/db/<name>/api/jobs/define` with `"action": "backup"`; incremental directory backups run by
+/db/<name>/api/v1/jobs/define` with `"action": "backup"`; incremental directory backups run by
 the database's job ticker while it is loaded, or at once with `jobs/run`) write only into the
 **backup root**, `server.toml [jobs] backup_root` (default `backups/jobs/`; it may name a
 mounted storage):

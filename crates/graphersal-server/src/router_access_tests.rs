@@ -3540,8 +3540,10 @@ fn a_database_description_follows_the_grant_and_the_url() {
         doc["info"] = Value::Null;
     }
     assert_eq!(a, b);
+    // graphersal-serve 0.11.0: the management routes are in the database's admin file.
+    let reader_admin = json_of(&get(&fx, bob, "/db/r/openapi-admin.json"));
     assert_eq!(
-        reader["paths"]["/api/schema/set"]["post"]["x-graphersal-access"],
+        reader_admin["paths"]["/api/schema/set"]["post"]["x-graphersal-access"],
         "write"
     );
     // The alias's name stays in the URL; the other path answers the same.
@@ -5459,3 +5461,6 @@ fn attaching_a_model_to_a_database_is_for_admins_only() {
 
 #[path = "api_version_tests.rs"]
 mod api_version_tests;
+
+#[path = "database_api_tests.rs"]
+mod database_api_tests;

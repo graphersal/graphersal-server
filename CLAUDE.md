@@ -18,7 +18,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   context a host of the shared MCP endpoint); graphersal-mcp (the endpoint, directory mode).
 - The four Graphersal crates (graphersal, graphersal-serve, graphersal-session, graphersal-mcp)
   from crates.io, pinned exactly (EXPERIMENTAL crates, exact pin during 0.x), all on the same
-  version (today `=0.10.2`); `Cargo.lock` is committed and CI builds `--locked`. Never commit
+  version (today `=0.11.0`); `Cargo.lock` is committed and CI builds `--locked`. Never commit
   path dependencies or a `[patch]` section (`cargo publish` and `cargo deny` refuse them).
   graphersal also with `model-download` (S1: the server-side
   Hugging Face download; it brings `model2vec`, so the server runs the models it stores). The embedded playground
@@ -69,7 +69,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   (bytes, 0 = none, "auto", "none"; `limits::memory_limit` deserializer) and `memory_headroom`
   = the process memory ceiling, set once in `serve::start` after the lock
   (`limits::apply_memory_ceiling`, only what is set), server-wide only; `[limits.query]` =
-  `limits::QueryLimits`; B12: `[jobs] backup_root` = `JobsConfig` (default `backups/jobs`, relative to the server dir; `ServerDir::backup_root`/`ensure_backup_root`, created by `init` and `serve::start`, resolved, passed as `Loader::with_backup_root` -> every context's `ContextBuilder::file_root`; at load `loader::drop_jobs_outside` drops stored jobs outside it (`jobs_outside_file_root`) in the launch closure, warning; the router refuses an absolute `path` of `POST /db/<n>/api/jobs/define` before forwarding (`router::jobs_define_body`, field-error shape, `mounts::forward_with_body`); MCP profiles keep NO policy: their queries run under the playground authorizers, which deny all file access); `toml_error_message` adds the line a TOML error points at), `limits`
+  `limits::QueryLimits`; B12: `[jobs] backup_root` = `JobsConfig` (default `backups/jobs`, relative to the server dir; `ServerDir::backup_root`/`ensure_backup_root`, created by `init` and `serve::start`, resolved, passed as `Loader::with_backup_root` -> every context's `ContextBuilder::file_root`; at load `loader::drop_jobs_outside` drops stored jobs outside it (`jobs_outside_file_root`) in the launch closure, warning; the router refuses an absolute `path` of `POST /db/<n>/api/v1/jobs/define` (and the deprecated `api/jobs/define`) before forwarding (`router::jobs_define_body`, field-error shape, `mounts::forward_with_body`); MCP profiles keep NO policy: their queries run under the playground authorizers, which deny all file access); `toml_error_message` adds the line a TOML error points at), `limits`
   (B8: `QueryLimits` (keys = the graphersal CLI flags: `timeout_ms`, `max_operations`,
   `max_string_size`, `max_array_size`, `max_map_size`, `max_traversers`,
   `max_materialized_bytes`, `max_value_depth`; 0 = no limit, depth 0 = default), `over` (a
@@ -212,27 +212,36 @@ cited from tracked files). When this file disagrees with the code, the code wins
   ("graphersal/1", the only thing the playground's `isEngineInfo` checks; every mount answers it
   too), `dev: false`, no `product`, no `admin`; `ui/tests/root-info.json` = its fixed fields for
   the node test, checked by `router::tests::the_node_tests_root_info_is_the_answer`, `uiProfile` = `ui_assets::profile_for(View::of(principal))`, `uploadBytes` = the upload limit, `mcp` =
-  `Mcp::status()` or null; `openapi`/`databaseOpenapi` for every principal), `/mcp` (every method) via `mcp::route` (404 when MCP is off),
+  `Mcp::status()` or null; `openapi`/`databaseOpenapi`/`databaseOpenapiFiles` (`{data, admin, ui}` path templates, `openapi::database_files_json`) for every principal), `/mcp` (every method) via `mcp::route` (404 when MCP is off),
   `GET /openapi.json` + `/api/v1/openapi.json` (public file) and `/openapi-ui.json` +
-  `/api/ui/openapi.json` (UI file) (public, before authentication; `api_version`) and `GET /db/<name>/openapi.json` (+
-  `/db/<name>/api/openapi.json`; after the grant check, before the loaded check; anonymous `401`,
-  not a page) via `openapi` (B-OPENAPI: the server's hand-written `openapi/server.json`; a
-  database's = graphersal-serve's description asked once from a throwaway context
-  (`engine_spec`; S1 dropped the old `openapi/engine-patch.json`: graphersal-serve 0.9.0
+  `/api/ui/openapi.json` (UI file) (public, before authentication; `api_version`) and a
+  database's THREE files (DB-V1, graphersal-serve 0.11.0: `openapi::DatabaseFile` data|admin|ui;
+  `DATABASE_SPEC_PATHS` = every engine path of each: `openapi.json` + `api/v1/openapi.json` +
+  deprecated `api/openapi.json` (answered with the engine's `Deprecation`
+  (`ENGINE_DEPRECATION_HEADER`, a test compares it with a forwarded alias) and `Link` under the
+  mount: `router::database_spec_deprecation`), `openapi-admin.json` + `api/v1/openapi-admin.json`,
+  `openapi-ui.json` + `api/ui/openapi.json`; `database_file_of(rest)`; after the grant check,
+  before the loaded check; anonymous `401`, not a page) via `openapi` (B-OPENAPI: the server's
+  hand-written `openapi/server.json`; a database's = graphersal-serve's file of that kind asked
+  once from a throwaway context (`engine_spec_of(file)`, `engine_spec` = data; S1 dropped the old `openapi/engine-patch.json`: graphersal-serve 0.9.0
   describes all of it; to patch the engine's description again, reintroduce such a file with a
-  test that fails once the pin carries the entry), then `database_spec`: servers = `<public_scheme>://<Host>/db/<name>`, security schemes
+  test that fails once the pin carries the entry), then `database_spec_of(file, ..)`
+  (`database_spec` = data; only the UI file keeps EXPERIMENTAL/`x-internal`; info
+  `x-graphersal-database-file`): servers = `<public_scheme>://<Host>/db/<name>`, security schemes
   `bearerAuth`/`sessionCookie` (+ `{}` when anonymous reaches the name or access is off), the
   access layer's 401/404/409 on every operation, `x-graphersal-access` read|query|write (a
   write = the engine's `E409ReadOnlyRequest`/`E409Write`), no filtering by level, the
-  not-mounted paths (probes, `api/admin/runs*`, `api/ai/*`) removed; console `openapi
-  --dir DIR [--db NAME] [--out FILE] [--server URL]` = `offline_spec` over `Registry::peek`
+  not-mounted paths (`NOT_MOUNTED`: probes, `api/v1/admin/runs*`, `api/admin/runs*`,
+  `api/ui/ai/*`, `api/ai/*`) removed, `QUERY_OPERATIONS` = execute/query/gql in both forms;
+  console `openapi --dir DIR [--db NAME [--file data|admin|ui]] [--out FILE] [--server URL]` =
+  `offline_spec_file` (`offline_spec` = data) over `Registry::peek`
   (a scan that never cleans `tmp/`, safe beside a running server); a NEW route of the router or
   the admin API must be added to `openapi/server.json`:
-  `router_access_tests.rs` `every_route_of_the_router_and_the_admin_api_is_described` scans the
+  `api_version_tests.rs` `every_route_is_described_in_exactly_one_file_under_its_versioned_path_and_its_alias` scans the
   route tables (segment lists, one-word literals, root path literals) and asks the router),
   `GET /api/databases` via `user_api` (B4: "my databases" for every principal, anonymous
   included: only the databases/aliases with a grant (an alias also by its own grant), effective
-  `level`, `playground` path, `openapi` path, `kind` database|alias;
+  `level`, `playground` path, `openapi` path, `openapiFiles` `{data, admin, ui}`, `kind` database|alias;
   tests `router_access_tests.rs` `my_databases_*`), `/api/admin/...` via `admin_api`, other
   `/api/*` 404, `GET /server-ui/<file>` the profile's
   files (`ui_assets::file`), every other GET a file of the embedded playground at the root (`/` =
@@ -468,8 +477,13 @@ cited from tracked files). When this file disagrees with the code, the code wins
   header's set-up -> `setApiPaths(api.info.host.apiPaths)`, prefixes joined as announced), else
   the unversioned ones (an older server; the existing node tests' mocks); `daemon` stop/status try
   `/api/v1/admin/...` and fall back to the legacy path on `404` (an older running server);
-  `JOBS_DEFINE` matches `api/jobs/define` and `api/v1/jobs/define`. Book:
-  `reference/admin_api.md` "Paths and versions".
+  `JOBS_DEFINE` matches `api/jobs/define` and `api/v1/jobs/define` (the engine's: checked by
+  `database_api_tests.rs` `the_routers_database_paths_are_the_engines`). Each database's API
+  (DB-V1, graphersal-serve 0.11.0): `/db/<n>/api/v1/...`, `/db/<n>/api/ui/...` and the
+  deprecated `/db/<n>/api/...` all go through `mounts::forward` unchanged (the engine adds
+  `Deprecation`/`Link` under its mount itself); the router answers the three description files
+  (`openapi`); tests `database_api_tests.rs` (child of `router_access_tests.rs`). Book:
+  `reference/admin_api.md` "Paths and versions", `guide/http_clients.md`.
 - `openapi_compat` (COMPAT, `#[cfg(test)]`; module docs = the contract): a COPY of
   graphersal-serve's `src/openapi_compat.rs` (engine main 14b21ed0, `pub(crate)` there): keep its
   rules, sections and wording in step with the engine's. Compares `openapi/server.json` with the
