@@ -356,6 +356,22 @@ stdout carries only results, stderr diagnostics and the log (level: RUST_LOG, de
 info). Exit codes: 0 ok, 1 the command failed, 2 invalid invocation, 3 status: not
 running.";
 
+/// The global allocator of the binary (cargo feature `mimalloc`; `graphersal_server::allocator`
+/// names it). The library never sets one.
+#[cfg(feature = "mimalloc")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+/// The global allocator of the binary (cargo feature `jemalloc`; `graphersal_server::allocator`
+/// names it). The library never sets one.
+#[cfg(all(
+    feature = "jemalloc",
+    not(feature = "mimalloc"),
+    not(target_env = "msvc")
+))]
+#[global_allocator]
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args = match token_args(args) {
@@ -369,7 +385,7 @@ fn main() -> ExitCode {
             exit(0)
         }
         Some("-V" | "--version") => {
-            out(&format!("graphersal-server {}", env!("CARGO_PKG_VERSION")));
+            out(&graphersal_server::allocator::version_line());
             exit(0)
         }
         Some("init") => init(&args[1..]),

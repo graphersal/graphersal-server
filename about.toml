@@ -31,3 +31,26 @@ license = "MIT"
 path = "LICENSE"
 license = "MIT"
 checksum = "6869ad291a9df9866448579b7157bf337373a21ced5b4b315e68b2924aff2ab9"
+
+# tikv-jemalloc-sys (the optional `jemalloc` feature) declares only its bindings' licence
+# (MIT/Apache-2.0); the jemalloc C library it compiles in is BSD-2-Clause (`jemalloc/COPYING`),
+# whose notice a binary built with that feature must carry too. The checksums pin the files.
+# Without the feature the crate is not in the graph and cargo about warns about this entry
+# (expected). A binary built with an allocator feature gets its file with `--features <name>`.
+[tikv-jemalloc-sys.clarify]
+license = "(MIT OR Apache-2.0) AND BSD-2-Clause"
+
+[[tikv-jemalloc-sys.clarify.files]]
+path = "LICENSE-MIT"
+license = "MIT"
+checksum = "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+
+[[tikv-jemalloc-sys.clarify.files]]
+path = "LICENSE-APACHE"
+license = "Apache-2.0"
+checksum = "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+
+[[tikv-jemalloc-sys.clarify.files]]
+path = "jemalloc/COPYING"
+license = "BSD-2-Clause"
+checksum = "94aa2caa98c25d942f58b956c71dba6a99ff98fc3a31cbc669fe2a4cd0268b53"
