@@ -1,7 +1,8 @@
 # Running in Docker
 
 The repository has a `Dockerfile` that builds graphersal-server into a small image: the static
-Linux binary (the build of the release binaries: profile `dist`, `--locked`) on Alpine, running
+Linux binary with the mimalloc allocator (the build of the Linux release binaries: profile
+`dist`, `--locked`, `--features mimalloc`) on Alpine, running
 as the non-root user `graphersal` (uid and gid 65532), with the server directory as the volume
 `/data`, port `8484`, a `HEALTHCHECK` on `/readyz` and `STOPSIGNAL SIGTERM`.
 
@@ -31,17 +32,21 @@ history, no `target/`, no server directory you made by hand.
 
 ## Allocator variants
 
-By default the image is the release build: a static musl binary with the system allocator
-(musl's `malloc`). Two build arguments build other variants, to measure them or to run one:
+By default the image is the Linux release build: a static musl binary with
+[mimalloc](https://github.com/microsoft/mimalloc) as its allocator. musl's own `malloc` does not
+scale across threads: in a benchmark with 1 million vertices (Docker, 4 CPUs) it served about
+10.7k point lookups per second at 16 concurrent clients, against about 40k with mimalloc, so
+since 0.4.1 the default build uses mimalloc. Two build arguments build other variants, to
+measure them or to run one:
 
 | Build argument | Values | Default |
 |---|---|---|
 | `LIBC` | `musl`: a static binary on Alpine; `glibc`: a binary linked against glibc, on `debian:<DEBIAN_VERSION>-slim` (`bookworm`; build and runtime use the same release) | `musl` |
-| `ALLOCATOR` | `system` (the C library's `malloc`), `mimalloc` or `jemalloc`: the binary's global allocator, the cargo feature of the same name | `system` |
+| `ALLOCATOR` | `mimalloc`, `system` (the C library's `malloc`) or `jemalloc`: the binary's global allocator, the cargo feature of the same name (none for `system`) | `mimalloc` |
 
 ```bash
-docker build --build-arg ALLOCATOR=mimalloc -t graphersal-server:musl-mimalloc .
-docker build --build-arg LIBC=glibc -t graphersal-server:glibc .
+docker build --build-arg ALLOCATOR=system -t graphersal-server:musl-system .
+docker build --build-arg LIBC=glibc -t graphersal-server:glibc-mimalloc .
 docker build --build-arg LIBC=glibc --build-arg ALLOCATOR=jemalloc -t graphersal-server:glibc-jemalloc .
 ```
 
@@ -49,26 +54,26 @@ docker build --build-arg LIBC=glibc --build-arg ALLOCATOR=jemalloc -t graphersal
 cache mount, so switching between them does not rebuild everything each time.
 
 To see which variant a binary is, ask it. `--version` names an allocator other than the system
-one (with the system allocator it prints only the version, the line installers check):
+one (with the system allocator it prints only the version):
 
 ```bash
-docker run --rm --entrypoint graphersal-server graphersal-server:musl-mimalloc --version
+docker run --rm --entrypoint graphersal-server graphersal-server --version
 ```
 
 ```text
-graphersal-server 0.4.0 (allocator: mimalloc)
+graphersal-server 0.4.1 (allocator: mimalloc)
 ```
 
 A running server shows the allocator and the C library in its start block (row `allocator`,
-for example `allocator: system (glibc)`) and in `GET /api/v1/admin/server` (fields `allocator`
+for example `allocator: mimalloc (musl)`) and in `GET /api/v1/admin/server` (fields `allocator`
 and `libc`, [Admin API](../reference/admin_api.md#server)). The image carries both as labels:
 
 ```bash
-docker inspect --format '{{index .Config.Labels "dev.graphersal.server.libc"}} {{index .Config.Labels "dev.graphersal.server.allocator"}}' graphersal-server:glibc
+docker inspect --format '{{index .Config.Labels "dev.graphersal.server.libc"}} {{index .Config.Labels "dev.graphersal.server.allocator"}}' graphersal-server:glibc-mimalloc
 ```
 
-Without Docker, build the binary with the feature
-([Installation](../getting_started/installation.md#from-a-clone)):
+Without Docker, build the binary with the feature (a plain `cargo build` or `cargo install`
+uses the system allocator; [Installation](../getting_started/installation.md#from-a-clone)):
 
 ```bash
 cargo build --profile dist --locked --features mimalloc

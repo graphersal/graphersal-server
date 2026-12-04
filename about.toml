@@ -36,7 +36,9 @@ checksum = "6869ad291a9df9866448579b7157bf337373a21ced5b4b315e68b2924aff2ab9"
 # (MIT/Apache-2.0); the jemalloc C library it compiles in is BSD-2-Clause (`jemalloc/COPYING`),
 # whose notice a binary built with that feature must carry too. The checksums pin the files.
 # Without the feature the crate is not in the graph and cargo about warns about this entry
-# (expected). A binary built with an allocator feature gets its file with `--features <name>`.
+# (expected). A binary built with an allocator feature gets its file with `--features <name>`
+# (release.yml generates the release archives' file with `--features mimalloc`, the allocator of
+# the Linux release binaries).
 [tikv-jemalloc-sys.clarify]
 license = "(MIT OR Apache-2.0) AND BSD-2-Clause"
 

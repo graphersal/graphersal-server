@@ -30,7 +30,7 @@ The binary goes to `~/.local/bin`. The installer does not change your `PATH`: it
 that directory is missing from it. A given version or directory:
 
 ```bash
-curl -fsSL https://github.com/graphersal/graphersal-server/releases/latest/download/install.sh | sh -s -- --version v0.4.0 --dir /usr/local/bin
+curl -fsSL https://github.com/graphersal/graphersal-server/releases/latest/download/install.sh | sh -s -- --version v0.4.1 --dir /usr/local/bin
 ```
 
 On an Intel Mac the installer stops and names the Cargo command instead. A shell running under
@@ -48,7 +48,7 @@ the current window's, so `graphersal-server` runs there and in every new window.
 or directory, without touching `PATH`:
 
 ```powershell
-& ([scriptblock]::Create((irm https://github.com/graphersal/graphersal-server/releases/latest/download/install.ps1))) -Version v0.4.0 -Dir C:\Tools -NoPathUpdate
+& ([scriptblock]::Create((irm https://github.com/graphersal/graphersal-server/releases/latest/download/install.ps1))) -Version v0.4.1 -Dir C:\Tools -NoPathUpdate
 ```
 
 ### Options
@@ -86,6 +86,9 @@ the `ring` crate):
 cargo install --locked graphersal-server
 ```
 
+That build uses the system allocator; on Linux add `--features mimalloc` to get the allocator of
+the Linux release binaries ([From a clone](#from-a-clone)).
+
 With [cargo-binstall](https://github.com/cargo-bins/cargo-binstall), the release's prebuilt
 binary goes into Cargo's `bin` directory, without building. On a platform without a prebuilt
 binary (macOS on Intel included) it builds from source like `cargo install`:
@@ -117,24 +120,28 @@ archive holds the binary with `LICENSE-APACHE`, `NOTICE`, `README.md` and
    Windows (PowerShell): compare the output with the archive's line in `SHA256SUMS`:
 
    ```powershell
-   (Get-FileHash graphersal-server-v0.4.0-windows-x86_64.zip -Algorithm SHA256).Hash.ToLower()
+   (Get-FileHash graphersal-server-v0.4.1-windows-x86_64.zip -Algorithm SHA256).Hash.ToLower()
    ```
 
 3. Verify the build provenance. The release workflow attests every archive and installer on
    GitHub; check it with the [GitHub CLI](https://cli.github.com/):
 
    ```bash
-   gh attestation verify graphersal-server-v0.4.0-linux-x86_64.tar.gz -R graphersal/graphersal-server
+   gh attestation verify graphersal-server-v0.4.1-linux-x86_64.tar.gz -R graphersal/graphersal-server
    ```
 
 4. Unpack it and put `graphersal-server` (Windows: `graphersal-server.exe`) on your `PATH`:
 
    ```bash
-   tar -xzf graphersal-server-v0.4.0-linux-x86_64.tar.gz
-   sudo install -m 755 graphersal-server-v0.4.0-linux-x86_64/graphersal-server /usr/local/bin/
+   tar -xzf graphersal-server-v0.4.1-linux-x86_64.tar.gz
+   sudo install -m 755 graphersal-server-v0.4.1-linux-x86_64/graphersal-server /usr/local/bin/
    ```
 
 The Linux binaries are static (musl): they run on every distribution, with no system library.
+They use the [mimalloc](https://github.com/microsoft/mimalloc) allocator (musl's own `malloc`
+serves concurrent requests about four times slower), and `graphersal-server --version` says so:
+`graphersal-server 0.4.1 (allocator: mimalloc)`. The macOS and Windows binaries use the system
+allocator and print only the version.
 
 ## From a clone
 
@@ -161,9 +168,10 @@ cargo build --profile dist --locked
 
 Its binary is `target/dist/graphersal-server`.
 
-The binary uses the system allocator (the C library's `malloc`). The cargo features
+A build from source uses the system allocator (the C library's `malloc`). The cargo features
 `mimalloc` and `jemalloc` build it with one of those allocators instead (at most one;
-`jemalloc` not on Windows); `graphersal-server --version` then names it:
+`jemalloc` not on Windows); `graphersal-server --version` then names it. On Linux, with musl
+especially, build with `mimalloc`, as the Linux release binaries are:
 
 ```bash
 cargo build --profile dist --locked --features mimalloc

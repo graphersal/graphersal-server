@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/graphersal-server"]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.4.1"
 authors = ["Aleksandr Dederer <aleks@graphersal.dev>"]
 repository = "https://github.com/graphersal/graphersal-server"
 license = "Apache-2.0"
@@ -15,15 +15,15 @@ rust-version = "1.88"
 # Graphersal's hosting pieces. graphersal-serve, graphersal-session and graphersal-mcp are
 # EXPERIMENTAL crates: exact pin (`=`) from crates.io during 0.x, all four on the same version
 # (graphersal-serve ships the playground UI it embeds in its `ui/`).
-graphersal = { version = "=0.11.0" }
-graphersal-serve = { version = "=0.11.0" }
+graphersal = { version = "=0.11.1" }
+graphersal-serve = { version = "=0.11.1" }
 # The session a served database runs in: `graphersal_serve::launch` takes its `SessionPresets`,
 # and `Context::call` jobs receive its `Session` (already in the tree through graphersal-serve).
-graphersal-session = { version = "=0.11.0" }
+graphersal-session = { version = "=0.11.1" }
 # The MCP endpoint: `/mcp` over every database of the registry (its directory mode,
 # `Mcp::handle_directory`) and `/db/<name>/mcp` per loaded database, one shared `Mcp` (sessions,
 # token, statistics); already in the tree through graphersal-serve's `mcp` feature.
-graphersal-mcp = { version = "=0.11.0" }
+graphersal-mcp = { version = "=0.11.1" }
 
 # `server.toml` and the run file: the TOML reader/writer (serde based).
 toml = "1"
@@ -72,7 +72,8 @@ windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus", "Win
 ctrlc = { version = "3.4", features = ["termination"] }
 # Optional global allocators of the binary, chosen at build time by the crate's cargo features
 # `mimalloc` / `jemalloc` (off by default: the system allocator), so the allocator can be measured
-# per platform (musl's malloc is slow and scales badly across threads) and chosen afterwards.
+# per platform and chosen: musl's malloc is slow and scales badly across threads, so the Linux
+# release binaries and the default Docker image are built with `mimalloc`.
 # Each is the de-facto Rust binding of its allocator, with its own defaults; the C sources are
 # bundled and compiled by their build scripts (a C compiler; jemalloc also `make`).
 # mimalloc (MIT, Microsoft's allocator; MIT bindings).

@@ -3,13 +3,17 @@ name: Release
 # Builds the prebuilt `graphersal-server` binary for four platforms (linux-x86_64,
 # linux-aarch64, macos-arm64, windows-x86_64), each natively on its own runner, with the `dist`
 # profile of the root Cargo.toml (release + fat LTO + stripped symbols, panics unwind). Linux is a
-# static musl build (runs on every distribution; `ring`'s C code is compiled with musl-gcc). No
+# static musl build (runs on every distribution; `ring`'s and mimalloc's C code is compiled with
+# musl-gcc) with the cargo feature `mimalloc` (musl's own malloc served about a quarter of the
+# concurrent reads; `--version` then ends in ` (allocator: mimalloc)`); macOS and Windows keep
+# the system allocator (each matrix entry's `features` and `allocator`). No
 # macOS x86_64 build (a decision of 2026-11-26): Intel Macs build from source with
 # `cargo install --locked graphersal-server`. Each build is smoke-tested on its runner:
 # scripts/smoke.sh (the full end-to-end walk) on Linux and macOS, scripts/smoke.ps1 (its
 # PowerShell port) on Windows. Each is packed as `graphersal-server-v<version>-<platform>.tar.gz`
 # (Windows: `.zip`) holding the binary, LICENSE-APACHE, NOTICE, README.md and
-# THIRD-PARTY-LICENSES.html (cargo-about, about.toml). The `checksums` job writes `SHA256SUMS`
+# THIRD-PARTY-LICENSES.html (cargo-about, about.toml, with the feature `mimalloc` of the Linux
+# builds). The `checksums` job writes `SHA256SUMS`
 # over the archives and the installers (`install.sh`, `install.ps1`), and `installers-test` runs
 # both installers (Linux: install.sh incl. a refused checksum mismatch; Windows: install.ps1 under
 # PowerShell 7 and, through `iex`, Windows PowerShell 5.1) against these files served like a
@@ -150,11 +154,12 @@ jobs:
         with:
           tool: cargo-about
       # One file for every platform: cargo-about walks the dependencies of all targets
-      # (windows-sys and libc included).
+      # (windows-sys and libc included), with the feature `mimalloc` of the Linux builds (keep in
+      # step with the build matrix's `features`).
       - name: THIRD-PARTY-LICENSES.html of the graphersal-server dependency tree
         run: |
           set -euo pipefail
-          cargo about generate --locked --config about.toml \
+          cargo about generate --locked --config about.toml --features mimalloc \
             --manifest-path crates/graphersal-server/Cargo.toml about.hbs > THIRD-PARTY-LICENSES.html
           test -s THIRD-PARTY-LICENSES.html
       - uses: actions/upload-artifact@v4
@@ -172,12 +177,14 @@ jobs:
       fail-fast: false
       matrix:
         # Keep in step with install.sh, install.ps1 and [package.metadata.binstall] of
-        # crates/graphersal-server/Cargo.toml.
+        # crates/graphersal-server/Cargo.toml. `features`: the cargo features of the build
+        # (mimalloc on Linux: musl's own malloc collapses under concurrent requests);
+        # `allocator`: what its `--version` names (scripts/smoke.sh SMOKE_ALLOCATOR).
         include:
-          - { platform: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-musl }
-          - { platform: linux-aarch64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
-          - { platform: macos-arm64, os: macos-latest, target: aarch64-apple-darwin }
-          - { platform: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { platform: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-musl, features: mimalloc, allocator: mimalloc }
+          - { platform: linux-aarch64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, features: mimalloc, allocator: mimalloc }
+          - { platform: macos-arm64, os: macos-latest, target: aarch64-apple-darwin, features: "", allocator: system }
+          - { platform: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, features: "", allocator: system }
     defaults:
       run:
         shell: bash
@@ -185,6 +192,8 @@ jobs:
       VERSION: ${{ needs.check.outputs.version }}
       TARGET: ${{ matrix.target }}
       PLATFORM: ${{ matrix.platform }}
+      FEATURES: ${{ matrix.features }}
+      ALLOCATOR: ${{ matrix.allocator }}
     steps:
       # Byte-identical files on every platform (the Windows runner's git converts to CRLF by
       # default): README.md, NOTICE and the licence in the archive stay as committed.
@@ -196,12 +205,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      # ring (token hashes and random tokens) compiles C code: musl-gcc for the static build.
+      # ring (token hashes and random tokens) and mimalloc compile C code: musl-gcc for the
+      # static build.
       - name: musl-gcc for C code in dependencies (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
       - name: Build
-        run: cargo build --locked -p graphersal-server --profile dist --target "$TARGET"
+        run: cargo build --locked -p graphersal-server --profile dist --target "$TARGET" ${FEATURES:+--features "$FEATURES"}
       - name: The binary's kind
         run: |
           set -euo pipefail
@@ -216,7 +226,7 @@ jobs:
       # The full end-to-end walk on the release binary.
       - name: Smoke test (scripts/smoke.sh)
         if: runner.os != 'Windows'
-        run: SMOKE_BIN="$PWD/target/$TARGET/dist/graphersal-server" SMOKE_VERSION="$VERSION" bash scripts/smoke.sh
+        run: SMOKE_BIN="$PWD/target/$TARGET/dist/graphersal-server" SMOKE_VERSION="$VERSION" SMOKE_ALLOCATOR="$ALLOCATOR" bash scripts/smoke.sh
       - name: Smoke test (scripts/smoke.ps1)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -332,16 +342,18 @@ jobs:
           done
           cat "$RUNNER_TEMP/http.log"
           exit 1
+      # The Linux binaries are built with mimalloc (the build matrix's `features`), which their
+      # `--version` names.
       - name: install.sh (latest, a given version, a damaged archive)
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
           base=http://127.0.0.1:8765
           sh dist/install.sh --base-url "$base" --dir "$RUNNER_TEMP/bin1" | tee out1.txt
-          "$RUNNER_TEMP/bin1/graphersal-server" --version | grep -qx "graphersal-server $VERSION"
+          "$RUNNER_TEMP/bin1/graphersal-server" --version | grep -qxF "graphersal-server $VERSION (allocator: mimalloc)"
           grep -qF "graphersal-server init" out1.txt
           GRAPHERSAL_SERVER_BASE_URL="$base" sh dist/install.sh --version "$VERSION" --dir "$RUNNER_TEMP/bin2"
-          "$RUNNER_TEMP/bin2/graphersal-server" --version | grep -qx "graphersal-server $VERSION"
+          "$RUNNER_TEMP/bin2/graphersal-server" --version | grep -qxF "graphersal-server $VERSION (allocator: mimalloc)"
           # A checksum that does not match: refused, nothing installed.
           bad="$RUNNER_TEMP/site/download/v0.0.0-bad"
           mkdir -p "$bad"

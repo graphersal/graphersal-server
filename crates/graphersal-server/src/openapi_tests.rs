@@ -370,8 +370,8 @@ fn the_offline_base_url_follows_server_toml() {
 /// DB-V1: each of the three files of a database (graphersal-serve 0.11.0) is patched in its
 /// versioned and its deprecated operations alike: the not-mounted routes left out in both
 /// forms, the access layer's answers everywhere (no `409` on the descriptions themselves), an
-/// alias marked as its successor, every query route `query` (`gql` too), and only the UI file
-/// EXPERIMENTAL and internal.
+/// alias marked as its successor, every query route `query` (`gql` and `gremlin` too), and only
+/// the UI file EXPERIMENTAL and internal.
 #[test]
 fn every_database_file_is_patched_in_its_versioned_and_deprecated_forms() {
     for file in DatabaseFile::ALL {
@@ -418,7 +418,7 @@ fn every_database_file_is_patched_in_its_versioned_and_deprecated_forms() {
                 );
             }
             let runs_query = method == "post"
-                && ["execute", "query", "gql"]
+                && ["execute", "query", "gql", "gremlin"]
                     .iter()
                     .any(|end| path == format!("/api/{end}") || path == format!("/api/v1/{end}"));
             assert_eq!(access == "query", runs_query, "{at}: {access}");

@@ -4,8 +4,8 @@
 last release shipped it: the baseline of the compatibility check (`src/openapi_compat.rs`,
 `cargo test openapi_compat`, report in `target/openapi-compat-report.md`).
 
-Today it is **0.4.0**: `openapi/server.json` of the v0.4.0 tag with `info.version` set to
-`0.4.0`. (The first snapshot, 0.3.3's, left out the five operations 0.4.0 moved to the internal
+Today it is **0.4.1**: `openapi/server.json` of the v0.4.1 release with `info.version` set to
+`0.4.1` (the compatibility report against 0.4.0: 0 breaking, 0 retired, 0 newly deprecated). (The first snapshot, 0.3.3's, left out the five operations 0.4.0 moved to the internal
 UI file `openapi/server-ui.json`, so that move was not reported as a break.)
 
 Refresh it at a release (after the report was reviewed; `book/src/compatibility.md` "At a

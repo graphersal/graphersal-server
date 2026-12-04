@@ -33,8 +33,9 @@ name = "graphersal-server"
 path = "src/main.rs"
 
 # The binary's global allocator (`src/allocator.rs`; the library never sets one). None: the
-# system allocator. At most one of them (both at once is a compile error). Release binaries and
-# the default Docker image are built without them.
+# system allocator. At most one of them (both at once is a compile error). The Linux release
+# binaries and the default Docker image are built with `mimalloc` (musl's own malloc collapses
+# under concurrent requests); the macOS and Windows release binaries without any.
 [features]
 default = []
 # mimalloc as the binary's `#[global_allocator]`.
