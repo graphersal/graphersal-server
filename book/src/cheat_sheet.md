@@ -25,6 +25,7 @@ graphersal-server stop --dir ./srv                         # clean stop, waits u
 graphersal-server serve --dir ./srv                        # in the foreground (Ctrl+C stops it)
 graphersal-server serve --dir ./srv --listen 0.0.0.0:8484  # every interface (prints a warning)
 graphersal-server serve --dir ./srv --max-connections 512 --header-timeout 10 --idle-timeout 120
+graphersal-server serve --dir ./srv --readers 4                # reader threads per database (auto, 0 = off)
 tail -f ./srv/logs/server.log                              # the log of a server `start` runs
 graphersal-server --version
 graphersal-server --help

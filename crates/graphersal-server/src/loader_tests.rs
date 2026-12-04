@@ -1020,3 +1020,95 @@ fn at_the_stop_layers_close_before_their_base_and_every_store_cleanly() {
     assert_eq!(layer.graph().read().vertex_count().unwrap(), 7);
     layer.close().expect("the layer closes");
 }
+
+// ---- Readers in parallel (`server.toml [limits] readers`, graphersal-serve's
+// `ContextBuilder::readers`).
+
+/// `POST /api/v1/gql` with `body` on the context of a loaded database (the path as the router
+/// forwards it, the mount stripped): the answer's JSON.
+fn gql_on(context: &Arc<Context>, body: &Value) -> Value {
+    let body = body.to_string();
+    let request = graphersal_serve::Request::new(
+        graphersal_serve::Method::Post,
+        "/api/v1/gql",
+        std::io::Cursor::new(body.as_bytes()),
+    )
+    .with_header("Host", "127.0.0.1:8484")
+    .with_header("Content-Type", "application/json")
+    .with_body_length(Some(body.len()));
+    let answer = graphersal_serve::handle(context, request);
+    assert_eq!(answer.status(), 200);
+    serde_json::from_slice(answer.body()).expect("a JSON answer")
+}
+
+fn people(context: &Arc<Context>) -> i64 {
+    let answer = gql_on(
+        context,
+        &serde_json::json!({"query": "MATCH (p:person) RETURN count(p) AS n"}),
+    );
+    assert_eq!(answer["ok"], true, "{answer}");
+    answer["results"][0]["n"].as_i64().expect("a count")
+}
+
+#[test]
+fn a_database_gets_the_loaders_reader_count() {
+    let temp = TempDir::new("loader-readers");
+    let dir = server(&temp);
+    store_db(&dir, "acme", "", TraversalGraph::tinkerpop_modern());
+    store_db(&dir, "solo", "", TraversalGraph::tinkerpop_modern());
+    let loader = loader_of(&dir);
+    // The unit tests' default: none, every call on the session thread.
+    assert_eq!(loader.readers(), 0);
+    assert_eq!(load(&loader, "solo"), DbState::Loaded);
+    let solo = loader.context("solo").expect("served");
+    assert_eq!(solo.readers(), 0);
+    assert_eq!(people(&solo), 4);
+    assert_eq!(solo.readers_started().unwrap(), 0);
+
+    loader.set_readers(3);
+    assert_eq!(load(&loader, "acme"), DbState::Loaded);
+    let context = loader.context("acme").expect("served");
+    assert_eq!(context.readers(), 3);
+    assert_eq!(context.readers_started().unwrap(), 0, "started lazily");
+    assert_eq!(people(&context), 4);
+    assert_eq!(context.readers_started().unwrap(), 1);
+    // A write on the session thread, then a read on a reader sees it (committed and journaled
+    // before the write answered).
+    let wrote = gql_on(
+        &context,
+        &serde_json::json!({"query": "INSERT (:person {name: 'ann'})"}),
+    );
+    assert_eq!(wrote["mutated"], true, "{wrote}");
+    assert_eq!(people(&context), 5);
+    drop((context, solo));
+    loader.shutdown().expect("the shutdown");
+    assert_eq!(closed_store(&dir, "acme"), (7, true));
+}
+
+#[test]
+fn an_unload_under_reading_load_closes_the_store_cleanly() {
+    let temp = TempDir::new("loader-readers-unload");
+    let dir = server(&temp);
+    store_db(&dir, "acme", "", TraversalGraph::tinkerpop_modern());
+    let loader = loader_of(&dir);
+    loader.set_readers(4);
+    assert_eq!(load(&loader, "acme"), DbState::Loaded);
+    let weak = weak_store(&loader, "acme");
+    let readers: Vec<_> = (0..4)
+        .map(|_| {
+            let context = loader.context("acme").expect("served");
+            std::thread::spawn(move || {
+                for _ in 0..50 {
+                    assert_eq!(people(&context), 4);
+                }
+            })
+        })
+        .collect();
+    // The unload waits for the requests holding the context, then closes the Store.
+    assert!(loader.unload("acme").unwrap());
+    for reader in readers {
+        reader.join().expect("every read answered");
+    }
+    assert!(freed(&weak), "the readers released the Store");
+    assert_eq!(closed_store(&dir, "acme"), (6, true));
+}

@@ -11073,6 +11073,10 @@
               "type": "string"
             },
             "description": "The `server.toml` keys whose change waits for a restart (round 4)."
+          },
+          "readers": {
+            "type": "integer",
+            "description": "The reader threads every loaded database gets for its client calls that only read (`[limits] readers` resolved, or `serve --readers`; 0: every call on the database's one session thread)."
           }
         }
       },
@@ -11148,6 +11152,7 @@
                     "count",
                     "text",
                     "memory",
+                    "readers",
                     "hosts"
                   ]
                 },

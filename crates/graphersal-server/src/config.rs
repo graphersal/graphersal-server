@@ -25,6 +25,7 @@
 //! idle_timeout_secs = 60      # a connection without a running request is closed after this
 //! memory_limit = "auto"       # the process memory ceiling: bytes, "auto" or "none" (at start)
 //! memory_headroom = 67108864  # what "auto" keeps free below a cgroup limit, in bytes
+//! readers = "auto"            # reader threads per loaded database: "auto" or 0..=64 (at start)
 //!
 //! [limits.query]              # query limits of every database (crate::limits); none by default
 //! timeout_ms = 30000          # a database.toml's [limits.query] overrides single keys
@@ -311,6 +312,12 @@ pub struct Limits {
     /// 1), as `--memory-headroom`; missing: a tenth of the limit, at least 64 MiB. Set at start.
     #[serde(default)]
     pub memory_headroom: Option<u64>,
+    /// The reader threads of every loaded database ([`crate::limits::Readers`]): `"auto"`
+    /// (the default: the available CPUs, at most 8) or a whole number from 0 to 64, `0` = every
+    /// call on the database's one session thread. Read at start; `serve --readers N|auto`
+    /// overrides it.
+    #[serde(default, deserialize_with = "crate::limits::readers")]
+    pub readers: crate::limits::Readers,
     /// The query limits of every database (`[limits.query]`, [`crate::limits`]); a database's
     /// `database.toml` overrides single keys. Read at every load; default: no limit.
     #[serde(default)]
@@ -326,6 +333,7 @@ impl Default for Limits {
             idle_timeout_secs: DEFAULT_IDLE_TIMEOUT_SECS,
             memory_limit: None,
             memory_headroom: None,
+            readers: crate::limits::Readers::Auto,
             query: QueryLimits::default(),
         }
     }
@@ -741,6 +749,12 @@ pub fn default_config_text() -> String {
          # memory_limit = \"auto\"\n\
          # What \"auto\" keeps free below a cgroup limit, in bytes (default a tenth of it).\n\
          # memory_headroom = 268435456\n\
+         # Reader threads of every loaded database: the client calls that only read (GQL\n\
+         # queries whose plan writes nothing, saved queries in GQL that read) run on them beside\n\
+         # the database's one session thread, which keeps every write. \"auto\" (the default:\n\
+         # the CPUs, at most 8) or 0 to 64; 0 runs every call on the one thread. Read when the\n\
+         # server starts.\n\
+         # readers = \"auto\"\n\
          \n\
          [limits.query]\n\
          # Query limits of every database; none when left out. A database's database.toml\n\
@@ -871,6 +885,31 @@ mod tests {
                 .to_string();
             assert!(err.contains(key) && err.contains("at least 1"), "{err}");
         }
+    }
+
+    #[test]
+    fn the_reader_count_defaults_to_auto_and_is_at_most_64() {
+        assert_eq!(
+            parse("").unwrap().limits.readers,
+            crate::limits::Readers::Auto
+        );
+        assert_eq!(
+            parse(&default_config_text()).unwrap().limits.readers,
+            crate::limits::Readers::Auto
+        );
+        assert_eq!(
+            parse("[limits]\nreaders = 0").unwrap().limits.readers,
+            crate::limits::Readers::Count(0)
+        );
+        assert_eq!(
+            parse("[limits]\nreaders = \"auto\"")
+                .unwrap()
+                .limits
+                .readers,
+            crate::limits::Readers::Auto
+        );
+        let err = parse("[limits]\nreaders = 65").unwrap_err().to_string();
+        assert!(err.contains("readers") && err.contains("0 to 64"), "{err}");
     }
 
     #[test]

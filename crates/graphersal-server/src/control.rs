@@ -9,7 +9,8 @@
 //!   `[limits] memory_limit`/`memory_headroom`, and "free under the limit"; the fields and how
 //!   each is measured: [`crate::usage`]; a figure the process does not know is `null`),
 //!   `restartPending` (round 4 B-SETTINGS: the `server.toml` keys whose change waits for a
-//!   restart, [`crate::server_settings::LiveConfig::pending`]), `directoryFormat` (the server
+//!   restart, [`crate::server_settings::LiveConfig::pending`]), `readers` (the reader threads
+//!   every loaded database gets, `[limits] readers` resolved), `directoryFormat` (the server
 //!   directory's `format`, the `supported` one, `upgradedAtStart` and `lastUpgrade`:
 //!   [`crate::dir_format::DirectoryUpgrade`] or `null`).
 //! - `POST /api/admin/shutdown`: the server answers `202 {"stopping": true, "pid"}` and then
@@ -173,6 +174,7 @@ fn server_json(facts: Option<&ServerFacts>, loader: &Loader) -> Value {
         "aliases": registry.aliases().len(),
         "memory": memory_json(memory.as_ref(), &figures),
         "restartPending": restart_pending,
+        "readers": loader.readers(),
         "directoryFormat": {
             "format": crate::dir_format::format_of(registry.dir()).ok(),
             "supported": crate::dir_format::supported_format(),

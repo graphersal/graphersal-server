@@ -206,6 +206,8 @@ pub struct ServeOptions {
     pub header_timeout_secs: Option<u64>,
     /// The idle timeout in seconds, overriding `[limits] idle_timeout_secs`.
     pub idle_timeout_secs: Option<u64>,
+    /// The reader threads of every loaded database, overriding `[limits] readers`.
+    pub readers: Option<crate::limits::Readers>,
     /// What `POST /api/admin/shutdown` calls to have this server stopped (`None`: the route
     /// answers `409`).
     pub stop_hook: Option<StopHook>,
@@ -284,6 +286,13 @@ impl ServeOptions {
     /// `[limits] idle_timeout_secs`.
     pub fn with_idle_timeout_secs(mut self, secs: u64) -> Self {
         self.idle_timeout_secs = Some(secs);
+        self
+    }
+
+    /// The options with the reader threads of every loaded database overriding `[limits]
+    /// readers` (`"auto"` or 0 to 64; [`crate::limits::Readers`]).
+    pub fn with_readers(mut self, readers: crate::limits::Readers) -> Self {
+        self.readers = Some(readers);
         self
     }
 
@@ -505,6 +514,9 @@ pub fn start(
         Some(backup_root.clone()),
     );
     loader.set_mcp_control(mcp_control.clone());
+    // The reader threads of every database it loads (`[limits] readers`, `--readers`).
+    let readers = options.readers.unwrap_or(config.limits.readers).count();
+    loader.set_readers(readers);
     // The settings the server applies; the admin API changes the `now` keys of them at runtime.
     let live = Arc::new(
         crate::server_settings::LiveConfig::new(config.clone())
@@ -537,6 +549,7 @@ pub fn start(
             running.loader =
                 Loader::with_backup_root(registry.clone(), host_check, mcp, Some(backup_root));
             running.loader.set_mcp_control(mcp_control);
+            running.loader.set_readers(readers);
             running.loader.set_live_config(live.clone());
             running
                 .loader
@@ -716,6 +729,12 @@ impl Running {
     /// The connection limits the server runs with.
     pub fn connection_limits(&self) -> ConnectionLimits {
         self.shared.limits
+    }
+
+    /// The reader threads every database it loads gets (`[limits] readers` resolved, or the
+    /// `serve --readers` override; `0`: every call on a database's one session thread).
+    pub fn readers(&self) -> usize {
+        self.loader.readers()
     }
 
     /// Stops the server (module docs): `Err` only when `server.run` cannot be removed (the

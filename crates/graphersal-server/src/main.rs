@@ -3,7 +3,7 @@
 //! ```text
 //! graphersal-server init DIR
 //! graphersal-server serve --dir DIR [--listen ADDR] [--max-connections N]
-//!     [--header-timeout SECS] [--idle-timeout SECS]
+//!     [--header-timeout SECS] [--idle-timeout SECS] [--readers N|auto]
 //! graphersal-server start --dir DIR [serve options] [--timeout SECS]
 //! graphersal-server stop --dir DIR [--timeout SECS]
 //! graphersal-server status --dir DIR [--json]
@@ -95,11 +95,13 @@ Usage:
       never in server.toml: the first admin's token is generated as always. Both only for
       a new directory.
   graphersal-server serve --dir DIR [--listen ADDR] [--max-connections N]
-                         [--header-timeout SECS] [--idle-timeout SECS]
+                         [--header-timeout SECS] [--idle-timeout SECS] [--readers N|auto]
       Serve the server directory DIR (HTTP/1.1 and h2c). ADDR (IP:PORT, port 0 = a free
       port) overrides server.toml's listen; the other options override its [limits]
       max_connections (open connections served at once; one more is answered 503),
-      header_timeout_secs and idle_timeout_secs. The bound address is written to DIR/server.run while the server
+      header_timeout_secs, idle_timeout_secs and readers (reader threads per loaded
+      database for the calls that only read: auto = the CPUs, at most 8; 0 to 64, 0 =
+      every call on the database's one session thread). The bound address is written to DIR/server.run while the server
       runs. Ctrl+C, SIGTERM or `stop` stops it. Runs in the foreground (for systemd, launchd
       and other service managers).
   graphersal-server start --dir DIR [serve options] [--timeout SECS]
@@ -547,6 +549,7 @@ fn parse_serve(command: &str, args: &[String]) -> Result<ServeArgs, ExitCode> {
     let mut max_connections = None;
     let mut header_timeout = None;
     let mut idle_timeout = None;
+    let mut readers = None;
     let mut timeout = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -560,6 +563,7 @@ fn parse_serve(command: &str, args: &[String]) -> Result<ServeArgs, ExitCode> {
             "--max-connections" => &mut max_connections,
             "--header-timeout" => &mut header_timeout,
             "--idle-timeout" => &mut idle_timeout,
+            "--readers" => &mut readers,
             "--timeout" if command == "start" => &mut timeout,
             _ => return Err(usage_error(&format!("{command}: unknown argument {arg:?}"))),
         };
@@ -603,6 +607,12 @@ fn parse_serve(command: &str, args: &[String]) -> Result<ServeArgs, ExitCode> {
         let n = positive("--idle-timeout", &value)?;
         options = options.with_idle_timeout_secs(n);
         passthrough.extend(["--idle-timeout".to_string(), n.to_string()]);
+    }
+    if let Some(value) = readers {
+        let parsed = graphersal_server::limits::Readers::parse(&value)
+            .map_err(|err| usage_error(&format!("--readers: {err}")))?;
+        options = options.with_readers(parsed);
+        passthrough.extend(["--readers".to_string(), parsed.to_string()]);
     }
     let timeout = match timeout {
         Some(value) => Some(std::time::Duration::from_secs(positive(

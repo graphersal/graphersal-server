@@ -234,6 +234,9 @@ pub struct Loader {
     /// (`ContextBuilder::file_root`), and the root the stored jobs of a loaded database are
     /// checked against (`None`: no confinement, the unit tests).
     backup_root: Option<PathBuf>,
+    /// The reader threads of every context built from now on (`server.toml [limits] readers`
+    /// resolved, `serve` sets it; `0` in the unit tests: every call on the session thread).
+    readers: std::sync::atomic::AtomicUsize,
     /// The last memory figure measured per graph (a loaded database's own graph by its folded
     /// name, a pooled base by `base:<name>`): answered while a writer holds the graph's lock
     /// ([`Loader::memory`]).
@@ -358,6 +361,7 @@ impl Loader {
             mcp_control: std::sync::OnceLock::new(),
             live_config: std::sync::OnceLock::new(),
             backup_root,
+            readers: std::sync::atomic::AtomicUsize::new(0),
             memory_seen: Mutex::new(BTreeMap::new()),
             open_record: std::sync::OnceLock::new(),
             recovery: std::sync::OnceLock::new(),
@@ -388,6 +392,18 @@ impl Loader {
 
     /// Whether a close now leaves its graph to the process's exit (the server stops and the
     /// process exits after it).
+    /// Gives every database loaded from now on `readers` reader threads (graphersal-serve's
+    /// `ContextBuilder::readers`: the client calls that only read run on them beside the
+    /// session thread; `0`: none). `serve` sets `server.toml [limits] readers` here at start.
+    pub(crate) fn set_readers(&self, readers: usize) {
+        self.readers.store(readers, Ordering::SeqCst);
+    }
+
+    /// The reader threads every database loaded now gets ([`Loader::set_readers`]).
+    pub(crate) fn readers(&self) -> usize {
+        self.readers.load(Ordering::SeqCst)
+    }
+
     fn keeps_graphs(&self) -> bool {
         self.stopping.load(Ordering::SeqCst) && self.keep_graphs_at_stop.load(Ordering::SeqCst)
     }
@@ -1436,7 +1452,8 @@ impl Loader {
             .hooks(Arc::new(DatabaseInfo { name: key.clone() }))
             .read_only(read_only)
             .runtime_read_only(Some(help))
-            .file_root(self.backup_root.clone());
+            .file_root(self.backup_root.clone())
+            .readers(self.readers());
         if let Some(mcp) = &self.mcp {
             builder = builder.shared_mcp(mcp.clone());
             // A base is read-only for good: its agents see only the reading tools. A plain or
