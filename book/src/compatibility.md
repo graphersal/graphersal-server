@@ -148,7 +148,7 @@ mechanism for a tool; an agent that reads `tools/list` adapts by itself. The MCP
 ### The Graphersal pin
 
 The four Graphersal crates (`graphersal`, `graphersal-serve`, `graphersal-session`,
-`graphersal-mcp`) are pinned to one exact version per release (`=0.11.0` today); the release
+`graphersal-mcp`) are pinned to one exact version per release (`=0.11.1` today); the release
 notes name it. A patch release moves the pin only within the same Graphersal minor line
 ([Each database's API](#each-databases-api-dbname)). Every build of a release, from the release archives or from crates.io, uses
 exactly that version.

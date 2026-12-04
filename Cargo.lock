@@ -499,9 +499,9 @@ dependencies = [
 
 [[package]]
 name = "graphersal"
-version = "0.11.0"
+version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97f6958ebbd7a0a66a96b5c93fb6718616cfc052e6ec3876a4bf23d8c25f1359"
+checksum = "72127ea97698b8b27a26d977b1bf86dfcfa986ef15dadd0cd74e4c3db4e91ecc"
 dependencies = [
  "bitmask-enum",
  "compact_str 0.10.0",
@@ -539,9 +539,9 @@ dependencies = [
 
 [[package]]
 name = "graphersal-mcp"
-version = "0.11.0"
+version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b34b878ad64b4cb08a7048fabbf095031b1bd8c11a1ab02c87e4f70b0455f84d"
+checksum = "aad202e10dde0c7fb81d76eb4e87a933cde44444bbe460e64470dc3003b375dc"
 dependencies = [
  "graphersal",
  "graphersal-session",
@@ -553,9 +553,9 @@ dependencies = [
 
 [[package]]
 name = "graphersal-serve"
-version = "0.11.0"
+version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "becdb21bdd2aad38ed614427d6d3903ced3b992032473a08c67d88d086cc5e74"
+checksum = "b7aed964b5689335c3d47ba6c10aa507a2370caa168a25ad307eee7460bd6b8c"
 dependencies = [
  "graphersal",
  "graphersal-mcp",
@@ -566,7 +566,7 @@ dependencies = [
 
 [[package]]
 name = "graphersal-server"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "ctrlc",
  "fd-lock",
@@ -592,9 +592,9 @@ dependencies = [
 
 [[package]]
 name = "graphersal-session"
-version = "0.11.0"
+version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "afe1d82f2d54d1e83bdcfaec8c4b262960b6df3374c37d66848e2058505d587d"
+checksum = "55cc47c0928a4818d7a6e805bb1002974fece4aaf36a1b6e427997c489edf1bd"
 dependencies = [
  "graphersal",
  "serde",
@@ -1120,9 +1120,9 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.18"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "portable-atomic"

@@ -513,3 +513,30 @@ fn under_ui_and_v1_the_login_body_is_capped_and_bodies_without_credentials_have_
     assert!(answer.starts_with("HTTP/1.1 413"), "{answer}");
     running.stop().unwrap();
 }
+
+#[test]
+fn the_reader_count_comes_from_server_toml_or_the_command_line() {
+    let temp = TempDir::new("serve-readers");
+    let running = serve(&temp, ServeOptions::new());
+    assert_eq!(running.readers(), crate::limits::Readers::Auto.count());
+    running.stop().unwrap();
+
+    let temp = TempDir::new("serve-readers-flag");
+    let running = serve(
+        &temp,
+        ServeOptions::new().with_readers(crate::limits::Readers::Count(3)),
+    );
+    assert_eq!(running.readers(), 3);
+    running.stop().unwrap();
+
+    let temp = TempDir::new("serve-readers-off");
+    let dir = server(&temp);
+    std::fs::write(dir.config_path(), "[limits]\nreaders = 0\n").unwrap();
+    let running = start(
+        dir.root(),
+        ServeOptions::new().with_listen("127.0.0.1:0".parse().unwrap()),
+    )
+    .unwrap();
+    assert_eq!(running.readers(), 0);
+    running.stop().unwrap();
+}

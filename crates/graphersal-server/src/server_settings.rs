@@ -6,7 +6,7 @@
 //! `mcp.max_sessions_per_identity`, `defaults.chunk_bytes`,
 //! `defaults.damage_policy`, `defaults.auto_load`, `defaults.read_only`, `defaults.durability`,
 //! `limits.upload_bytes`, `limits.max_connections`, `limits.header_timeout_secs`,
-//! `limits.idle_timeout_secs`, `limits.memory_limit`, `limits.memory_headroom`,
+//! `limits.idle_timeout_secs`, `limits.memory_limit`, `limits.memory_headroom`, `limits.readers`,
 //! `limits.query.<key>` (the eight query limits), `sessions.lifetime_secs`,
 //! `sessions.idle_timeout_secs`, `access.enabled`, `http.public_scheme`,
 //! `http.allowed_hosts`, `jobs.backup_root`. Each has an [`Applies`] class:
@@ -105,6 +105,8 @@ enum Kind {
     Text,
     /// A number of bytes, `"auto"` or `"none"`.
     Memory,
+    /// `"auto"` or a whole number (the reader threads, [`crate::limits::Readers`]).
+    Readers,
     /// A list of host names.
     Hosts,
 }
@@ -117,6 +119,7 @@ impl Kind {
             Kind::Count => "count",
             Kind::Text => "text",
             Kind::Memory => "memory",
+            Kind::Readers => "readers",
             Kind::Hosts => "hosts",
         }
     }
@@ -234,6 +237,12 @@ pub const KEYS: &[Key] = &[
         Kind::Count,
         Applies::Now,
         "What auto keeps free below a cgroup memory limit, in bytes (unset: a tenth of it).",
+    ),
+    key(
+        "limits.readers",
+        Kind::Readers,
+        Applies::Restart,
+        "Reader threads of every loaded database for the client calls that only read: auto (the CPUs, at most 8) or 0 to 64 (0: every call on the database's one session thread).",
     ),
     key(
         "limits.query.timeout_ms",
@@ -367,6 +376,7 @@ pub fn value_of(config: &ServerConfig, name: &str) -> Option<Value> {
         "limits.idle_timeout_secs" => json!(limits.idle_timeout_secs),
         "limits.memory_limit" => crate::usage::configured_limit(limits.memory_limit),
         "limits.memory_headroom" => json!(limits.memory_headroom),
+        "limits.readers" => limits.readers.to_json(),
         "sessions.lifetime_secs" => json!(config.sessions.lifetime_secs),
         "sessions.idle_timeout_secs" => json!(config.sessions.idle_timeout_secs),
         "access.enabled" => json!(config.access.enabled),
@@ -406,6 +416,15 @@ pub fn toml_of_json(name: &str, value: &Value) -> Result<Option<toml::Value>, Se
                 .as_str()
                 .map(|s| toml::Value::String(s.trim().to_ascii_lowercase()))
         }),
+        Kind::Readers => number(value).or_else(|| {
+            value.as_str().map(|s| {
+                let s = s.trim();
+                match s.parse::<i64>() {
+                    Ok(n) => toml::Value::Integer(n),
+                    Err(_) => toml::Value::String(s.to_ascii_lowercase()),
+                }
+            })
+        }),
         Kind::Hosts => match value {
             Value::String(text) => Some(hosts_of_text(text)),
             Value::Array(items) => items
@@ -421,6 +440,7 @@ pub fn toml_of_json(name: &str, value: &Value) -> Result<Option<toml::Value>, Se
         Kind::Count => "a whole number from 0 to 9223372036854775807",
         Kind::Text => "a text",
         Kind::Memory => "a number of bytes, \"auto\" or \"none\"",
+        Kind::Readers => "\"auto\" or a whole number from 0 to 64",
         Kind::Hosts => "a list of host names",
     };
     toml.map(Some).ok_or_else(|| wrong(what))
@@ -447,7 +467,7 @@ pub fn toml_of_text(name: &str, text: &str) -> Result<toml::Value, ServerError> 
         },
         Kind::Count => number(),
         Kind::Text => Some(toml::Value::String(trimmed.to_string())),
-        Kind::Memory => {
+        Kind::Memory | Kind::Readers => {
             number().or_else(|| Some(toml::Value::String(trimmed.to_ascii_lowercase())))
         }
         Kind::Hosts => Some(hosts_of_text(trimmed)),

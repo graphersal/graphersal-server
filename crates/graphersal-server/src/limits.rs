@@ -35,6 +35,14 @@
 //! The process memory ceiling is one setting of the whole process (every database), so it is a
 //! key of `server.toml`'s `[limits]` only, set once at start
 //! ([`graphersal::exec::set_memory_limit`]); `database.toml` refuses it.
+//!
+//! `[limits] readers` ([`Readers`]) is the number of reader threads of every loaded database:
+//! the client calls that only read (`POST /db/<name>/api/v1/gql` whose plan writes nothing, a
+//! saved query written in GQL that reads only) run on them beside the database's one session
+//! thread, which keeps every write (graphersal-serve's `ContextBuilder::readers`). `"auto"`
+//! (the default) is the available CPUs, at most [`AUTO_READERS_MAX`]; `0` runs every call on
+//! the session thread. Read at start (`serve --readers N|auto` overrides it); the threads of a
+//! database start only when its reading calls need them.
 
 use graphersal::exec::{MemoryLimit, set_memory_headroom, set_memory_limit};
 use graphersal::prelude::ElementProperty;
@@ -312,6 +320,106 @@ pub(crate) fn apply_memory_live(
     set_memory_headroom(headroom).map_err(|err| format!("limits.memory_headroom: {err}"))
 }
 
+/// The most reader threads `"auto"` gives a database ([`Readers::Auto`]).
+pub const AUTO_READERS_MAX: usize = 8;
+
+/// The most reader threads a database may have ([`Readers::Count`]).
+pub const MAX_READERS: usize = graphersal_serve::MAX_READERS;
+
+/// `[limits] readers`: the reader threads of every loaded database (module docs).
+///
+/// `#[non_exhaustive]`: further forms may be added.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum Readers {
+    /// `"auto"` (the default): the available CPUs, at most [`AUTO_READERS_MAX`].
+    #[default]
+    Auto,
+    /// A fixed number, `0` to [`MAX_READERS`]; `0`: every call on the session thread.
+    Count(usize),
+}
+
+impl Readers {
+    /// The number of reader threads a database gets: [`Readers::Auto`] resolved against the
+    /// available CPUs (1 when they cannot be read).
+    pub fn count(self) -> usize {
+        match self {
+            Readers::Auto => std::thread::available_parallelism()
+                .map_or(1, usize::from)
+                .clamp(1, AUTO_READERS_MAX),
+            Readers::Count(n) => n,
+        }
+    }
+
+    /// `"auto"` (any case) or a whole number from `0` to [`MAX_READERS`] (the command line's
+    /// `--readers` and the settings); `Err` is the refusal text.
+    pub fn parse(text: &str) -> Result<Readers, String> {
+        let text = text.trim();
+        if text.eq_ignore_ascii_case("auto") {
+            return Ok(Readers::Auto);
+        }
+        match text.parse::<u64>() {
+            Ok(n) => Readers::of_number(n),
+            Err(_) => Err(readers_refusal(&format!("{text:?}"))),
+        }
+    }
+
+    fn of_number(n: u64) -> Result<Readers, String> {
+        match usize::try_from(n) {
+            Ok(n) if n <= MAX_READERS => Ok(Readers::Count(n)),
+            _ => Err(readers_refusal(&n.to_string())),
+        }
+    }
+
+    /// The value as `server.toml` and the settings view write it: `"auto"` or the number.
+    pub fn to_json(self) -> serde_json::Value {
+        match self {
+            Readers::Auto => serde_json::json!("auto"),
+            Readers::Count(n) => serde_json::json!(n),
+        }
+    }
+}
+
+impl std::fmt::Display for Readers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Readers::Auto => f.write_str("auto"),
+            Readers::Count(n) => write!(f, "{n}"),
+        }
+    }
+}
+
+/// The refusal of a `readers` value.
+fn readers_refusal(value: &str) -> String {
+    format!(
+        "readers = {value} is not \"auto\" or a whole number from 0 to {MAX_READERS}: the reader \
+         threads of every loaded database (0: every call on its one session thread)"
+    )
+}
+
+/// Deserializes `[limits] readers`: `"auto"` or a whole number from `0` to [`MAX_READERS`]
+/// (a number written as a text too, as the settings write a value typed into a text field).
+pub(crate) fn readers<'de, D>(deserializer: D) -> Result<Readers, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Raw {
+        Number(i64),
+        Text(String),
+    }
+    match Raw::deserialize(deserializer) {
+        Ok(Raw::Number(n)) => match u64::try_from(n) {
+            Ok(n) => Readers::of_number(n),
+            Err(_) => Err(readers_refusal(&n.to_string())),
+        },
+        Ok(Raw::Text(text)) => Readers::parse(&text),
+        Err(_) => Err(readers_refusal("this value")),
+    }
+    .map_err(serde::de::Error::custom)
+}
+
 /// Deserializes `[limits] memory_limit`: a number of bytes (`0` is `"none"`, as the command
 /// line's `--memory-limit 0`), `"auto"` or `"none"`.
 pub(crate) fn memory_limit<'de, D>(deserializer: D) -> Result<Option<MemoryLimit>, D::Error>
@@ -490,6 +598,37 @@ mod tests {
         ] {
             assert!(toml::from_str::<QueryLimits>(text).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn readers_values() {
+        #[derive(Deserialize)]
+        struct T {
+            #[serde(default, deserialize_with = "readers")]
+            r: Readers,
+        }
+        let r = |text: &str| toml::from_str::<T>(text).map(|t| t.r);
+        assert_eq!(r("").unwrap(), Readers::Auto);
+        assert_eq!(r("r = \"auto\"").unwrap(), Readers::Auto);
+        assert_eq!(r("r = \"AUTO\"").unwrap(), Readers::Auto);
+        assert_eq!(r("r = 0").unwrap(), Readers::Count(0));
+        assert_eq!(r("r = 64").unwrap(), Readers::Count(64));
+        assert_eq!(r("r = \"4\"").unwrap(), Readers::Count(4));
+        for bad in ["r = 65", "r = -1", "r = \"many\"", "r = true", "r = 1.5"] {
+            let err = r(bad).unwrap_err().to_string();
+            assert!(
+                err.contains("\"auto\" or a whole number from 0 to 64"),
+                "{bad}: {err}"
+            );
+        }
+        let auto = Readers::Auto.count();
+        assert!((1..=AUTO_READERS_MAX).contains(&auto), "{auto}");
+        assert_eq!(Readers::Count(3).count(), 3);
+        assert_eq!(Readers::parse(" auto ").unwrap(), Readers::Auto);
+        assert_eq!(Readers::parse("7").unwrap(), Readers::Count(7));
+        assert!(Readers::parse("65").is_err());
+        assert_eq!(Readers::Auto.to_string(), "auto");
+        assert_eq!(Readers::Count(2).to_json(), serde_json::json!(2));
     }
 
     #[test]

@@ -186,16 +186,18 @@ const NOT_MOUNTED: [&str; 8] = [
     "/api/ai/",
 ];
 
-/// The engine routes that run a script, a GQL text or a saved query (each in its versioned
-/// and its deprecated form): on a read grant they run under the reading authorizer (a write
-/// fails and changes nothing).
-const QUERY_OPERATIONS: [(&str, &str); 6] = [
+/// The engine routes that run a script, a GQL text, a Gremlin text with parameters or a saved
+/// query (each in its versioned and its deprecated form): on a read grant they run under the
+/// reading authorizer (a write fails and changes nothing).
+const QUERY_OPERATIONS: [(&str, &str); 8] = [
     ("post", "/api/v1/execute"),
     ("post", "/api/v1/query"),
     ("post", "/api/v1/gql"),
+    ("post", "/api/v1/gremlin"),
     ("post", "/api/execute"),
     ("post", "/api/query"),
     ("post", "/api/gql"),
+    ("post", "/api/gremlin"),
 ];
 
 /// The HTTP methods of an OpenAPI path item.

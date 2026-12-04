@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1.7
 #
-# graphersal-server as a container image: by default a static musl binary (the build of the
-# Linux release binaries of .github/workflows/release.yml: profile `dist`, `--locked`; thin LTO
-# unless --build-arg LTO=fat) on Alpine (a shell for the entry point, busybox wget for the
-# health check), as the non-root user `graphersal` (uid/gid 65532). No image is published; build
-# it from a checkout.
+# graphersal-server as a container image: by default a static musl binary with mimalloc (the
+# build of the Linux release binaries of .github/workflows/release.yml: profile `dist`,
+# `--locked`, `--features mimalloc`; thin LTO unless --build-arg LTO=fat) on Alpine (a shell for
+# the entry point, busybox wget for the health check), as the non-root user `graphersal`
+# (uid/gid 65532). No image is published; build it from a checkout.
 #
 #   docker build -t graphersal-server .
 #   docker run -d --name gsrv -p 127.0.0.1:8484:8484 -v gsrv-data:/data graphersal-server
@@ -15,19 +15,21 @@
 # Book: "Running in Docker" (book/src/guide/docker.md): bind mounts and the owner check, the
 # token, a TLS proxy (`allowed_hosts`, `public_scheme`), upgrades, backups.
 #
-# Variants (build arguments; the default is the static musl binary with the system allocator,
-# the build of the release binaries):
+# Variants (build arguments; the default is the static musl binary with mimalloc, the build of
+# the Linux release binaries; musl's own malloc serves concurrent requests about four times
+# slower):
 #
 #   --build-arg LIBC=musl|glibc               musl: static binary on Alpine (default);
 #                                            glibc: dynamically linked, on Debian slim
-#   --build-arg ALLOCATOR=system|mimalloc|jemalloc
+#   --build-arg ALLOCATOR=mimalloc|system|jemalloc
 #                                            the binary's global allocator (cargo feature of the
-#                                            same name; system = the C library's malloc, default)
+#                                            same name; mimalloc = default; system = the C
+#                                            library's malloc)
 #
-#   docker build --build-arg LIBC=glibc --build-arg ALLOCATOR=mimalloc -t graphersal-server .
+#   docker build --build-arg LIBC=glibc --build-arg ALLOCATOR=system -t graphersal-server .
 #
-# `graphersal-server --version` names a non-default allocator, the start block and
-# GET /api/v1/admin/server name allocator and C library; the image carries them as the labels
+# `graphersal-server --version` names a feature allocator (mimalloc, jemalloc), the start block
+# and GET /api/v1/admin/server name allocator and C library; the image carries them as the labels
 # dev.graphersal.server.libc and dev.graphersal.server.allocator. Book: "Running in Docker",
 # section "Allocator variants" (the allocators' memory knobs too).
 #
@@ -38,7 +40,7 @@ ARG RUST_VERSION=1.88
 ARG ALPINE_VERSION=3.22
 ARG DEBIAN_VERSION=bookworm
 ARG LIBC=musl
-ARG ALLOCATOR=system
+ARG ALLOCATOR=mimalloc
 
 # --- toolchains: musl (static by default on Alpine) or glibc (Debian) -------------------------
 FROM rust:${RUST_VERSION}-alpine${ALPINE_VERSION} AS toolchain-musl

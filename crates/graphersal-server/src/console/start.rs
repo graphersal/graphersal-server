@@ -208,6 +208,7 @@ fn sections(running: &Running, config: Option<&ServerConfig>) -> Vec<Section> {
         "connections",
         format!("up to {} open (HTTP/1.1, h2c)", limits.max_connections),
     );
+    server.row("readers", readers_text(running.readers()));
     server.row(
         "timeouts",
         format!(
@@ -393,6 +394,18 @@ fn mode_rows(config: &ServerConfig) -> Vec<(&'static str, String)> {
         ("scheme", scheme),
         ("allowed hosts", hosts),
     ]
+}
+
+/// The start-block text of the reader threads per loaded database (`[limits] readers`).
+fn readers_text(readers: usize) -> String {
+    match readers {
+        0 => "off: every call on each database's one session thread ([limits] readers = 0)"
+            .to_string(),
+        n => format!(
+            "up to {n} per loaded database for the calls that only read, beside its one \
+             session thread ([limits] readers)"
+        ),
+    }
 }
 
 /// The start-block rows of the query limits and the process memory ceiling of `config`, each
@@ -615,6 +628,15 @@ mod tests {
             "{rows:?}"
         );
         assert_eq!(rows[2].1, "db.example.com, proxy (any port)");
+    }
+
+    #[test]
+    fn the_readers_row_says_how_many_or_off() {
+        assert!(readers_text(8).starts_with("up to 8 per loaded database"));
+        assert!(readers_text(0).starts_with("off: every call"));
+        let mut section = Section::new("Server");
+        section.row("readers", readers_text(64));
+        assert_fits(&text::render(&[section]));
     }
 
     #[test]

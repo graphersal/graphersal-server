@@ -253,7 +253,7 @@ A `failed` database whose `database.toml` cannot be read has only `name`, `state
 | GET | `/api/v1/admin/recovery` | | `200 {"uncleanShutdown": report \| null}` (the last unclean shutdown, see Server) |
 | GET | `/api/v1/admin/config` | | `200` the server settings: every key of `server.toml` (see Server settings; `ETag`: the file's revision) |
 | PUT | `/api/v1/admin/config` | `{"set": {key: value \| null}, "revision"?}` | `200` the server settings + `"changed"`, `"applied"`, `"rewritten"` |
-| GET | `/api/v1/admin/server` | | `200 {"server", "version", "allocator", "libc", "pid", "address", "url", "directory", "startedAtMs", "uptimeSecs", "databases": {"total", "loaded": [name...], "loading": [name...], "maintenance": [name...]}, "aliases", "uncleanShutdown": report \| null, "restartPending": [key...], "memory": {"processBytes", "liveBytes", "databasesBytes", "modelsBytes", "models": [{"model", "bytes", "exact"}...], "machineTotalBytes", "machineAvailableBytes", "limitBytes", "limitSource", "configuredLimit", "headroomBytes", "availableBytes", "freeBytes", "freeBasis"}}` (see Server) |
+| GET | `/api/v1/admin/server` | | `200 {"server", "version", "allocator", "libc", "pid", "address", "url", "directory", "startedAtMs", "uptimeSecs", "databases": {"total", "loaded": [name...], "loading": [name...], "maintenance": [name...]}, "aliases", "uncleanShutdown": report \| null, "restartPending": [key...], "readers", "memory": {"processBytes", "liveBytes", "databasesBytes", "modelsBytes", "models": [{"model", "bytes", "exact"}...], "machineTotalBytes", "machineAvailableBytes", "limitBytes", "limitSource", "configuredLimit", "headroomBytes", "availableBytes", "freeBytes", "freeBasis"}}` (see Server) |
 | POST | `/api/v1/admin/shutdown` | | `202 {"stopping": true, "pid"}`, then the server stops (see Server) |
 | GET | `/api/v1/admin/server-backup?withDatabases=1` | | `200` the server backup (a ZIP) as a download; the operator and admin users only (`everyone` `403`); see Server backup |
 
@@ -1013,7 +1013,9 @@ version, the build's global allocator `allocator` (`system`, `mimalloc` or `jema
 library `libc` (`musl`, `glibc`, `macos`, `windows` or `other`; [Allocator
 variants](../guide/docker.md#allocator-variants)), process id, the bound address and its URL, the server directory, the start time
 (Unix milliseconds) and uptime in seconds, the number of databases with the names of the
-loaded and loading ones, the number of aliases, and the memory summary `memory` (the web UI's
+loaded and loading ones, the number of aliases, the reader threads every loaded database gets
+(`readers`: `server.toml [limits] readers` resolved, or `serve --readers`; `0`: none), and the
+memory summary `memory` (the web UI's
 Databases tab shows it above the table; `status` prints it). A figure the server cannot know is
 `null`, never `0`:
 
@@ -1068,7 +1070,7 @@ and "Server defaults", `graphersal-server config get`):
 | `path`, `revision` | the file and the revision of its text (also the `ETag`) |
 | `running` | `true` when a running server answered (offline, the console reads the file) |
 | `restartPending` | the keys whose change waits for a restart: the `now` and `restart` keys whose value in the file differs from what the running server applies (a hand edit shows here too) |
-| `keys` | one row per key in file order: `key` (dotted: `listen`, `limits.upload_bytes`, `limits.query.timeout_ms`, ...), `section`, `value` (the file's; `null` = not set), `default`, `set` (the file names it), `kind` (`bool` \| `count` \| `text` \| `memory` \| `hosts`), `choices` (a text key's values, else `null`), `applies` (`now` \| `load` \| `create` \| `restart`), `appliesText`, `running` (what the running server applies, for `now` and `restart` keys; `listen`: the address it listens on), `runningSource` (`listen` only: `command line` when the server was started with `--listen` on another address than the file's, `picked port` when the file's port 0 became a real port, else `null`; not a restart pending), `pending`, `help` |
+| `keys` | one row per key in file order: `key` (dotted: `listen`, `limits.upload_bytes`, `limits.query.timeout_ms`, ...), `section`, `value` (the file's; `null` = not set), `default`, `set` (the file names it), `kind` (`bool` \| `count` \| `text` \| `memory` \| `readers` \| `hosts`; `readers`: `"auto"` or a whole number), `choices` (a text key's values, else `null`), `applies` (`now` \| `load` \| `create` \| `restart`), `appliesText`, `running` (what the running server applies, for `now` and `restart` keys; `listen`: the address it listens on), `runningSource` (`listen` only: `command line` when the server was started with `--listen` on another address than the file's, `picked port` when the file's port 0 became a real port, else `null`; not a restart pending), `pending`, `help` |
 | `queryLimitKeys` | the keys of `[limits.query]` |
 | `mcpExposeNew` | `mcp.toml`'s `expose_new` (the MCP default of new names; changed with `PUT mcp {"exposeNew"}`), `null` when `mcp.toml` cannot be read |
 

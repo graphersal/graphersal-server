@@ -3,8 +3,8 @@
 //!
 //! | Feature | Allocator |
 //! |---|---|
-//! | none (the default) | the system allocator: the C library's `malloc` (musl's in the static Linux release binaries, glibc's in a glibc build, macOS's, the Windows heap) |
-//! | `mimalloc` | [mimalloc](https://github.com/microsoft/mimalloc) (crate `mimalloc`, MIT) |
+//! | none (the cargo default) | the system allocator: the C library's `malloc` (musl's in a musl build, glibc's in a glibc build, macOS's in the macOS release binary, the Windows heap in the Windows one) |
+//! | `mimalloc` | [mimalloc](https://github.com/microsoft/mimalloc) (crate `mimalloc`, MIT): the Linux release binaries and the default Docker image (musl's own `malloc` serves concurrent requests about four times slower) |
 //! | `jemalloc` | [jemalloc](https://jemalloc.net/) (crate `tikv-jemallocator`, MIT/Apache-2.0; not on Windows) |
 //!
 //! The features are mutually exclusive: both at once is a compile error. Only the binary
@@ -61,8 +61,9 @@ pub fn describe() -> String {
 }
 
 /// The `--version` line of the binary: `graphersal-server <version>` with the system
-/// allocator (the line release checks and installers compare exactly), `graphersal-server
-/// <version> (allocator: <name>)` with a feature allocator.
+/// allocator, `graphersal-server <version> (allocator: <name>)` with a feature allocator (the
+/// Linux release binaries: `mimalloc`). The release checks and installer tests compare the
+/// line exactly.
 pub fn version_line() -> String {
     let version = env!("CARGO_PKG_VERSION");
     if NAME == "system" {

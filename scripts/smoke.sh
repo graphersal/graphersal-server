@@ -17,6 +17,8 @@
 #   scripts/smoke.sh                     # from the repository root (or anywhere)
 #   SMOKE_BIN=path/to/graphersal-server  # skip the build, test this binary
 #   SMOKE_VERSION=0.3.0                  # also check `--version` and /api/info name this version
+#   SMOKE_ALLOCATOR=mimalloc             # with SMOKE_VERSION: the allocator `--version` names
+#                                        # (default `system`: the plain line)
 #   SMOKE_KEEP=1                         # keep the temporary directory (printed at the end)
 set -u
 
@@ -184,8 +186,13 @@ fi
 [ -x "$BIN" ] || fail "no binary at $BIN"
 if [ -n "${SMOKE_VERSION:-}" ]; then
   VERSION_TEXT=$("$BIN" --version 2>&1) || fail "--version: $VERSION_TEXT"
-  [ "$VERSION_TEXT" = "graphersal-server $SMOKE_VERSION" ] ||
-    fail "--version prints '$VERSION_TEXT', expected 'graphersal-server $SMOKE_VERSION'"
+  EXPECTED_VERSION="graphersal-server $SMOKE_VERSION"
+  case "${SMOKE_ALLOCATOR:-system}" in
+    system) ;;
+    *) EXPECTED_VERSION="$EXPECTED_VERSION (allocator: $SMOKE_ALLOCATOR)" ;;
+  esac
+  [ "$VERSION_TEXT" = "$EXPECTED_VERSION" ] ||
+    fail "--version prints '$VERSION_TEXT', expected '$EXPECTED_VERSION'"
 fi
 ok
 

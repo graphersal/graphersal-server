@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "graphersal-server HTTP API v1",
-    "version": "0.4.0",
+    "version": "0.4.1",
     "summary": "The server's own public API: its identity, the caller's databases and the admin API.",
     "description": "**Public, versioned.** The HTTP API of graphersal-server itself: the probes, the server's identity (`/api/info`), the caller's databases (`/api/v1/databases`) and the admin API below `/api/v1/admin/` (admins only). `info.version` is the server's version.\n\n**Versions.** The API is versioned in its path: the public endpoints are served under `/api/v1/` (this file), the endpoints only the server's own web UI uses under `/api/ui/` (`/openapi-ui.json`, not a public API). The former unversioned `/api/...` paths stay served as deprecated aliases (operations with `deprecated: true`, `x-deprecated-since` and `x-replacement`; answers with the headers `Deprecation` and `Link: <new path>; rel=\"successor-version\"`) for at least two minor releases. `GET /api/info` (also `/api/v1/info`) is the version-neutral discovery endpoint: its `protocol` (`graphersal/1`) names the major version of this API, `apiPaths` and `openapiFiles` where it lives. A public endpoint asked under `/api/ui/` (or a UI one under `/api/v1/`) is `404` naming its path. Compatibility: additive changes (new endpoints, new optional request fields, new response fields) come in any release, so a client must ignore response fields it does not know; a removal or other breaking change of a public endpoint goes deprecate-then-remove: never in a patch release, and only after the deprecation window (at least two minor releases). A change that cannot be made compatibly makes a `/api/v2/` beside `v1`. The repository's book, `book/src/reference/admin_api.md`, documents the paths and the deprecated aliases.\n\n**The databases.** Each database (or alias) `<name>` serves its own HTTP API below `/db/<name>/` (queries, schema, saved queries, indexes, jobs, Store, ...), described by the engine's three documents, made for this server: `GET /db/<name>/openapi.json` (the public data access: queries, `POST /db/<name>/api/v1/gql`, reads), `GET /db/<name>/openapi-admin.json` (the public database management) and `GET /db/<name>/openapi-ui.json` (the playground's own endpoints: not a public API). `/api/info` names the path templates as `databaseOpenapi` (the data file) and `databaseOpenapiFiles`, `GET /api/v1/databases` the paths of each database as `openapi` and `openapiFiles`; generate a client from the data file for data access.\n\n**MCP.** `/mcp` (every database the caller may see) and `/db/<name>/mcp` (one database) are MCP endpoints (Streamable HTTP, JSON-RPC), not REST routes: point an MCP client at them with the same Bearer token. `404` when `server.toml [mcp] enabled = false`, `503` while `mcp.toml` switches MCP off; `/mcp` answers anonymous `401` unless anonymous holds a grant. See the repository's book, `book/src/guide/mcp.md`.\n\n**Security.** Send a user token as `Authorization: Bearer <64 hex digits>` (`bearerAuth`); a browser uses the `gs_session` cookie set by `POST /api/ui/login` (`sessionCookie`). Wrong credentials are `401`, never anonymous. The admin API needs the admin role: anonymous gets `401`, a user without the role `404` as if the API did not exist. With `server.toml [access] enabled = false` every request runs as the admin `everyone`, which is refused (`403`) only the shutdown, the server backup, new users and new tokens.\n\n**Every request** but the probes is checked by `Host` (the listen address's names and `server.toml [http] allowed_hosts`) and `Origin` (a browser page of another origin): `403`. While the server starts or stops it answers `503` with `Retry-After: 1`.\n\n**Conventions.** Request bodies are JSON (`Content-Type: application/json`, at most 16 MiB; unknown fields `400`), except the uploads of import and models. An error is `{\"error\", \"help\"?}`. Every answer carries `Cache-Control: no-store`, `X-Frame-Options: DENY` and a `Content-Security-Policy` refusing framing. A request that may run without credentials (the login; with access control on, one naming no credentials) has 10 s for its whole body; the login body is at most 4 KiB. Shared objects carry a `revision` (users and grants, aliases, each database's settings, the MCP settings): a change may name the revision it was based on (the body's `revision`, else `If-Match: \"<revision>\"`) and is refused with `409 {error, help, revision}` when someone else changed the object since; nothing changes. Every `GET` but the downloads also answers `HEAD`. The admin actions take real database names; names are case-insensitive. The repository's book (`book/src/reference/admin_api.md`) documents every answer in full; this description is deliberately looser.",
     "license": {
@@ -10999,6 +10999,14 @@
           "version": {
             "type": "string"
           },
+          "allocator": {
+            "type": "string",
+            "description": "The global memory allocator this binary was built with: `system` (the C library's `malloc`), `mimalloc` or `jemalloc` (cargo features of graphersal-server)."
+          },
+          "libc": {
+            "type": "string",
+            "description": "The C library this binary was built against: `musl`, `glibc`, `macos`, `windows` or `other`; with the `system` allocator, whose `malloc` runs."
+          },
           "pid": {
             "type": "integer"
           },
@@ -11073,6 +11081,10 @@
               "type": "string"
             },
             "description": "The `server.toml` keys whose change waits for a restart (round 4)."
+          },
+          "readers": {
+            "type": "integer",
+            "description": "The reader threads every loaded database gets for its client calls that only read (`[limits] readers` resolved, or `serve --readers`; 0: every call on the database's one session thread)."
           }
         }
       },
@@ -11148,6 +11160,7 @@
                     "count",
                     "text",
                     "memory",
+                    "readers",
                     "hosts"
                   ]
                 },

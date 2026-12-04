@@ -18,7 +18,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   context a host of the shared MCP endpoint); graphersal-mcp (the endpoint, directory mode).
 - The four Graphersal crates (graphersal, graphersal-serve, graphersal-session, graphersal-mcp)
   from crates.io, pinned exactly (EXPERIMENTAL crates, exact pin during 0.x), all on the same
-  version (today `=0.11.0`); `Cargo.lock` is committed and CI builds `--locked`. Never commit
+  version (today `=0.11.1`); `Cargo.lock` is committed and CI builds `--locked`. Never commit
   path dependencies or a `[patch]` section (`cargo publish` and `cargo deny` refuse them).
   graphersal also with `model-download` (S1: the server-side
   Hugging Face download; it brings `model2vec`, so the server runs the models it stores). The embedded playground
@@ -27,16 +27,22 @@ cited from tracked files). When this file disagrees with the code, the code wins
   graphersal repository from a task here. This repository keeps its own `target/` (never share
   graphersal's).
 - Global allocator (perf wave 3 S4): cargo features `mimalloc` (crate `mimalloc`) and `jemalloc`
-  (`tikv-jemallocator`, not on MSVC: target-specific dependency) of the crate, off by default,
-  mutually exclusive (`compile_error!` in `src/allocator.rs`); ONLY `main.rs` installs the
+  (`tikv-jemallocator`, not on MSVC: target-specific dependency) of the crate, off by default
+  (cargo), mutually exclusive (`compile_error!` in `src/allocator.rs`); ONLY `main.rs` installs the
   `#[global_allocator]` (the library never sets one). `allocator::NAME` (system|mimalloc|
   jemalloc), `libc()`, `describe()` (start block row `allocator`), `version_line()`
-  (`--version`: unchanged `graphersal-server <v>` with the system allocator, which release.yml,
-  the smoke scripts and the installers compare exactly; ` (allocator: <name>)` appended
-  otherwise); `GET /api/v1/admin/server` `allocator`/`libc` (`control.rs`, `ServerState` in
+  (`--version`: unchanged `graphersal-server <v>` with the system allocator; ` (allocator:
+  <name>)` appended otherwise; release.yml (installers-test) and the smoke scripts
+  (`SMOKE_VERSION` + `SMOKE_ALLOCATOR`) compare the line exactly); `GET /api/v1/admin/server` `allocator`/`libc` (`control.rs`, `ServerState` in
   `openapi/server.json`). about.toml clarifies `tikv-jemalloc-sys` (jemalloc's BSD-2-Clause
   `COPYING`). Book: `guide/docker.md` "Allocator variants" (the allocators' memory knobs and
-  defaults). Tests `allocator::tests`, `server_tests.rs` `version_names_a_feature_allocator_*`,
+  defaults). User decision D7 (2026-12-04): the DEFAULT builds use mimalloc: the Dockerfile's
+  `ARG ALLOCATOR=mimalloc` (LIBC stays musl) and release.yml's Linux musl builds (matrix
+  `features: mimalloc`, `allocator: mimalloc`; the `licenses` job runs cargo-about with
+  `--features mimalloc`); macOS and Windows release binaries keep the system allocator; the
+  cargo default stays none (`cargo install` builds the system allocator). Reason: musl's malloc
+  served ~10.7k lookups/s at 16 clients vs ~40k with mimalloc (1M vertices, Docker, 4 CPUs).
+  Tests `allocator::tests`, `server_tests.rs` `version_names_a_feature_allocator_*`,
   `the_start_block_and_the_server_facts_name_the_allocator`.
 - `src/lib.rs` modules: `access` (B2: `access.toml` = `AccessFile` (`[users.<name>] roles,
   token_sha256, token_last4`; `[[grant]] subject/database/level`, `deny_unknown_fields`,
@@ -80,7 +86,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   start; `Running::config()` = the config the server started with; B8: `[limits] memory_limit`
   (bytes, 0 = none, "auto", "none"; `limits::memory_limit` deserializer) and `memory_headroom`
   = the process memory ceiling, set once in `serve::start` after the lock
-  (`limits::apply_memory_ceiling`, only what is set), server-wide only; `[limits.query]` =
+  (`limits::apply_memory_ceiling`, only what is set), server-wide only; perf wave 3 S3: `[limits] readers` = `limits::Readers` (`Auto` default = min(available CPUs, `AUTO_READERS_MAX` 8) | `Count(0..=MAX_READERS 64)`, `0` off; deserializer `limits::readers` takes an integer or `"auto"`/a number as text; `serve --readers N|auto` = `ServeOptions::with_readers`), read at start, resolved into `Loader::set_readers` (unit tests' loader: 0) and passed to every context built from then on (`ContextBuilder::readers`: graphersal-serve's reader pool for the reading GQL calls and GQL saved queries); `Running::readers`, start-block row `readers`, `GET /api/admin/server` `readers`, settings key `limits.readers` (`Kind::Readers`, view kind `readers`, applies `restart`); tests `config.rs`/`limits.rs` units, `serve_tests.rs` `the_reader_count_comes_from_server_toml_or_the_command_line`, `loader_tests.rs` `a_database_gets_the_loaders_reader_count`, `an_unload_under_reading_load_closes_the_store_cleanly`; `[limits.query]` =
   `limits::QueryLimits`; B12: `[jobs] backup_root` = `JobsConfig` (default `backups/jobs`, relative to the server dir; `ServerDir::backup_root`/`ensure_backup_root`, created by `init` and `serve::start`, resolved, passed as `Loader::with_backup_root` -> every context's `ContextBuilder::file_root`; at load `loader::drop_jobs_outside` drops stored jobs outside it (`jobs_outside_file_root`) in the launch closure, warning; the router refuses an absolute `path` of `POST /db/<n>/api/v1/jobs/define` (and the deprecated `api/jobs/define`) before forwarding (`router::jobs_define_body`, field-error shape, `mounts::forward_with_body`); MCP profiles keep NO policy: their queries run under the playground authorizers, which deny all file access); `toml_error_message` adds the line a TOML error points at), `limits`
   (B8: `QueryLimits` (keys = the graphersal CLI flags: `timeout_ms`, `max_operations`,
   `max_string_size`, `max_array_size`, `max_map_size`, `max_traversers`,
@@ -244,7 +250,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   access layer's 401/404/409 on every operation, `x-graphersal-access` read|query|write (a
   write = the engine's `E409ReadOnlyRequest`/`E409Write`), no filtering by level, the
   not-mounted paths (`NOT_MOUNTED`: probes, `api/v1/admin/runs*`, `api/admin/runs*`,
-  `api/ui/ai/*`, `api/ai/*`) removed, `QUERY_OPERATIONS` = execute/query/gql in both forms;
+  `api/ui/ai/*`, `api/ai/*`) removed, `QUERY_OPERATIONS` = execute/query/gql/gremlin in both forms;
   console `openapi --dir DIR [--db NAME [--file data|admin|ui]] [--out FILE] [--server URL]` =
   `offline_spec_file` (`offline_spec` = data) over `Registry::peek`
   (a scan that never cleans `tmp/`, safe beside a running server); a NEW route of the router or
@@ -499,8 +505,8 @@ cited from tracked files). When this file disagrees with the code, the code wins
 - `openapi_compat` (COMPAT, `#[cfg(test)]`; module docs = the contract): a COPY of
   graphersal-serve's `src/openapi_compat.rs` (engine main 14b21ed0, `pub(crate)` there): keep its
   rules, sections and wording in step with the engine's. Compares `openapi/server.json` with the
-  last release's snapshot `openapi-released/server.json` (`README.md` beside it: 0.4.0's
-  `openapi/server.json` since the 0.4.0 release, `info.version` = the release); `server-ui.json` is
+  last release's snapshot `openapi-released/server.json` (`README.md` beside it: 0.4.1's
+  `openapi/server.json` since the 0.4.1 release, `info.version` = the release); `server-ui.json` is
   read only to tell "moved from the public API to the UI-internal file" from "removed". Report
   `<workspace>/target/openapi-compat-report.md` (`$CARGO_TARGET_DIR` honoured) + a summary on
   stderr past the capture: breaking changes of non-deprecated elements, removals of deprecated
@@ -1075,7 +1081,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   h2c request).
 - Release and CI (`.github/workflows/`): `release.yml` (tag `v<version>` = workspace version,
   or `gh workflow run Release -f ref=<ref> [-f dry_run=false]`): 4 platforms (linux-x86_64 and
-  linux-aarch64 static musl, macos-arm64, windows-x86_64; no macOS x86_64, user decision
+  linux-aarch64 static musl with `--features mimalloc` (D7), macos-arm64, windows-x86_64; no macOS x86_64, user decision
   2026-11-26), `dist` profile, smoke test per platform, archives
   `graphersal-server-v<version>-<platform>.tar.gz|.zip`, `SHA256SUMS`, installers test,
   `cargo publish --dry-run`, attestations (public repo), DRAFT release only. `install.sh` /
@@ -1091,8 +1097,8 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `toolchain-<libc>` / `runtime-<libc>`; glibc = `rust:<RUST_VERSION>-slim-<DEBIAN_VERSION>` and
   `debian:<DEBIAN_VERSION>-slim` + `wget`; a target cache mount per libc) and `ALLOCATOR=system|
   mimalloc|jemalloc` (the cargo feature; `make` installed only for jemalloc), labels
-  `dev.graphersal.server.libc`/`.allocator`; the defaults (musl, system) build what they built
-  before), `docker/entrypoint.sh` (no arguments or only options: `init /data --set
+  `dev.graphersal.server.libc`/`.allocator`; the defaults (musl, mimalloc since D7) build what
+  the Linux release binaries are), `docker/entrypoint.sh` (no arguments or only options: `init /data --set
   listen=0.0.0.0:$PORT` when `/data` is missing or empty, then `exec serve --dir /data --listen
   0.0.0.0:$PORT` with the options; other arguments: `exec graphersal-server "$@"`; env
   `GRAPHERSAL_SERVER_DIR`, `GRAPHERSAL_SERVER_PORT`), `.dockerignore` (an allowlist: manifest,
