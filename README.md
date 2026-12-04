@@ -1,8 +1,10 @@
 # graphersal-server
 
-**A self-hosted graph database for AI agents and teams. Query it in GQL, the ISO standard, or in
-Gremlin. Store vectors beside the graph for GraphRAG. Serve many databases from one small binary
-over HTTP and MCP, with a web UI, users and grants, and backups.**
+**A fast, full-featured graph database server in Rust.** Point your app at it over HTTP and query
+in GQL (the ISO standard) or Gremlin, or connect an AI agent to its built-in MCP endpoint. It is
+crash-safe: every commit is on disk before anyone can read it. One small binary serves as many
+databases as you need, with a web UI, users and permissions, verified backups, and vectors next to
+the graph for GraphRAG.
 
 [![crates.io](https://img.shields.io/crates/v/graphersal-server.svg)](https://crates.io/crates/graphersal-server)
 [![Release](https://img.shields.io/github/v/release/graphersal/graphersal-server)](https://github.com/graphersal/graphersal-server/releases/latest)
