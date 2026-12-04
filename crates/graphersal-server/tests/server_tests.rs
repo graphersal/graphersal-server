@@ -6914,3 +6914,58 @@ fn mcp_profiles_by_console_offline_through_a_server_and_in_a_server_backup() {
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("\"gql\""), "{out}");
 }
+
+/// The allocator this test build's binary installs (cargo features `mimalloc` / `jemalloc`,
+/// computed here independently of `graphersal_server::allocator`).
+fn expected_allocator() -> &'static str {
+    if cfg!(feature = "mimalloc") {
+        "mimalloc"
+    } else if cfg!(feature = "jemalloc") {
+        "jemalloc"
+    } else {
+        "system"
+    }
+}
+
+#[test]
+fn version_names_a_feature_allocator_and_stays_plain_with_the_system_one() {
+    let output = run(&["--version"]);
+    assert!(output.status.success());
+    let plain = format!("graphersal-server {}", env!("CARGO_PKG_VERSION"));
+    let expected = match expected_allocator() {
+        // The exact line the release checks and the installers compare.
+        "system" => plain,
+        name => format!("{plain} (allocator: {name})"),
+    };
+    assert_eq!(text(&output.stdout).trim_end(), expected);
+    assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+}
+
+#[test]
+fn the_start_block_and_the_server_facts_name_the_allocator() {
+    let temp = TempDir::new("allocator-facts");
+    let root = temp.path();
+    ServerDir::init(root).unwrap();
+    let running = serve::start(
+        root,
+        ServeOptions::new().with_listen("127.0.0.1:0".parse().unwrap()),
+    )
+    .unwrap();
+    let address = running.address();
+    let block = graphersal_server::console::start_block(&running);
+    let row = block
+        .lines()
+        .find(|line| line.trim_start().starts_with("allocator"))
+        .unwrap_or_else(|| panic!("no allocator row: {block}"));
+    assert!(row.contains(expected_allocator()), "{row}");
+    let (status, _, body) = call(address, "GET", "/api/v1/admin/server", &[], "");
+    assert_eq!(status, 200, "{body}");
+    let facts = json(&body);
+    assert_eq!(facts["allocator"], expected_allocator(), "{body}");
+    let libc = facts["libc"].as_str().unwrap();
+    assert!(row.contains(&format!("({libc})")), "{row} vs {body}");
+    if cfg!(target_os = "macos") {
+        assert_eq!(libc, "macos");
+    }
+    running.stop().unwrap();
+}

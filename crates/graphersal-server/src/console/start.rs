@@ -172,6 +172,7 @@ fn sections(running: &Running, config: Option<&ServerConfig>) -> Vec<Section> {
         "version",
         format!("{} (EXPERIMENTAL)", env!("CARGO_PKG_VERSION")),
     );
+    server.row("allocator", crate::allocator::describe());
     server.row(
         "format",
         crate::dir_format::describe(running.dir())

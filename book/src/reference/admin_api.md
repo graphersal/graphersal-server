@@ -253,7 +253,7 @@ A `failed` database whose `database.toml` cannot be read has only `name`, `state
 | GET | `/api/v1/admin/recovery` | | `200 {"uncleanShutdown": report \| null}` (the last unclean shutdown, see Server) |
 | GET | `/api/v1/admin/config` | | `200` the server settings: every key of `server.toml` (see Server settings; `ETag`: the file's revision) |
 | PUT | `/api/v1/admin/config` | `{"set": {key: value \| null}, "revision"?}` | `200` the server settings + `"changed"`, `"applied"`, `"rewritten"` |
-| GET | `/api/v1/admin/server` | | `200 {"server", "version", "pid", "address", "url", "directory", "startedAtMs", "uptimeSecs", "databases": {"total", "loaded": [name...], "loading": [name...], "maintenance": [name...]}, "aliases", "uncleanShutdown": report \| null, "restartPending": [key...], "memory": {"processBytes", "liveBytes", "databasesBytes", "modelsBytes", "models": [{"model", "bytes", "exact"}...], "machineTotalBytes", "machineAvailableBytes", "limitBytes", "limitSource", "configuredLimit", "headroomBytes", "availableBytes", "freeBytes", "freeBasis"}}` (see Server) |
+| GET | `/api/v1/admin/server` | | `200 {"server", "version", "allocator", "libc", "pid", "address", "url", "directory", "startedAtMs", "uptimeSecs", "databases": {"total", "loaded": [name...], "loading": [name...], "maintenance": [name...]}, "aliases", "uncleanShutdown": report \| null, "restartPending": [key...], "memory": {"processBytes", "liveBytes", "databasesBytes", "modelsBytes", "models": [{"model", "bytes", "exact"}...], "machineTotalBytes", "machineAvailableBytes", "limitBytes", "limitSource", "configuredLimit", "headroomBytes", "availableBytes", "freeBytes", "freeBasis"}}` (see Server) |
 | POST | `/api/v1/admin/shutdown` | | `202 {"stopping": true, "pid"}`, then the server stops (see Server) |
 | GET | `/api/v1/admin/server-backup?withDatabases=1` | | `200` the server backup (a ZIP) as a download; the operator and admin users only (`everyone` `403`); see Server backup |
 
@@ -1009,7 +1009,9 @@ profile, when it has one, stays); without a `name` it is `null`.
 ### Server
 
 `GET /api/v1/admin/server` describes the running server itself (`graphersal-server status`):
-version, process id, the bound address and its URL, the server directory, the start time
+version, the build's global allocator `allocator` (`system`, `mimalloc` or `jemalloc`) and C
+library `libc` (`musl`, `glibc`, `macos`, `windows` or `other`; [Allocator
+variants](../guide/docker.md#allocator-variants)), process id, the bound address and its URL, the server directory, the start time
 (Unix milliseconds) and uptime in seconds, the number of databases with the names of the
 loaded and loading ones, the number of aliases, and the memory summary `memory` (the web UI's
 Databases tab shows it above the table; `status` prints it). A figure the server cannot know is

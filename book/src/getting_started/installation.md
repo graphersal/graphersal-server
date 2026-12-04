@@ -161,6 +161,17 @@ cargo build --profile dist --locked
 
 Its binary is `target/dist/graphersal-server`.
 
+The binary uses the system allocator (the C library's `malloc`). The cargo features
+`mimalloc` and `jemalloc` build it with one of those allocators instead (at most one;
+`jemalloc` not on Windows); `graphersal-server --version` then names it:
+
+```bash
+cargo build --profile dist --locked --features mimalloc
+```
+
+The variants and the allocators' memory settings: [Allocator
+variants](../guide/docker.md#allocator-variants).
+
 `--locked` builds exactly the versions in the committed `Cargo.lock`. The Graphersal crates
 come from crates.io, pinned to one exact version in the root `Cargo.toml`. The published
 `graphersal-serve` crate carries the playground, so the binary has the whole web UI built in.

@@ -1,7 +1,8 @@
 //! The server's own admin routes (round 3 B2): what `graphersal-server status` and `stop` ask
 //! a running server.
 //!
-//! - `GET /api/admin/server`: the running server itself (any admin): `version`, `pid`,
+//! - `GET /api/admin/server`: the running server itself (any admin): `version`, `allocator`
+//!   and `libc` (the build's global allocator and C library: [`crate::allocator`]), `pid`,
 //!   `address`, `url`, `directory`, `startedAtMs` (Unix milliseconds), `uptimeSecs`,
 //!   `databases {total, loaded, loading}` (names), `aliases` (count), `memory` (round 3 B5:
 //!   the process's resident memory, the loaded databases' memory, the machine's total and
@@ -157,6 +158,8 @@ fn server_json(facts: Option<&ServerFacts>, loader: &Loader) -> Value {
     json!({
         "server": crate::router::SERVER_NAME,
         "version": env!("CARGO_PKG_VERSION"),
+        "allocator": crate::allocator::NAME,
+        "libc": crate::allocator::libc(),
         "pid": std::process::id(),
         "address": facts.map(|f| f.address.to_string()),
         "url": facts.map(|f| f.url.clone()),
