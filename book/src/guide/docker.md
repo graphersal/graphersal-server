@@ -13,7 +13,8 @@ Build the image from a checkout of the repository.
 docker build -t graphersal-server .            # in the repository checkout
 ```
 
-The build stage is `rust:<RUST_VERSION>-alpine` (musl: a static binary, symbols stripped). It
+The build stage is `rust:<RUST_VERSION>-alpine` (musl: a static binary, symbols stripped;
+other C libraries and allocators: [Allocator variants](#allocator-variants)). It
 links with thin LTO by default: the fat LTO of the release binaries needs more memory than a
 default Docker Desktop VM may give (the linker is killed). Options:
 
@@ -27,6 +28,70 @@ the target directory live in BuildKit cache mounts, so a source change rebuilds 
 server's own crate; `docker builder prune` removes that cache. The build context is the
 workspace manifest, `Cargo.lock`, `crates/` and the entry point (`.dockerignore`): no git
 history, no `target/`, no server directory you made by hand.
+
+## Allocator variants
+
+By default the image is the release build: a static musl binary with the system allocator
+(musl's `malloc`). Two build arguments build other variants, to measure them or to run one:
+
+| Build argument | Values | Default |
+|---|---|---|
+| `LIBC` | `musl`: a static binary on Alpine; `glibc`: a binary linked against glibc, on `debian:<DEBIAN_VERSION>-slim` (`bookworm`; build and runtime use the same release) | `musl` |
+| `ALLOCATOR` | `system` (the C library's `malloc`), `mimalloc` or `jemalloc`: the binary's global allocator, the cargo feature of the same name | `system` |
+
+```bash
+docker build --build-arg ALLOCATOR=mimalloc -t graphersal-server:musl-mimalloc .
+docker build --build-arg LIBC=glibc -t graphersal-server:glibc .
+docker build --build-arg LIBC=glibc --build-arg ALLOCATOR=jemalloc -t graphersal-server:glibc-jemalloc .
+```
+
+`LTO` and the other build arguments combine with them. Each C library has its own target
+cache mount, so switching between them does not rebuild everything each time.
+
+To see which variant a binary is, ask it. `--version` names an allocator other than the system
+one (with the system allocator it prints only the version, the line installers check):
+
+```bash
+docker run --rm --entrypoint graphersal-server graphersal-server:musl-mimalloc --version
+```
+
+```text
+graphersal-server 0.4.0 (allocator: mimalloc)
+```
+
+A running server shows the allocator and the C library in its start block (row `allocator`,
+for example `allocator: system (glibc)`) and in `GET /api/v1/admin/server` (fields `allocator`
+and `libc`, [Admin API](../reference/admin_api.md#server)). The image carries both as labels:
+
+```bash
+docker inspect --format '{{index .Config.Labels "dev.graphersal.server.libc"}} {{index .Config.Labels "dev.graphersal.server.allocator"}}' graphersal-server:glibc
+```
+
+Without Docker, build the binary with the feature
+([Installation](../getting_started/installation.md#from-a-clone)):
+
+```bash
+cargo build --profile dist --locked --features mimalloc
+```
+
+At most one of `mimalloc` and `jemalloc` (both at once do not compile); `jemalloc` does not
+build on Windows.
+
+### Memory given back to the operating system
+
+Every allocator runs with its own defaults; the image changes none of them. They differ in when
+memory a query freed goes back to the operating system, which decides how high the server's
+resident memory (RSS) stays after a large query. Each has environment variables that change
+this without a rebuild (`docker run -e NAME=VALUE ...`):
+
+| Allocator | Defaults | Knobs |
+|---|---|---|
+| system, musl | musl's allocator gives large freed blocks back at once; it has no tuning settings | none |
+| system, glibc | an arena per thread, up to 8 per CPU core; free memory at the top of a heap is trimmed, free memory inside it stays for reuse | `MALLOC_ARENA_MAX` (for example `2`), `MALLOC_TRIM_THRESHOLD_` |
+| mimalloc 3.3 (crate `mimalloc` 0.1.52) | freed pages are purged (decommitted, so RSS drops) after `MIMALLOC_PURGE_DELAY=1000` ms; purging runs inside allocator calls, there is no background thread, so a thread that stops allocating keeps its freed pages until it allocates again; transparent huge pages allowed | `MIMALLOC_PURGE_DELAY` (milliseconds; `0` at once, `-1` never), `MIMALLOC_PURGE_DECOMMITS`, `MIMALLOC_ALLOW_THP=0`; `MIMALLOC_VERBOSE=1` prints the options in effect at start |
+| jemalloc 5.3 (crate `tikv-jemallocator` 0.7) | dirty pages are returned after `dirty_decay_ms:10000` (10 s), `muzzy_decay_ms:0`; `background_thread:false`, so the decay runs inside allocator calls and an idle server keeps what it freed until it allocates again | `_RJEM_MALLOC_CONF` (not `MALLOC_CONF`: the bindings prefix jemalloc's symbols), for example `_RJEM_MALLOC_CONF=background_thread:true,dirty_decay_ms:1000`; `stats_print:true` prints statistics at exit |
+
+The defaults are kept until measurements show that a setting is worth changing.
 
 ## Run it
 

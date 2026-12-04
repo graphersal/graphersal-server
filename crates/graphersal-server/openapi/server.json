@@ -10999,6 +10999,14 @@
           "version": {
             "type": "string"
           },
+          "allocator": {
+            "type": "string",
+            "description": "The global memory allocator this binary was built with: `system` (the C library's `malloc`), `mimalloc` or `jemalloc` (cargo features of graphersal-server)."
+          },
+          "libc": {
+            "type": "string",
+            "description": "The C library this binary was built against: `musl`, `glibc`, `macos`, `windows` or `other`; with the `system` allocator, whose `malloc` runs."
+          },
           "pid": {
             "type": "integer"
           },

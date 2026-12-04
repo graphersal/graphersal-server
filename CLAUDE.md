@@ -26,6 +26,18 @@ cited from tracked files). When this file disagrees with the code, the code wins
   bump the four pins together, `cargo update -p graphersal ...`, commit the lock. Never edit the
   graphersal repository from a task here. This repository keeps its own `target/` (never share
   graphersal's).
+- Global allocator (perf wave 3 S4): cargo features `mimalloc` (crate `mimalloc`) and `jemalloc`
+  (`tikv-jemallocator`, not on MSVC: target-specific dependency) of the crate, off by default,
+  mutually exclusive (`compile_error!` in `src/allocator.rs`); ONLY `main.rs` installs the
+  `#[global_allocator]` (the library never sets one). `allocator::NAME` (system|mimalloc|
+  jemalloc), `libc()`, `describe()` (start block row `allocator`), `version_line()`
+  (`--version`: unchanged `graphersal-server <v>` with the system allocator, which release.yml,
+  the smoke scripts and the installers compare exactly; ` (allocator: <name>)` appended
+  otherwise); `GET /api/v1/admin/server` `allocator`/`libc` (`control.rs`, `ServerState` in
+  `openapi/server.json`). about.toml clarifies `tikv-jemalloc-sys` (jemalloc's BSD-2-Clause
+  `COPYING`). Book: `guide/docker.md` "Allocator variants" (the allocators' memory knobs and
+  defaults). Tests `allocator::tests`, `server_tests.rs` `version_names_a_feature_allocator_*`,
+  `the_start_block_and_the_server_facts_name_the_allocator`.
 - `src/lib.rs` modules: `access` (B2: `access.toml` = `AccessFile` (`[users.<name>] roles,
   token_sha256, token_last4`; `[[grant]] subject/database/level`, `deny_unknown_fields`,
   written atomically mode 0600, hashes only), `Principal` (`identity()`: `user:<name>`,
@@ -1075,7 +1087,12 @@ cited from tracked files). When this file disagrees with the code, the code wins
   --profile dist`, thin LTO unless `--build-arg LTO=fat`, BuildKit cache mounts; runtime
   `alpine` for the entry point's shell and busybox `wget` of the `HEALTHCHECK` on `/readyz`;
   user `graphersal` uid/gid 65532; `/data` 0700 = the server directory, `VOLUME`; `EXPOSE 8484`;
-  OCI labels), `docker/entrypoint.sh` (no arguments or only options: `init /data --set
+  OCI labels; perf wave 3 S4: variants by `--build-arg LIBC=musl|glibc` (stages
+  `toolchain-<libc>` / `runtime-<libc>`; glibc = `rust:<RUST_VERSION>-slim-<DEBIAN_VERSION>` and
+  `debian:<DEBIAN_VERSION>-slim` + `wget`; a target cache mount per libc) and `ALLOCATOR=system|
+  mimalloc|jemalloc` (the cargo feature; `make` installed only for jemalloc), labels
+  `dev.graphersal.server.libc`/`.allocator`; the defaults (musl, system) build what they built
+  before), `docker/entrypoint.sh` (no arguments or only options: `init /data --set
   listen=0.0.0.0:$PORT` when `/data` is missing or empty, then `exec serve --dir /data --listen
   0.0.0.0:$PORT` with the options; other arguments: `exec graphersal-server "$@"`; env
   `GRAPHERSAL_SERVER_DIR`, `GRAPHERSAL_SERVER_PORT`), `.dockerignore` (an allowlist: manifest,

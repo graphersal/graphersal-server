@@ -70,6 +70,16 @@ libc = "0.2"
 windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 # SIGINT/SIGTERM stop the server cleanly; the same crate and features as the graphersal CLI.
 ctrlc = { version = "3.4", features = ["termination"] }
+# Optional global allocators of the binary, chosen at build time by the crate's cargo features
+# `mimalloc` / `jemalloc` (off by default: the system allocator), so the allocator can be measured
+# per platform (musl's malloc is slow and scales badly across threads) and chosen afterwards.
+# Each is the de-facto Rust binding of its allocator, with its own defaults; the C sources are
+# bundled and compiled by their build scripts (a C compiler; jemalloc also `make`).
+# mimalloc (MIT, Microsoft's allocator; MIT bindings).
+mimalloc = { version = "0.1.52", default-features = false }
+# jemalloc (BSD-2-Clause C library; MIT/Apache-2.0 bindings, TiKV's maintained fork of
+# `jemallocator`); not for Windows MSVC.
+tikv-jemallocator = { version = "0.7" }
 
 # The prebuilt release binary (release.yml): release code, fat link-time optimization, stripped
 # symbols; panics still unwind (never `panic = "abort"`: a panic in one request must not take the
