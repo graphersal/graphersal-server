@@ -227,11 +227,11 @@ fn the_copy_fallback_keeps_the_data_and_warns() {
         let (status, models) = route(&admin, Method::Get, "models", None);
         assert_eq!(status, 200);
         assert_eq!(models["models"][0]["copied"], true);
-        assert_eq!(models["models"][0]["copiedIn"], json!(["a"]));
-        assert!(models["models"][0]["linkWarning"].is_string());
+        assert_eq!(models["models"][0]["copied_in"], json!(["a"]));
+        assert!(models["models"][0]["link_warning"].is_string());
         let (_, row) = route(&admin, Method::Get, "databases/a", None);
         assert!(
-            row["linkWarning"].as_str().unwrap().contains("copied"),
+            row["link_warning"].as_str().unwrap().contains("copied"),
             "{row}"
         );
     }
@@ -394,8 +394,8 @@ fn the_models_routes_and_the_listing_fields() {
     let (_, listing) = route(&admin, Method::Get, "databases", None);
     let row = &listing["databases"][0];
     assert_eq!(row["name"], "a");
-    assert!(row["sizeBytes"].as_u64().unwrap() > 0, "{row}");
-    assert!(row.get("linkWarning").is_none(), "{row}");
+    assert!(row["size_bytes"].as_u64().unwrap() > 0, "{row}");
+    assert!(row.get("link_warning").is_none(), "{row}");
     let (status, body) = route(
         &admin,
         Method::Post,
@@ -415,7 +415,7 @@ fn the_models_routes_and_the_listing_fields() {
         &admin,
         Method::Put,
         "databases/prod/read-only",
-        Some(json!({"readOnly": false})),
+        Some(json!({"read_only": false})),
     );
     assert_eq!(status, 409);
     assert!(
@@ -444,7 +444,7 @@ fn the_models_routes_and_the_listing_fields() {
     }
     let (_, row) = route(&online, Method::Get, "databases/prod", None);
     assert_eq!(row["pooled"], true, "{row}");
-    assert_eq!(row["pooledBy"], json!(["l1"]));
+    assert_eq!(row["pooled_by"], json!(["l1"]));
     let (_, row) = route(&online, Method::Get, "databases/l1", None);
     assert!(row.get("pooled").is_none());
     let (status, body) = route(&online, Method::Post, "databases/prod/unload", None);
@@ -583,8 +583,8 @@ fn the_import_routes_take_a_named_model_from_the_shared_models() {
     let (status, answer) = route(&admin, Method::Post, "import", Some(body));
     assert_eq!(status, 201, "{answer}");
     assert_eq!(answer["state"], "needs-model");
-    assert_eq!(answer["import"]["modelsMissing"], json!(["acme/tiny"]));
-    assert_eq!(answer["import"]["modelsResolved"], json!([]));
+    assert_eq!(answer["import"]["models_missing"], json!(["acme/tiny"]));
+    assert_eq!(answer["import"]["models_resolved"], json!([]));
 
     admin.model_add(&ModelAddSpec::path(&with)).unwrap();
     // The path form.
@@ -592,8 +592,8 @@ fn the_import_routes_take_a_named_model_from_the_shared_models() {
     let (status, answer) = route(&admin, Method::Post, "import", Some(body));
     assert_eq!(status, 201, "{answer}");
     assert_eq!(answer["state"], "unloaded");
-    assert_eq!(answer["import"]["modelsMissing"], json!([]));
-    assert_eq!(answer["import"]["modelsResolved"], json!(["acme/tiny"]));
+    assert_eq!(answer["import"]["models_missing"], json!([]));
+    assert_eq!(answer["import"]["models_resolved"], json!(["acme/tiny"]));
     // The upload form.
     let bytes = fs::read(&without).unwrap();
     let length = bytes.len();
@@ -609,7 +609,7 @@ fn the_import_routes_take_a_named_model_from_the_shared_models() {
     let answer: Value = serde_json::from_slice(response.body()).unwrap();
     assert_eq!(response.status(), 201, "{answer}");
     assert_eq!(answer["state"], "unloaded");
-    assert_eq!(answer["import"]["modelsResolved"], json!(["acme/tiny"]));
+    assert_eq!(answer["import"]["models_resolved"], json!(["acme/tiny"]));
     #[cfg(unix)]
     assert_eq!(
         shared_links(&admin, &["waits", "by-path", "by-upload"]),
@@ -742,14 +742,14 @@ fn a_store_import_fills_a_missing_model_blob_from_the_shared_models() {
     assert_eq!(answer["state"], "needs-model", "{answer}");
     assert_eq!(answer["model"], "acme/tiny", "{answer}");
     assert_eq!(answer["import"]["format"], "store");
-    assert_eq!(answer["import"]["modelsMissing"], json!(["acme/tiny"]));
+    assert_eq!(answer["import"]["models_missing"], json!(["acme/tiny"]));
     let (status, answer) = upload(
         &admin,
         "import?name=early-upload",
         fs::read(&gstore).unwrap(),
     );
     assert_eq!(status, 201, "{answer}");
-    assert_eq!(answer["import"]["modelsMissing"], json!(["acme/tiny"]));
+    assert_eq!(answer["import"]["models_missing"], json!(["acme/tiny"]));
     let body = json!({"path": source.to_str().unwrap(), "name": "early-base", "role": "base"});
     let (status, answer) = route(&admin, Method::Post, "import", Some(body));
     assert_eq!(status, 409, "{answer}");
@@ -800,7 +800,7 @@ fn a_store_import_fills_a_missing_model_blob_from_the_shared_models() {
     assert_eq!(status, 201, "{answer}");
     assert_eq!(answer["state"], "unloaded");
     assert_eq!(answer["import"]["format"], "store");
-    assert_eq!(answer["import"]["modelsResolved"], json!(["acme/tiny"]));
+    assert_eq!(answer["import"]["models_resolved"], json!(["acme/tiny"]));
     assert!(
         answer["import"]["notes"][0]
             .as_str()
@@ -810,7 +810,7 @@ fn a_store_import_fills_a_missing_model_blob_from_the_shared_models() {
     );
     let (status, answer) = upload(&admin, "import?name=by-upload", fs::read(&gstore).unwrap());
     assert_eq!(status, 201, "{answer}");
-    assert_eq!(answer["import"]["modelsResolved"], json!(["acme/tiny"]));
+    assert_eq!(answer["import"]["models_resolved"], json!(["acme/tiny"]));
     #[cfg(unix)]
     assert_eq!(
         shared_links(
@@ -908,7 +908,7 @@ fn a_model_upload_adds_a_gsnap_or_a_tar_archive_and_resolves_the_waiting() {
     assert_eq!(status, 201, "{answer}");
     assert_eq!(answer["added"][0]["repo"], "acme/tiny", "{answer}");
     assert_eq!(answer["resolved"], json!(["waits"]), "{answer}");
-    assert_eq!(answer["stillMissing"], json!([]));
+    assert_eq!(answer["still_missing"], json!([]));
     assert_eq!(
         admin.registry().get("waits").unwrap().state,
         DbState::Unloaded
@@ -1116,7 +1116,7 @@ fn a_verify_names_a_missing_model_blob_and_its_remedy_and_keeps_the_last_result(
     assert_eq!(answer["ok"], false, "{answer}");
     assert_eq!(answer["verdict"], "needs-model", "{answer}");
     assert_eq!(answer["state"], "needs-model", "{answer}");
-    assert_eq!(answer["modelsMissing"], json!(["acme/tiny"]), "{answer}");
+    assert_eq!(answer["models_missing"], json!(["acme/tiny"]), "{answer}");
     let problems = problems_of(&answer);
     assert_eq!(problems.len(), 1, "{answer}");
     let problem = &problems[0];
@@ -1165,18 +1165,18 @@ fn a_verify_names_a_missing_model_blob_and_its_remedy_and_keeps_the_last_result(
     let (status, settings) = route(&restarted, Method::Get, "databases/kb/settings", None);
     assert_eq!(status, 200, "{settings}");
     let recovery = &settings["recovery"];
-    assert_eq!(recovery["needsModel"], "acme/tiny", "{recovery}");
+    assert_eq!(recovery["needs_model"], "acme/tiny", "{recovery}");
     assert_eq!(recovery["maintenance"], false, "{recovery}");
     assert_eq!(
-        recovery["lastVerify"]["verdict"], "needs-model",
+        recovery["last_verify"]["verdict"], "needs-model",
         "{recovery}"
     );
     assert_eq!(
-        recovery["lastVerify"]["problems"][0]["kind"], "model",
+        recovery["last_verify"]["problems"][0]["kind"], "model",
         "{recovery}"
     );
     assert!(
-        recovery["lastVerify"]["headline"]
+        recovery["last_verify"]["headline"]
             .as_str()
             .unwrap()
             .contains("acme/tiny"),
@@ -1191,8 +1191,8 @@ fn a_verify_names_a_missing_model_blob_and_its_remedy_and_keeps_the_last_result(
         .find(|r| r["name"] == "kb")
         .cloned()
         .unwrap();
-    assert_eq!(row["lastVerify"]["verdict"], "needs-model", "{row}");
-    assert_eq!(row["lastVerify"]["problemCount"], 1, "{row}");
+    assert_eq!(row["last_verify"]["verdict"], "needs-model", "{row}");
+    assert_eq!(row["last_verify"]["problem_count"], 1, "{row}");
 
     // The remedy works: the model added, the database resolved, the verify clean.
     let added = restarted.model_add(&ModelAddSpec::path(&with)).unwrap();
@@ -1765,8 +1765,8 @@ fn the_default_model_of_an_unloaded_database_is_set_and_cleared_on_its_closed_st
         Some(json!({"model": "acme/other"})),
     );
     assert_eq!(status, 200, "{answer}");
-    assert_eq!(answer["defaultModel"], "acme/other");
-    assert_eq!(answer["previousDefaultModel"], "acme/tiny");
+    assert_eq!(answer["default_model"], "acme/other");
+    assert_eq!(answer["previous_default_model"], "acme/tiny");
     assert_eq!(answer["changed"], true);
     assert_eq!(answer["loaded"], false);
     assert_eq!(answer["name"], "kb");
@@ -1777,7 +1777,7 @@ fn the_default_model_of_an_unloaded_database_is_set_and_cleared_on_its_closed_st
         Some(json!({"model": null})),
     );
     assert_eq!(status, 200, "{answer}");
-    assert_eq!(answer["defaultModel"], Value::Null);
+    assert_eq!(answer["default_model"], Value::Null);
     assert_eq!(default_on_disk(&admin, "kb"), None);
 
     // A model it does not hold: 400 naming the ones it holds; nothing changed.
@@ -1823,7 +1823,7 @@ fn the_default_model_of_an_unloaded_database_is_set_and_cleared_on_its_closed_st
     admin.set_default_model("kb", Some("acme/tiny")).unwrap();
     let (status, view) = route(&admin, Method::Get, "databases/kb/settings", None);
     assert_eq!(status, 200, "{view}");
-    assert_eq!(view["store"]["defaultModel"], "acme/tiny", "{view}");
+    assert_eq!(view["store"]["default_model"], "acme/tiny", "{view}");
     assert_eq!(
         view["store"]["models"].as_array().unwrap().len(),
         2,
@@ -2061,16 +2061,16 @@ fn a_model_of_models_is_attached_to_an_unloaded_database_and_made_its_default() 
     assert_eq!(answer["name"], "kb2");
     assert_eq!(answer["model"], "acme/dir");
     assert_eq!(answer["attached"], true);
-    assert_eq!(answer["defaultChanged"], true);
+    assert_eq!(answer["default_changed"], true);
     assert_eq!(answer["changed"], true);
-    assert_eq!(answer["defaultModel"], "acme/dir");
+    assert_eq!(answer["default_model"], "acme/dir");
     assert_eq!(answer["loaded"], false);
     assert_eq!(answer["models"], json!(["acme/dir"]));
     assert_eq!(answer["warnings"], json!([]));
     assert_linked(&admin, "kb2", &hash);
     // The settings view shows it as the default.
     let (_, view) = route(&admin, Method::Get, "databases/kb2/settings", None);
-    assert_eq!(view["store"]["defaultModel"], "acme/dir", "{view}");
+    assert_eq!(view["store"]["default_model"], "acme/dir", "{view}");
 }
 
 #[test]
@@ -2324,7 +2324,7 @@ fn a_database_is_created_with_models_of_models_and_its_default() {
         &admin,
         Method::Post,
         "databases",
-        Some(json!({"name": "kb4", "models": ["acme/dir"], "defaultModel": "acme/dir"})),
+        Some(json!({"name": "kb4", "models": ["acme/dir"], "default_model": "acme/dir"})),
     );
     assert_eq!(status, 201, "{answer}");
     assert_eq!(default_on_disk(&admin, "kb4").as_deref(), Some("acme/dir"));
@@ -2339,7 +2339,7 @@ fn a_database_is_created_with_models_of_models_and_its_default() {
         &admin,
         Method::Post,
         "databases",
-        Some(json!({"name": "z", "defaultModel": "nobody/none"})),
+        Some(json!({"name": "z", "default_model": "nobody/none"})),
     );
     assert_eq!(status, 404, "{answer}");
     assert!(

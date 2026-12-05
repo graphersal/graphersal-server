@@ -40,7 +40,7 @@ pub(crate) fn render_get(key: Option<&str>, answer: &Value, dir_arg: &str) -> St
         .as_array()
         .map(|rows| rows.iter().collect())
         .unwrap_or_default();
-    let pending: Vec<&str> = answer["restartPending"]
+    let pending: Vec<&str> = answer["restart_pending"]
         .as_array()
         .map(|keys| keys.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
@@ -49,7 +49,7 @@ pub(crate) fn render_get(key: Option<&str>, answer: &Value, dir_arg: &str) -> St
             return format!("No setting '{key}'");
         };
         let mut note = Note::new(format!("{key} = {}", value_text(row)))
-            .detail("applies", row["appliesText"].as_str().unwrap_or_default())
+            .detail("applies", row["applies_text"].as_str().unwrap_or_default())
             .detail("meaning", row["help"].as_str().unwrap_or_default());
         if row["pending"] == Value::Bool(true) {
             note = note.detail(
@@ -125,7 +125,7 @@ pub(crate) fn render_set(answer: &Value, dir_arg: &str) -> String {
     };
     let changed = words("changed");
     let applied = words("applied");
-    let pending = words("restartPending");
+    let pending = words("restart_pending");
     if changed.is_empty() {
         return Note::new("server.toml unchanged (the values were already set)").text();
     }

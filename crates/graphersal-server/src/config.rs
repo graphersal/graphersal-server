@@ -40,6 +40,7 @@
 //! [http]
 //! public_scheme = "http"      # "https" behind a TLS proxy: the login cookie gets `Secure`
 //! allowed_hosts = []          # public names behind a proxy ("db.example.com", port optional)
+//! show_version_to_anonymous = true # false: GET /api/v1/info hides the versions from anonymous
 //!
 //! [jobs]
 //! backup_root = "backups/jobs" # where backup jobs write (relative: to the server directory)
@@ -185,7 +186,7 @@ impl PublicScheme {
 /// How clients reach the server (`[http]` of `server.toml`), read at start.
 ///
 /// `#[non_exhaustive]`: further settings may be added.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct HttpConfig {
@@ -199,6 +200,27 @@ pub struct HttpConfig {
     /// them: lower case, no port, no trailing dot, IPv6 in brackets, no duplicates.
     #[serde(default)]
     pub allowed_hosts: Vec<String>,
+    /// Whether `GET /api/v1/info` shows the server's `version` and its `engine_version` to
+    /// anonymous callers (default `true`; logged-in callers always see them). `false` is a
+    /// convenience for deployments that do not want to name their version to everyone, not a
+    /// defence.
+    #[serde(default = "shows_version")]
+    pub show_version_to_anonymous: bool,
+}
+
+impl Default for HttpConfig {
+    fn default() -> Self {
+        Self {
+            public_scheme: PublicScheme::default(),
+            allowed_hosts: Vec::new(),
+            show_version_to_anonymous: true,
+        }
+    }
+}
+
+/// The default of [`HttpConfig::show_version_to_anonymous`].
+fn shows_version() -> bool {
+    true
 }
 
 /// How long browser sessions last (`[sessions]` of `server.toml`), read at start. Both keys
@@ -802,6 +824,10 @@ pub fn default_config_text() -> String {
          # this machine's loopback names and the listen address (a port is optional and not\n\
          # checked). Other names are refused (DNS rebinding).\n\
          # allowed_hosts = [\"db.example.com\"]\n\
+         # Whether GET /api/v1/info names the server and engine versions to anonymous\n\
+         # callers (logged-in callers always see them); false hides them (a convenience,\n\
+         # not a defence).\n\
+         # show_version_to_anonymous = true\n\
          \n\
          [jobs]\n\
          # The backup root: the only directory backup jobs (and the Store panel's fork and\n\
@@ -992,6 +1018,23 @@ mod tests {
         assert_eq!(lifted.sessions.limits(), SessionLimits::unlimited());
         assert_eq!(lifted.sessions.effective_lifetime_secs(), None);
         assert!(parse("[sessions]\nenabled = false").is_err());
+    }
+
+    /// 0.5.0: `[http] show_version_to_anonymous` is optional (format 1 unchanged), `true` by
+    /// default and in a new `server.toml` (commented out).
+    #[test]
+    fn show_version_to_anonymous_defaults_to_true() {
+        assert!(
+            parse(&default_config_text())
+                .unwrap()
+                .http
+                .show_version_to_anonymous
+        );
+        assert!(parse("").unwrap().http.show_version_to_anonymous);
+        assert!(default_config_text().contains("# show_version_to_anonymous = true"));
+        let hidden = parse("[http]\nshow_version_to_anonymous = false").unwrap();
+        assert!(!hidden.http.show_version_to_anonymous);
+        assert!(parse("[http]\nshow_version_to_anonymous = \"no\"").is_err());
     }
 
     #[test]

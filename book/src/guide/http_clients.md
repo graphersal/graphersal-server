@@ -18,12 +18,12 @@ access control in [Users, Tokens and Grants](access.md); the MCP endpoints, whic
 
 All are OpenAPI 3.1 JSON. Use a database's data-access description for data access (its
 management description to manage it), the server's for administration. `GET /api/info` names
-them (`openapi`: `/openapi.json`, `openapiFiles`: `{"server": "/openapi.json", "ui":
-"/openapi-ui.json"}`, `databaseOpenapi`: `/db/{name}/openapi.json`, `databaseOpenapiFiles`:
+them (`openapi`: `/openapi.json`, `openapi_files`: `{"server": "/openapi.json", "ui":
+"/openapi-ui.json"}`, `database_openapi`: `/db/{name}/openapi.json`, `database_openapi_files`:
 `{"data": "/db/{name}/openapi.json", "admin": "/db/{name}/openapi-admin.json", "ui":
 "/db/{name}/openapi-ui.json"}`); `GET /api/v1/databases` names each reachable database's as
-`openapi` (the data file) and `openapiFiles` (all three). A database's own
-`GET /db/<name>/api/info` names its files and prefixes too (`openapiFiles`, `apiPaths`), under
+`openapi` (the data file) and `openapi_files` (all three). A database's own
+`GET /db/<name>/api/info` names its files and prefixes too (`openapi_files`, `apiPaths`), under
 its mount.
 
 **Versions.** The server's public routes live under `/api/v1/` (`GET /api/info` names the

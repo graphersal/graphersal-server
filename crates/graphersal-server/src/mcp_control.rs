@@ -793,13 +793,13 @@ impl McpUsage {
                 .collect()
         };
         json!({
-            "startedAtMs": self.started_at_ms,
+            "started_at": crate::wire::instant(Some(self.started_at_ms)),
             "note": "since the server started; kept in memory only, reset by a restart",
             "sessions": {
                 "open": state.sessions.len(),
-                "byUser": sessions_of(identities, "user"),
-                "byDatabase": sessions_of(names, "database"),
-                "withoutDatabase": unselected,
+                "by_user": sessions_of(identities, "user"),
+                "by_database": sessions_of(names, "database"),
+                "without_database": unselected,
             },
             "calls": {
                 "total": state.calls.calls,
@@ -809,14 +809,14 @@ impl McpUsage {
             "tools": counters(&state.tools, "tool"),
             "users": counters(&state.users, "user"),
             "databases": counters(&state.databases, "database"),
-            "recentErrors": state.recent.iter().rev().map(|e| json!({
-                "atMs": e.at_ms,
+            "recent_errors": state.recent.iter().rev().map(|e| json!({
+                "at": crate::wire::instant(Some(e.at_ms)),
                 "tool": e.tool,
                 "user": e.user,
                 "database": e.database,
                 "message": e.message,
             })).collect::<Vec<_>>(),
-            "recentErrorsMax": RECENT_ERRORS,
+            "recent_errors_max": RECENT_ERRORS,
         })
     }
 
@@ -1269,9 +1269,9 @@ mod tests {
         assert_eq!(usage.of_name("other"), (1, 1, 1));
         let json = usage.to_json();
         assert_eq!(json["sessions"]["open"], 3);
-        assert_eq!(json["sessions"]["withoutDatabase"], 1);
+        assert_eq!(json["sessions"]["without_database"], 1);
         assert_eq!(
-            json["sessions"]["byUser"],
+            json["sessions"]["by_user"],
             json!([
                 {"user": "anonymous", "sessions": 1}, {"user": "bob", "sessions": 2},
             ])
@@ -1288,7 +1288,7 @@ mod tests {
             json["users"],
             json!([{"user": "bob", "calls": 3, "errors": 2}])
         );
-        let recent = json["recentErrors"].as_array().unwrap();
+        let recent = json["recent_errors"].as_array().unwrap();
         assert_eq!(recent.len(), 2);
         assert_eq!(recent[0]["message"], "bad");
         assert_eq!(recent[0]["database"], "other");
@@ -1314,7 +1314,7 @@ mod tests {
             });
         }
         let json = usage.to_json();
-        let recent = json["recentErrors"].as_array().unwrap();
+        let recent = json["recent_errors"].as_array().unwrap();
         assert_eq!(recent.len(), RECENT_ERRORS);
         assert_eq!(recent[0]["tool"], format!("t{}", RECENT_ERRORS + 4));
         assert!(recent[0]["message"].as_str().unwrap().chars().count() <= MAX_MESSAGE_CHARS + 1);

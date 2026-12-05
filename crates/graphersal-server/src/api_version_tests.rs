@@ -305,7 +305,7 @@ fn versioned_paths_answer_and_aliases_say_they_are_deprecated() {
         assert!(header(&info, "Deprecation").is_none(), "{path}");
         let info = json_of(&info);
         assert_eq!(
-            info["openapiFiles"],
+            info["openapi_files"],
             json!({"server": "/openapi.json", "ui": "/openapi-ui.json"})
         );
         assert_eq!(info["apiPaths"], json!({"v1": "/api/v1", "ui": "/api/ui"}));
@@ -313,7 +313,7 @@ fn versioned_paths_answer_and_aliases_say_they_are_deprecated() {
     let anonymous = expect(get(&fx, Who::Anonymous, "/api/v1/info"), 200);
     assert_eq!(anonymous["apiPaths"]["v1"], "/api/v1", "{anonymous}");
     assert_eq!(
-        anonymous["openapiFiles"]["ui"], "/openapi-ui.json",
+        anonymous["openapi_files"]["ui"], "/openapi-ui.json",
         "{anonymous}"
     );
     assert!(anonymous.get("uploadBytes").is_none(), "{anonymous}");
@@ -511,7 +511,7 @@ fn the_browser_login_and_logout_under_ui_run_before_authentication() {
         &[],
     );
     assert_eq!(out.status(), 200);
-    assert_eq!(json_of(&out)["loggedOut"], true);
+    assert_eq!(json_of(&out)["logged_out"], true);
     assert_unauthorized(&get(&fx, Who::Cookie(&id), "/api/v1/info"), "ended");
     // The body deadline: the login under each of its paths; a request with credentials not.
     let bearer = [("Authorization".to_string(), "Bearer x".to_string())];

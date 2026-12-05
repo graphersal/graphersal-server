@@ -13,10 +13,10 @@
 //! [`crate::loader::Loader::apply_limits`]), so every run that starts afterwards uses them and
 //! a run already going keeps its limits; a database that is not loaded reads them at its next
 //! load ([`crate::loader::Loader::limits_in_effect`]; the settings answer shows both, and
-//! `reloadNeeded` when a hand edit of a file is not applied yet). The journal durability is
+//! `reload_needed` when a hand edit of a file is not applied yet). The journal durability is
 //! written at once and applies at the next load only (the engine opens a Store with it; there
 //! is no switch of an open Store): the settings answer's `durability` shows the mode the loaded
-//! Store runs with and `reloadNeeded` until it is unloaded and loaded again. A base refuses any
+//! Store runs with and `reload_needed` until it is unloaded and loaded again. A base refuses any
 //! mode but the default ([`BASE_DURABILITY_TEXT`]).
 
 use serde_json::Value;

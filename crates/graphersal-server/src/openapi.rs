@@ -250,6 +250,15 @@ pub fn engine_spec_of(file: DatabaseFile) -> Result<Value, ServerError> {
         })
 }
 
+/// The version of the pinned engine (graphersal-serve's `info.version` of its data-access
+/// description, [`engine_spec_of`]), `None` when that cannot be built: the root info's
+/// `engine_version`.
+pub(crate) fn engine_version() -> Option<String> {
+    engine_spec_of(DatabaseFile::Data)
+        .ok()
+        .and_then(|spec| spec["info"]["version"].as_str().map(str::to_string))
+}
+
 /// graphersal-serve's own `GET /<file>` of a context over the empty sample graph.
 pub(crate) fn served_engine_spec_of(file: DatabaseFile) -> Result<Value, String> {
     let (launched, ()) = graphersal_serve::launch(

@@ -86,6 +86,7 @@ pub(crate) mod text;
 mod ui_assets;
 mod usage;
 mod user_api;
+mod wire;
 
 pub use access::{Access, FirstAdmin, Level, Principal, PrincipalKind};
 pub use admin::{Renamed, TmpBuild};

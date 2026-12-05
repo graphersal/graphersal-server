@@ -7,15 +7,15 @@
 //! up front, so the operator learns it when importing, not from a log line later:
 //!
 //! - every job writing outside the root ([`JobOutside`]: its name, the path, why) is listed in
-//!   the import's answer (`jobsOutside`), the console's output and the web UI's outcome, with
+//!   the import's answer (`jobs_outside`), the console's output and the web UI's outcome, with
 //!   whether it will run;
-//! - with the import option "rebase jobs" (`--rebase-jobs`, `"rebaseJobs": true`,
-//!   `rebaseJobs=true`) each such BACKUP job is rewritten in the new database's Store before
+//! - with the import option "rebase jobs" (`--rebase-jobs`, `"rebase_jobs": true`,
+//!   `rebase_jobs=true`) each such BACKUP job is rewritten in the new database's Store before
 //!   the database appears (one unit): its path becomes `<backup root>/<database>/<job>` (the
 //!   job name with every character but `A-Z a-z 0-9 . _ -` as `_`), the directory a job defined
 //!   now with the relative path `<database>/<job>` would write; its other fields (schedule,
 //!   enabled, limits, description, the effects' actions) stay, so it runs there from the first
-//!   load on (`rebasedTo`). A job of another action that writes outside the root (a saved
+//!   load on (`rebased_to`). A job of another action that writes outside the root (a saved
 //!   query's file effect) is never rewritten: it is dropped at load like before.
 //!
 //! The jobs are read only when the Store's catalog holds any (`Store::inspect`); then the new

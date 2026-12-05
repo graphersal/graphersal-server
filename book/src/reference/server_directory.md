@@ -94,7 +94,7 @@ An upgrade, step by step:
 4. The record says `done`. The upgrade is logged, audited (`server directory upgraded from
    format 1 to 2 ...`), shown in the `serve` start block (a warning row and the section
    "Directory upgrade"), in the note of the console command that ran it, and in `status` (`last
-   upgrade`). `GET /api/v1/admin/server` answers it as `directoryFormat`.
+   upgrade`). `GET /api/v1/admin/server` answers it as `directory_format`.
 
 A crash or an error before `server.toml` is written leaves the old format in it: the next
 start (or console command) puts the copied files back, removes the `absent` ones, and runs the
@@ -182,7 +182,7 @@ stopped directory removes a stale `server.run`, never `server.open`, so the next
 checks those databases.
 
 `recovery.json` is the last unclean shutdown and its check, written by the server (JSON, the
-shape of `uncleanShutdown` in [Admin API](admin_api.md#server)): when it was found, the
+shape of `unclean_shutdown` in [Admin API](admin_api.md#server)): when it was found, the
 pid of the server that did not stop, whether its open set was known, and per database the
 outcome (`pending`, `checking`, `ok`, `damaged`, `failed`, `needs-model`, `missing`), the state
 afterwards, what the open of its Store did (clean close, journal commits replayed, the position,
@@ -247,7 +247,7 @@ holds damaged refuses it naming the file.
 
 Where the file system refuses hard links (another file system, FAT/exFAT, most SMB shares, FUSE
 mounts) the blob is COPIED instead: correct, but no disk saving. The server logs a warning and
-shows it in an import's `notes`, the model's row and the database's row (`linkWarning`).
+shows it in an import's `notes`, the model's row and the database's row (`link_warning`).
 
 `models/models.toml` is a derived index, one row per blob (repository, identity, licence and
 size read from the model's own manifest inside the blob; the databases holding it; the

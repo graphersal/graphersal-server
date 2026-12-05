@@ -9,13 +9,15 @@
 //! `limits.idle_timeout_secs`, `limits.memory_limit`, `limits.memory_headroom`, `limits.readers`,
 //! `limits.query.<key>` (the eight query limits), `sessions.lifetime_secs`,
 //! `sessions.idle_timeout_secs`, `access.enabled`, `http.public_scheme`,
-//! `http.allowed_hosts`, `jobs.backup_root`. Each has an [`Applies`] class:
+//! `http.allowed_hosts`, `http.show_version_to_anonymous`, `jobs.backup_root`. Each has an
+//! [`Applies`] class:
 //!
 //! - `now`: applied by the running server when the change is made through the admin API (the
 //!   web UI's Settings, `graphersal-server config set`): the upload limit, the process memory
 //!   ceiling and its headroom (`graphersal::exec::set_memory_limit` is a runtime setter), the
 //!   browser session lifetimes (the access state's limits and the login cookie's `Max-Age`) and
-//!   the public scheme (the login cookie's `Secure`, the API descriptions' URLs) and the query
+//!   the public scheme (the login cookie's `Secure`, the API descriptions' URLs), whether
+//!   anonymous callers see the versions in `GET /api/v1/info`, and the query
 //!   limits (`Loader::apply_limits_everywhere`: every loaded database's new runs use them at
 //!   once; a run already going keeps its limits; every load reads them too);
 //! - `create`: `[defaults]`: read at every create and import (never touches an existing
@@ -323,6 +325,12 @@ pub const KEYS: &[Key] = &[
         "Public host names behind a reverse proxy that requests may name in Host.",
     ),
     key(
+        "http.show_version_to_anonymous",
+        Kind::Bool,
+        Applies::Now,
+        "Whether GET /api/v1/info names the server and engine versions to anonymous callers (false hides them; logged-in callers always see them).",
+    ),
+    key(
         "jobs.backup_root",
         Kind::Text,
         Applies::Restart,
@@ -382,6 +390,7 @@ pub fn value_of(config: &ServerConfig, name: &str) -> Option<Value> {
         "access.enabled" => json!(config.access.enabled),
         "http.public_scheme" => json!(config.http.public_scheme.as_str()),
         "http.allowed_hosts" => json!(config.http.allowed_hosts),
+        "http.show_version_to_anonymous" => json!(config.http.show_version_to_anonymous),
         "jobs.backup_root" => json!(
             config
                 .jobs
@@ -806,6 +815,7 @@ impl LiveConfig {
         // called by the admin core after this).
         applied.limits.query = file.limits.query.clone();
         applied.http.public_scheme = file.http.public_scheme;
+        applied.http.show_version_to_anonymous = file.http.show_version_to_anonymous;
         if applied.sessions != file.sessions {
             applied.sessions = file.sessions.clone();
             if let Some(access) = self.access.get() {
@@ -868,6 +878,15 @@ impl LiveConfig {
             .max_sessions_per_identity
     }
 
+    /// Whether anonymous callers see the versions in `GET /api/v1/info` now.
+    pub(crate) fn show_version_to_anonymous(&self) -> bool {
+        self.applied
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .http
+            .show_version_to_anonymous
+    }
+
     /// The upload limit now.
     pub(crate) fn upload_bytes(&self) -> u64 {
         self.applied
@@ -879,14 +898,14 @@ impl LiveConfig {
 }
 
 /// The JSON of the settings of `text` (the file now; module docs): `path`, `revision`,
-/// `running` (a running server answered), `restartPending` (keys), `keys` (one row per key:
+/// `running` (a running server answered), `restart_pending` (keys), `keys` (one row per key:
 /// `key`, `section`, `value` (the file's, `null` = not set), `default`, `set` (the file names
 /// it), `kind` (`bool` | `count` | `text` | `memory` | `hosts`), `choices` (the values a text
-/// key takes, else `null`), `applies`, `appliesText`, `running` (what the running server
+/// key takes, else `null`), `applies`, `applies_text`, `running` (what the running server
 /// applies: `now`/`restart` keys only, else `null`; `listen`: the address it listens on),
-/// `runningSource` (`listen` only: `command line` or `picked port` when the server listens on
+/// `running_source` (`listen` only: `command line` or `picked port` when the server listens on
 /// another address than the `listen` it started with, else `null`; not a restart pending),
-/// `pending`, `help`) and `queryLimitKeys`.
+/// `pending`, `help`) and `query_limit_keys`.
 pub(crate) fn view_json(
     path: &Path,
     text: &str,
@@ -921,9 +940,9 @@ pub(crate) fn view_json(
                 "kind": key.kind.as_str(),
                 "choices": choices_of(key.name),
                 "applies": key.applies.as_str(),
-                "appliesText": key.applies.text(),
+                "applies_text": key.applies.text(),
                 "running": running,
-                "runningSource": running_source,
+                "running_source": running_source,
                 "pending": pending.contains(&key.name),
                 "help": key.help,
             })
@@ -933,9 +952,9 @@ pub(crate) fn view_json(
         "path": path.display().to_string(),
         "revision": crate::revision::of(text.as_bytes()),
         "running": live.is_some(),
-        "restartPending": pending,
+        "restart_pending": pending,
         "keys": keys,
-        "queryLimitKeys": QUERY_LIMIT_KEYS,
+        "query_limit_keys": QUERY_LIMIT_KEYS,
     })
 }
 
@@ -1204,7 +1223,7 @@ mod tests {
         assert_eq!(live.upload_bytes(), 99);
         assert_eq!(live.pending(&edited.config), ["listen"]);
         let view = view_json(path(), &edited.text, &edited.config, Some(&live));
-        assert_eq!(view["restartPending"], json!(["listen"]));
+        assert_eq!(view["restart_pending"], json!(["listen"]));
         let row = |name: &str| {
             view["keys"]
                 .as_array()
@@ -1221,7 +1240,7 @@ mod tests {
         assert_eq!(row("limits.query.max_operations")["set"], json!(false));
         assert_eq!(row("defaults.read_only")["applies"], json!("create"));
         assert_eq!(row("limits.upload_bytes")["running"], json!(99));
-        assert_eq!(row("listen")["runningSource"], Value::Null);
+        assert_eq!(row("listen")["running_source"], Value::Null);
     }
 
     #[test]
@@ -1232,7 +1251,7 @@ mod tests {
         let other: std::net::SocketAddr = "127.0.0.1:18731".parse().unwrap();
         let row_of = |live: &LiveConfig| {
             let view = view_json(path(), &text, &config, Some(live));
-            assert_eq!(view["restartPending"], json!([]), "{view}");
+            assert_eq!(view["restart_pending"], json!([]), "{view}");
             view["keys"]
                 .as_array()
                 .unwrap()
@@ -1244,12 +1263,12 @@ mod tests {
         let row = row_of(&LiveConfig::new(config.clone()).with_listening(other, true));
         assert_eq!(row["pending"], json!(false));
         assert_eq!(row["running"], json!("127.0.0.1:18731"));
-        assert_eq!(row["runningSource"], json!("command line"));
+        assert_eq!(row["running_source"], json!("command line"));
         let row = row_of(&LiveConfig::new(config.clone()).with_listening(other, false));
-        assert_eq!(row["runningSource"], json!("picked port"));
+        assert_eq!(row["running_source"], json!("picked port"));
         // The same address as the file: nothing to say.
         let row = row_of(&LiveConfig::new(config.clone()).with_listening(started, true));
-        assert_eq!(row["runningSource"], Value::Null);
+        assert_eq!(row["running_source"], Value::Null);
         assert_eq!(row["running"], json!(config.listen));
     }
 }

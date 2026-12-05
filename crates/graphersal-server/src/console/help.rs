@@ -9,9 +9,9 @@
 //! databases/<n>/verify|repair|swap` (`{"name"}`, `{"with"}`), `GET databases/<n>/export?...`, `GET|PUT databases/<n>/settings`, `PUT|DELETE aliases/<a>`, `GET models`, `POST models`
 //! (`{"path"}` or `{"repo"}`), `POST import?name=&role=`, `GET imports`, `GET users`, `POST users`
 //! (`{"name", "admin"}`), `POST|DELETE users/<n>/token`, `PUT users/<n>/admin` (`{"admin"}`),
-//! `PUT databases/<n>/read-only` (`{"readOnly"}`), `PUT databases/<n>/default-model`
+//! `PUT databases/<n>/read-only` (`{"read_only"}`), `PUT databases/<n>/default-model`
 //! (`{"model"}`), `POST databases/<n>/models` (`{"repo"}`), `GET mcp`, `PUT mcp` (`{"enabled"}`), `PUT mcp/databases/<n>` (`{"exposed"}`
-//! or `{"readOnly"}`), `GET|PUT|DELETE mcp/profile` and `mcp/databases/<n>/profile`, `POST
+//! or `{"read_only"}`), `GET|PUT|DELETE mcp/profile` and `mcp/databases/<n>/profile`, `POST
 //! mcp/preview` (`{"name"?}`).
 
 use serde_json::Value;
@@ -130,7 +130,7 @@ fn command(method: &str, path: &str, body: Option<&Value>, dir_arg: &str) -> Opt
             db(format!("reset-layer {} --yes", word(name)))
         }
         ("PUT", ["databases", name, "read-only"]) => {
-            db(format!("read-only {} {}", word(name), on_off("readOnly")))
+            db(format!("read-only {} {}", word(name), on_off("read_only")))
         }
         ("PUT", ["databases", name, "default-model"]) => match body.map(|b| &b["model"]) {
             Some(Value::Null) => models(format!("default {} --none", word(name))),
@@ -200,8 +200,8 @@ fn command(method: &str, path: &str, body: Option<&Value>, dir_arg: &str) -> Opt
         }
         ("PUT", ["mcp", "databases", name]) => {
             match body
-                .and_then(|b| b["readOnly"].as_bool())
-                .map(|_| on_off("readOnly"))
+                .and_then(|b| b["read_only"].as_bool())
+                .map(|_| on_off("read_only"))
             {
                 Some(on) => mcp(format!("db {} read-only {on}", word(name))),
                 None => mcp(format!("db {} {}", word(name), on_off("exposed"))),
@@ -357,7 +357,7 @@ mod tests {
                 "graphersal-server mcp db kb off --dir srv",
             ),
             (
-                "PUT /api/admin/mcp/databases/kb {\"readOnly\": true}",
+                "PUT /api/admin/mcp/databases/kb {\"read_only\": true}",
                 "graphersal-server mcp db kb read-only on --dir srv",
             ),
             (
@@ -397,7 +397,7 @@ mod tests {
                 "graphersal-server models attach kb REPO --default --dir srv",
             ),
             (
-                "PUT /api/admin/databases/kb/read-only {\"readOnly\": false}",
+                "PUT /api/admin/databases/kb/read-only {\"read_only\": false}",
                 "graphersal-server db read-only kb off --dir srv",
             ),
         ];

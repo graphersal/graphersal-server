@@ -1,7 +1,7 @@
 //! Give a database an embedding model the server holds in `models/` (`models attach NAME REPO
 //! [--default]`, `POST /api/admin/databases/<name>/models`, the Databases tab's "Add model…",
 //! and `db create ... --model REPO --default-model REPO` / the create body's `models` and
-//! `defaultModel`). Part of [`Admin`] (module docs of [`crate::ops`]).
+//! `default_model`). Part of [`Admin`] (module docs of [`crate::ops`]).
 //!
 //! The model enters the database's own Store as the engine's model import (ONE commit of its
 //! Store defining it, format spec 4.5), from the files of its blob in `models/` (unpacked into

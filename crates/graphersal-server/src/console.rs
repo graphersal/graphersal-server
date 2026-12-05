@@ -501,10 +501,10 @@ impl DbCommand {
                 }
                 body.insert("description".into(), json!(spec.description));
                 if let Some(auto_load) = spec.auto_load {
-                    body.insert("autoLoad".into(), json!(auto_load));
+                    body.insert("auto_load".into(), json!(auto_load));
                 }
                 if let Some(read_only) = spec.read_only {
-                    body.insert("readOnly".into(), json!(read_only));
+                    body.insert("read_only".into(), json!(read_only));
                 }
                 if let Some(mcp) = spec.mcp {
                     body.insert("mcp".into(), json!(mcp));
@@ -513,7 +513,7 @@ impl DbCommand {
                     body.insert("models".into(), json!(spec.models));
                 }
                 if let Some(default) = &spec.default_model {
-                    body.insert("defaultModel".into(), json!(default));
+                    body.insert("default_model".into(), json!(default));
                 }
                 (Method::Post, "databases".into(), Some(Value::Object(body)))
             }
@@ -531,12 +531,12 @@ impl DbCommand {
             DbCommand::ReadOnly { name, on } => (
                 Method::Put,
                 format!("databases/{name}/read-only"),
-                Some(json!({ "readOnly": on })),
+                Some(json!({ "read_only": on })),
             ),
             DbCommand::AutoLoad { name, on } => (
                 Method::Put,
                 format!("databases/{name}/auto-load"),
-                Some(json!({ "autoLoad": on })),
+                Some(json!({ "auto_load": on })),
             ),
             DbCommand::Info { name } => (
                 Method::Get,
@@ -679,7 +679,7 @@ impl DbCommand {
             DbCommand::ModelsDownload { repo, revision } => {
                 let mut body = json!({ "repo": repo });
                 if let Some(revision) = revision {
-                    body["modelRevision"] = json!(revision);
+                    body["model_revision"] = json!(revision);
                 }
                 (Method::Post, "models/download".into(), Some(body))
             }
@@ -730,7 +730,7 @@ impl DbCommand {
                 (Method::Put, "mcp".into(), Some(json!({ "enabled": on })))
             }
             DbCommand::McpExposeNew { on } => {
-                (Method::Put, "mcp".into(), Some(json!({ "exposeNew": on })))
+                (Method::Put, "mcp".into(), Some(json!({ "expose_new": on })))
             }
             DbCommand::McpProfileShow { name } => (Method::Get, profile_path(name), None),
             DbCommand::McpProfileSet { name, profile } => (
@@ -761,7 +761,7 @@ impl DbCommand {
                     body.insert("exposed".into(), json!(exposed));
                 }
                 if let Some(read_only) = read_only {
-                    body.insert("readOnly".into(), json!(read_only));
+                    body.insert("read_only".into(), json!(read_only));
                 }
                 (
                     Method::Put,
@@ -1124,7 +1124,19 @@ fn remote(
             std::thread::sleep(Duration::from_millis(100));
             continue;
         }
-        return answer_of(status, json);
+        return answer_of(status, remote_json(&server.version, json));
+    }
+}
+
+/// A server's answer in the form this console reads (0.5.0: snake_case names, instants as RFC
+/// 3339 UTC text): the answer of a server older than 0.5 (`version`, its version: a binary
+/// upgraded while the old server still runs) turned into it by [`crate::wire::snake_keys`]
+/// (its camelCase names and Unix-millisecond `*AtMs` instants); a newer server's as it is.
+pub(crate) fn remote_json(version: &str, json: Value) -> Value {
+    let mut parts = version.split('.').map(|part| part.parse::<u64>().ok());
+    match (parts.next().flatten(), parts.next().flatten()) {
+        (Some(major), Some(minor)) if (major, minor) < (0, 5) => crate::wire::snake_keys(json),
+        _ => json,
     }
 }
 
@@ -1184,10 +1196,10 @@ fn with_mcp(mut body: Value, mcp: Option<bool>) -> Value {
     body
 }
 
-/// `body` with `"rebaseJobs": true` when `rebase` (left out otherwise).
+/// `body` with `"rebase_jobs": true` when `rebase` (left out otherwise).
 fn with_rebase(mut body: Value, rebase: bool) -> Value {
     if rebase {
-        body["rebaseJobs"] = Value::Bool(true);
+        body["rebase_jobs"] = Value::Bool(true);
     }
     body
 }

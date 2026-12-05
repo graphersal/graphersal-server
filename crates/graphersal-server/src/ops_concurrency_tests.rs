@@ -222,7 +222,7 @@ fn stale_revisions_are_refused_and_change_nothing() {
     let a2 = revision_of(&aliases);
     assert_eq!(aliases.header("ETag"), Some(format!("\"{a2}\"").as_str()));
     assert_eq!(
-        client.get("/api/admin/databases").body["aliasesRevision"],
+        client.get("/api/admin/databases").body["aliases_revision"],
         a2
     );
     let flip = client.send(
@@ -272,7 +272,7 @@ fn stale_revisions_are_refused_and_change_nothing() {
     let on = client.send(
         "PUT",
         "/api/admin/databases/acme/read-only",
-        Some(&json!({"readOnly": true, "revision": d1})),
+        Some(&json!({"read_only": true, "revision": d1})),
         None,
     );
     assert_eq!(on.status, 200, "{}", on.body);
@@ -281,14 +281,14 @@ fn stale_revisions_are_refused_and_change_nothing() {
     let auto = client.send(
         "PUT",
         "/api/admin/databases/acme/auto-load",
-        Some(&json!({"autoLoad": true})),
+        Some(&json!({"auto_load": true})),
         Some(&d1),
     );
     assert_conflict(&auto, &d2);
     let off = client.send(
         "PUT",
         "/api/admin/databases/acme/read-only",
-        Some(&json!({"readOnly": false, "revision": d1})),
+        Some(&json!({"read_only": false, "revision": d1})),
         None,
     );
     assert_conflict(&off, &d2);
@@ -302,7 +302,7 @@ fn stale_revisions_are_refused_and_change_nothing() {
     let auto = client.send(
         "PUT",
         "/api/admin/databases/beta/auto-load",
-        Some(&json!({"autoLoad": true, "revision": beta})),
+        Some(&json!({"auto_load": true, "revision": beta})),
         None,
     );
     assert_eq!(auto.status, 200, "{}", auto.body);
@@ -333,7 +333,7 @@ struct Model {
     created: BTreeSet<String>,
     read_only: bool,
     auto_load: bool,
-    /// The `autoLoad` values of the shared database this client set (acknowledged).
+    /// The `auto_load` values of the shared database this client set (acknowledged).
     shared: Vec<bool>,
     /// The changes sent with a revision that met a `409` (retried without one).
     conflicts: usize,
@@ -406,7 +406,7 @@ fn client_run(client: &Client, me: usize) -> Model {
                     "/api/admin/users",
                 );
                 assert_eq!(answer.status, 200, "{}", answer.body);
-                let last4 = answer.body["tokenLast4"].as_str().map(str::to_string);
+                let last4 = answer.body["token_last4"].as_str().map(str::to_string);
                 assert!(last4.is_some(), "{}", answer.body);
                 model.users.insert(user, last4);
             }
@@ -499,7 +499,7 @@ fn client_run(client: &Client, me: usize) -> Model {
                 let answer = send(
                     "PUT",
                     &format!("/api/admin/databases/{own_db}/read-only"),
-                    Some(json!({"readOnly": value})),
+                    Some(json!({"read_only": value})),
                     &format!("/api/admin/databases/{own_db}"),
                 );
                 assert_eq!(answer.status, 200, "{}", answer.body);
@@ -510,7 +510,7 @@ fn client_run(client: &Client, me: usize) -> Model {
                 let answer = send(
                     "PUT",
                     &format!("/api/admin/databases/{own_db}/auto-load"),
-                    Some(json!({"autoLoad": value})),
+                    Some(json!({"auto_load": value})),
                     &format!("/api/admin/databases/{own_db}"),
                 );
                 assert_eq!(answer.status, 200, "{}", answer.body);
@@ -522,7 +522,7 @@ fn client_run(client: &Client, me: usize) -> Model {
                 let answer = send(
                     "PUT",
                     "/api/admin/databases/shared/auto-load",
-                    Some(json!({"autoLoad": value})),
+                    Some(json!({"auto_load": value})),
                     "/api/admin/databases/shared",
                 );
                 assert_eq!(answer.status, 200, "{}", answer.body);
@@ -554,7 +554,7 @@ fn client_run(client: &Client, me: usize) -> Model {
                     "/api/admin/users",
                 );
                 assert_eq!(answer.status, 201, "{}", answer.body);
-                let last4 = answer.body["tokenLast4"].as_str().map(str::to_string);
+                let last4 = answer.body["token_last4"].as_str().map(str::to_string);
                 model.users.insert(user, last4);
             }
             _ => {
@@ -668,10 +668,10 @@ fn many_clients_changing_everything_at_once_lose_nothing() {
         if name == crate::access::FIRST_ADMIN {
             continue;
         }
-        let last4 = user["hasToken"]
+        let last4 = user["has_token"]
             .as_bool()
             .unwrap()
-            .then(|| user["tokenLast4"].as_str().unwrap().to_string());
+            .then(|| user["token_last4"].as_str().unwrap().to_string());
         seen_users.insert(name, last4);
     }
     assert_eq!(seen_users, users, "users and their tokens");
@@ -696,7 +696,7 @@ fn many_clients_changing_everything_at_once_lose_nothing() {
         .as_array()
         .unwrap()
         .iter()
-        .filter(|row| row["aliasOf"].is_null())
+        .filter(|row| row["alias_of"].is_null())
         .collect();
     let seen: BTreeSet<String> = rows
         .iter()
@@ -705,15 +705,15 @@ fn many_clients_changing_everything_at_once_lose_nothing() {
     assert_eq!(seen, databases, "databases");
     for (me, model) in models.iter().enumerate() {
         let row = rows.iter().find(|row| row["name"] == fixed(me)).unwrap();
-        assert_eq!(row["readOnly"], model.read_only, "{row}");
-        assert_eq!(row["autoLoad"], model.auto_load, "{row}");
+        assert_eq!(row["read_only"], model.read_only, "{row}");
+        assert_eq!(row["auto_load"], model.auto_load, "{row}");
     }
     let shared = rows.iter().find(|row| row["name"] == "shared").unwrap();
     let acknowledged: Vec<bool> = models.iter().flat_map(|m| m.shared.clone()).collect();
     if acknowledged.is_empty() {
-        assert_eq!(shared["autoLoad"], false);
+        assert_eq!(shared["auto_load"], false);
     } else {
-        assert!(acknowledged.contains(&shared["autoLoad"].as_bool().unwrap()));
+        assert!(acknowledged.contains(&shared["auto_load"].as_bool().unwrap()));
     }
 
     // The memory now, then a fresh load of the files after the stop.

@@ -6,9 +6,9 @@
 //! |---|---|---|---|
 //! | POST | `databases/<name>/verify` | | `200` a verify result |
 //! | POST | `verify` | | `200 {"results": [verify result \| {"database", "error"}...], "ok"}` (every database) |
-//! | POST | `databases/<name>/repair` | `{"name"?}` | `201` entry of the new database + `"repair"` + `"repairedFrom"` + `"next"` |
-//! | POST | `databases/<name>/swap` | `{"with", "confirm": true}` | `200` entry + `"swappedWith"`, `"trash"`, `"reloaded"`, `"grantsRemoved"` |
-//! | GET | `recovery` | | `200 {"uncleanShutdown": report \| null}` (the last unclean shutdown) |
+//! | POST | `databases/<name>/repair` | `{"name"?}` | `201` entry of the new database + `"repair"` + `"repaired_from"` + `"next"` |
+//! | POST | `databases/<name>/swap` | `{"with", "confirm": true}` | `200` entry + `"swapped_with"`, `"trash"`, `"reloaded"`, `"grants_removed"` |
+//! | GET | `recovery` | | `200 {"unclean_shutdown": report \| null}` (the last unclean shutdown) |
 //!
 //! A verify result: `database`, `state` (afterwards; `maintenance` when the verify of the open
 //! Store found damage under the damage policy `maintenance`; `needs-model` when a plain, not
@@ -18,23 +18,23 @@
 //! (`open store` | `files`), `problems` (`[{"path", "offset", "reason", "kind"}]`; `kind`
 //! `damage`, or `model` for a missing model blob with `model` (its repository; else
 //! `candidates` when several models are missing), `blob` (the hash), `shared` (the server's
-//! `models/` holds it) and `remedy`), `modelsMissing`, `notes`, `snapshotsChecked`,
-//! `segmentsChecked`, `recordsChecked`, `firstCommit`, `lastCommit`, `modelsChecked`,
-//! `blobsChecked`, `damage` (a database in maintenance: the damage report), and when it is not
+//! `models/` holds it) and `remedy`), `models_missing`, `notes`, `snapshots_checked`,
+//! `segments_checked`, `records_checked`, `first_commit`, `last_commit`, `models_checked`,
+//! `blobs_checked`, `damage` (a database in maintenance: the damage report), and when it is not
 //! ok `help` (`damaged`: repair into a new database, or restore a backup; `needs-model`: add
 //! the model). Every verify is kept as the database's last verify (`databases/<name>/verify.json`,
-//! [`crate::recovery::LastVerify`]): the entry rows' `lastVerify` and the settings'
+//! [`crate::recovery::LastVerify`]): the entry rows' `last_verify` and the settings'
 //! `recovery.lastVerify`. A verify is synchronous (it reads the whole Store; the console waits
 //! up to 10 minutes; the web UI's Verify all calls the per-database route one database after
 //! the other, for its progress).
 //!
 //! A repair (synchronous as well) builds a NEW plain database from the damaged one with the
 //! engine's repair (never in place; default name `<name>-repaired`), verified before it is
-//! registered; `"repair"`: `commitSeq`, `lossless`, `damage` (the scan's report in words),
-//! `damageItems`, `repaired` (what was rebuilt from donors), `lostCommits`
-//! (`[{"first", "last" \| null}]`), `lostRanges`, `lostElements`, `diverged` (at most 100
-//! `{"element", "commitSeq", "reason"}`), `divergedCount`, `marksNotCarried`,
-//! `modelsNotCarried`, `blobsNotCarried`, `notCarried` (what a repair never carries, in
+//! registered; `"repair"`: `commit_seq`, `lossless`, `damage` (the scan's report in words),
+//! `damage_items`, `repaired` (what was rebuilt from donors), `lost_commits`
+//! (`[{"first", "last" \| null}]`), `lost_ranges`, `lost_elements`, `diverged` (at most 100
+//! `{"element", "commit_seq", "reason"}`), `diverged_count`, `marks_not_carried`,
+//! `models_not_carried`, `blobs_not_carried`, `not_carried` (what a repair never carries, in
 //! words); `"next"`: `swap` (the request that lets the repaired database take the damaged one's
 //! name), `keep` (keeping both: nothing to do) and `restore` (a backup instead). `409` for a
 //! layer or base database (restore a backup), `400` for a bad name.
@@ -89,7 +89,7 @@ pub(super) fn route(
     Some(match segments {
         ["recovery"] if read => Ok(Response::json(
             200,
-            &json!({ "uncleanShutdown": unclean_json(admin) }),
+            &json!({ "unclean_shutdown": unclean_json(admin) }),
         )),
         ["recovery"] => not_allowed("recovery"),
         ["verify"] if *method == Method::Post => Ok(verify_all(admin)),
@@ -143,13 +143,15 @@ pub(crate) fn unclean_json(admin: &Admin) -> Value {
         None => crate::recovery::read_report(admin.registry().dir()),
     };
     report.map_or(Value::Null, |r| {
-        serde_json::to_value(r).unwrap_or(Value::Null)
+        crate::wire::snake_keys(serde_json::to_value(r).unwrap_or(Value::Null))
     })
 }
 
 /// A verify result as JSON (module docs).
 pub(crate) fn verify_json(verified: &Verified) -> Value {
-    let mut out = serde_json::to_value(&verified.facts).unwrap_or_else(|_| json!({}));
+    let mut out = serde_json::to_value(&verified.facts)
+        .map(crate::wire::snake_keys)
+        .unwrap_or_else(|_| json!({}));
     out["database"] = Value::String(verified.name.clone());
     out["state"] = Value::String(verified.state.as_str().to_string());
     if let DbState::Maintenance { damage } = &verified.state {
@@ -230,7 +232,7 @@ fn repair(admin: &Admin, name: &str, new_name: Option<&str>) -> Response {
         Ok(repaired) => {
             let (source, new) = (&repaired.source, &repaired.entry.name);
             let mut entry = entry_json(&repaired.entry, None);
-            entry["repairedFrom"] = Value::String(source.clone());
+            entry["repaired_from"] = Value::String(source.clone());
             entry["repair"] = repair_json(&repaired.report);
             entry["next"] = json!({
                 "swap": format!(
@@ -268,10 +270,10 @@ fn swap(admin: &Admin, name: &str, with: &str) -> Response {
     match admin.swap(name, with) {
         Ok(swapped) => {
             let mut entry = entry_json(&swapped.entry, None);
-            entry["swappedWith"] = Value::String(swapped.with.clone());
+            entry["swapped_with"] = Value::String(swapped.with.clone());
             entry["trash"] = Value::String(relative(admin.registry().dir().root(), &swapped.trash));
             entry["reloaded"] = Value::Bool(swapped.reloaded);
-            entry["grantsRemoved"] = json!(swapped.grants_removed);
+            entry["grants_removed"] = json!(swapped.grants_removed);
             Response::json(200, &entry)
         }
         Err(err) => error_answer(&err, None),

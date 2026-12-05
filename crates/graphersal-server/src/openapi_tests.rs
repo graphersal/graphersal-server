@@ -481,3 +481,78 @@ fn database_files_have_names_and_paths() {
         "/db/{name}/openapi-admin.json"
     );
 }
+
+/// Every property name (also in `required`) and every query parameter of `value`, with its
+/// JSON path.
+fn wire_names(path: &str, value: &Value, out: &mut Vec<(String, String)>) {
+    match value {
+        Value::Object(map) => {
+            if let Some(properties) = map.get("properties").and_then(Value::as_object) {
+                for name in properties.keys() {
+                    out.push((format!("{path}.properties"), name.clone()));
+                }
+            }
+            if let Some(required) = map.get("required").and_then(Value::as_array) {
+                for name in required.iter().filter_map(Value::as_str) {
+                    out.push((format!("{path}.required"), name.to_string()));
+                }
+            }
+            if map.get("in").and_then(Value::as_str) == Some("query")
+                && let Some(name) = map.get("name").and_then(Value::as_str)
+            {
+                out.push((format!("{path}.name"), name.to_string()));
+            }
+            for (key, inner) in map {
+                wire_names(&format!("{path}.{key}"), inner, out);
+            }
+        }
+        Value::Array(items) => {
+            for (i, item) in items.iter().enumerate() {
+                wire_names(&format!("{path}[{i}]"), item, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// 0.5.0: both server descriptions name every field and query parameter in snake_case, but
+/// the three root-info fields the engine's playground reads until the next engine minor
+/// (`uiProfile`, `apiPaths`, `uploadBytes`) and MCP's own `serverInfo` (the preview answer
+/// passes graphersal-mcp's `initialize` result through).
+#[test]
+fn server_descriptions_use_snake_case() {
+    const KEPT: [&str; 4] = ["uiProfile", "apiPaths", "uploadBytes", "serverInfo"];
+    for (what, text) in [
+        ("server.json", SERVER_SPEC),
+        ("server-ui.json", SERVER_UI_SPEC),
+    ] {
+        let spec: Value = serde_json::from_str(text).unwrap();
+        let mut names = Vec::new();
+        wire_names("$", &spec, &mut names);
+        assert!(
+            names.len() > 100 || what == "server-ui.json",
+            "{what}: {}",
+            names.len()
+        );
+        let camel: Vec<String> = names
+            .iter()
+            .filter(|(_, name)| crate::wire::is_camel(name) && !KEPT.contains(&name.as_str()))
+            .map(|(path, name)| format!("{path}: {name}"))
+            .collect();
+        assert!(camel.is_empty(), "{what}: {camel:#?}");
+        let info = &spec["components"]["schemas"]["Info"]["properties"];
+        if what == "server.json" {
+            assert!(info.get("experimental").is_none());
+            assert!(info["engine_version"].is_object());
+            for time in ["started_at", "finished_at"] {
+                assert_eq!(
+                    spec["components"]["schemas"]["ModelDownload"]["properties"][time]["format"],
+                    "date-time"
+                );
+            }
+            assert!(
+                spec["components"]["schemas"]["ServerState"]["properties"]["uptime_ms"].is_object()
+            );
+        }
+    }
+}

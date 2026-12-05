@@ -94,7 +94,7 @@ mounted storage):
 A Store or snapshot made elsewhere (by the graphersal CLI's dev server, another server) may
 carry backup jobs with an absolute path of that machine. Such a job never runs here: the first
 load drops it. The import tells you up front: its answer lists every stored job writing outside
-the backup root (`jobs:` in the console's output, a warning in the web UI, `jobsOutside` in the
+the backup root (`jobs:` in the console's output, a warning in the web UI, `jobs_outside` in the
 admin API), with whether it will run.
 
 ```text
@@ -107,7 +107,7 @@ Imported database 'kb'
 ```
 
 To keep them, import with `--rebase-jobs` (web UI: "Move backup jobs under the backup root";
-API: `"rebaseJobs": true` or `rebaseJobs=true`). Each such **backup** job is rewritten in the
+API: `"rebase_jobs": true` or `rebase_jobs=true`). Each such **backup** job is rewritten in the
 new database's Store before the database appears: its path becomes
 `<backup root>/<database>/<job>` (the job name with characters other than letters, digits, `.`,
 `_`, `-` as `_`), the directory a job defined now with the relative path `<database>/<job>`

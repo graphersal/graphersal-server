@@ -185,7 +185,7 @@ fn exercise(dir: &ServerDir, online: Option<&Running>) {
             revoke: true,
         },
     );
-    assert_eq!(row["hasToken"], false);
+    assert_eq!(row["has_token"], false);
     let (list, _) = ok(dir, DbCommand::UserList);
     let text = render(&DbCommand::UserList, &list, dir.root());
     assert!(text.contains("none (revoked)"), "{text}");
@@ -219,7 +219,7 @@ fn exercise(dir: &ServerDir, online: Option<&Running>) {
 
     // remove: the user and its grants.
     let (removed, _) = ok(dir, DbCommand::UserRemove { name: user("bob") });
-    assert_eq!(removed["grantsRemoved"], 1, "{removed}");
+    assert_eq!(removed["grants_removed"], 1, "{removed}");
     let access = file(dir);
     assert!(access.user("bob").is_none());
     assert!(access.grants().is_empty());
@@ -368,7 +368,7 @@ fn grants_on_aliases_are_marked_and_follow_the_alias_offline() {
         name: user("live"),
     };
     let (renamed, _) = ok(&dir, rename.clone());
-    assert_eq!(renamed["grantsMoved"], 2, "{renamed}");
+    assert_eq!(renamed["grants_moved"], 2, "{renamed}");
     let text = render(&rename, &renamed, dir.root());
     assert!(
         text.lines()
@@ -383,7 +383,7 @@ fn grants_on_aliases_are_marked_and_follow_the_alias_offline() {
         alias: user("live"),
     };
     let (removed, _) = ok(&dir, remove.clone());
-    assert_eq!(removed["grantsRemoved"], 2, "{removed}");
+    assert_eq!(removed["grants_removed"], 2, "{removed}");
     let text = render(&remove, &removed, dir.root());
     assert!(
         text.lines().any(|line| line.trim() == "grants removed: 2"),
@@ -437,7 +437,7 @@ fn a_deleted_database_takes_its_grants_and_a_new_one_drops_leftovers_with_a_note
     // Delete: the grant goes with the database, and the console says so.
     let delete = DbCommand::Delete { name: user("acme") };
     let (deleted, _) = ok(&dir, delete.clone());
-    assert_eq!(deleted["grantsRemoved"], 1, "{deleted}");
+    assert_eq!(deleted["grants_removed"], 1, "{deleted}");
     let text = render(&delete, &deleted, dir.root());
     assert!(
         text.lines()
@@ -457,7 +457,7 @@ fn a_deleted_database_takes_its_grants_and_a_new_one_drops_leftovers_with_a_note
         name: user("other"),
     };
     let (deleted, _) = ok(&dir, delete_other.clone());
-    assert_eq!(deleted["grantsRemoved"], 0, "{deleted}");
+    assert_eq!(deleted["grants_removed"], 0, "{deleted}");
     let text = render(&delete_other, &deleted, dir.root());
     assert!(!text.contains("grants removed"), "{text}");
     // A grant left on the name (an older version kept it): the next create drops it and warns.
@@ -476,7 +476,7 @@ fn a_deleted_database_takes_its_grants_and_a_new_one_drops_leftovers_with_a_note
         spec: CreateSpec::plain(),
     };
     let (created, _) = ok(&dir, create.clone());
-    assert_eq!(created["leftoverGrantsRemoved"], 1, "{created}");
+    assert_eq!(created["leftover_grants_removed"], 1, "{created}");
     let text = render(&create, &created, dir.root());
     assert!(
         text.contains(
@@ -487,7 +487,10 @@ fn a_deleted_database_takes_its_grants_and_a_new_one_drops_leftovers_with_a_note
     assert_eq!(file(&dir).grants_on("acme"), 0);
     // A create on a clean name prints no warning.
     let (created, _) = ok(&dir, create_other());
-    assert!(created.get("leftoverGrantsRemoved").is_none(), "{created}");
+    assert!(
+        created.get("leftover_grants_removed").is_none(),
+        "{created}"
+    );
     let text = render(&create_other(), &created, dir.root());
     assert!(!text.contains("warning"), "{text}");
 }

@@ -161,8 +161,9 @@ pub fn status_text(status: &Status, dir: &Path) -> String {
             section.row("last upgrade", upgrade_text(&last));
         }
         let pending = crate::recovery::detect(&server_dir);
-        let last =
-            crate::recovery::read_report(&server_dir).and_then(|r| serde_json::to_value(r).ok());
+        let last = crate::recovery::read_report(&server_dir)
+            .and_then(|r| serde_json::to_value(r).ok())
+            .map(crate::wire::snake_keys);
         return text::render(&[
             section,
             unclean_section(last.as_ref(), pending.as_ref(), &arg),
@@ -179,16 +180,24 @@ pub fn status_text(status: &Status, dir: &Path) -> String {
             .unwrap_or(&run.version);
         section.row("version", version.to_string());
     }
-    let started = field("startedAtMs")
+    // The server's `started_at` (RFC 3339), else the run file's; its `uptime_ms` (a 0.4
+    // server's `uptimeSecs`, turned snake by `remote_json`), else counted from the run file.
+    let run_started = status.run.as_ref().and_then(|run| run.started_at_ms);
+    let started = field("started_at")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| run_started.map(|ms| crate::database::utc_text(ms / 1000)));
+    let uptime = field("uptime_ms")
         .and_then(Value::as_u64)
-        .or_else(|| status.run.as_ref().and_then(|run| run.started_at_ms));
-    let uptime = field("uptimeSecs").and_then(Value::as_u64).or_else(|| {
-        let now = crate::control::unix_ms(std::time::SystemTime::now());
-        started.map(|ms| now.saturating_sub(ms) / 1000)
-    });
+        .map(|ms| ms / 1000)
+        .or_else(|| field("uptime_secs").and_then(Value::as_u64))
+        .or_else(|| {
+            let now = crate::control::unix_ms(std::time::SystemTime::now());
+            run_started.map(|ms| now.saturating_sub(ms) / 1000)
+        });
     if let Some(uptime) = uptime {
         let since = started
-            .map(|ms| format!(" (since {})", crate::database::utc_text(ms / 1000)))
+            .map(|at| format!(" (since {at})"))
             .unwrap_or_default();
         section.row("uptime", format!("{}{since}", uptime_text(uptime)));
     }
@@ -214,19 +223,19 @@ pub fn status_text(status: &Status, dir: &Path) -> String {
             section.row(name, text);
         }
     }
-    if let Some(format) = field("directoryFormat").filter(|v| !v.is_null()) {
+    if let Some(format) = field("directory_format").filter(|v| !v.is_null()) {
         if let Some(found) = format["format"].as_u64() {
             section.row("format", found.to_string());
         }
-        let at_start = format["upgradedAtStart"].is_object();
-        if let Some(last) = format["lastUpgrade"].as_object() {
+        let at_start = format["upgraded_at_start"].is_object();
+        if let Some(last) = format["last_upgrade"].as_object() {
             section.row(
                 "last upgrade",
                 format!(
                     "format {} -> {} at {}{}; old files in {}",
                     last.get("from").and_then(Value::as_u64).unwrap_or_default(),
                     last.get("to").and_then(Value::as_u64).unwrap_or_default(),
-                    last.get("finishedAt")
+                    last.get("finished_at")
                         .and_then(Value::as_str)
                         .unwrap_or_default(),
                     if at_start { " (by this start)" } else { "" },
@@ -238,7 +247,7 @@ pub fn status_text(status: &Status, dir: &Path) -> String {
         }
     }
     // Round 4 B-SETTINGS: server.toml keys saved but not yet applied.
-    let pending = field("restartPending").map(names).unwrap_or_default();
+    let pending = field("restart_pending").map(names).unwrap_or_default();
     if !pending.is_empty() {
         section.row(
             "restart pending",
@@ -258,7 +267,7 @@ pub fn status_text(status: &Status, dir: &Path) -> String {
         section.unwrapped("log", log.display().to_string());
     }
     section.unwrapped("stop", format!("{BIN} stop --dir {arg}"));
-    let last = field("uncleanShutdown").filter(|v| !v.is_null());
+    let last = field("unclean_shutdown").filter(|v| !v.is_null());
     text::render(&[section, unclean_section(last, None, &arg)])
 }
 
@@ -274,7 +283,7 @@ fn upgrade_text(upgrade: &crate::dir_format::DirectoryUpgrade) -> String {
 }
 
 /// The "Last unclean shutdown" section of `status` (round 3 B-CRASH, [`crate::recovery`]):
-/// `last` = the report (`GET /api/admin/server`'s `uncleanShutdown`, or `recovery.json` of a
+/// `last` = the report (`GET /api/admin/server`'s `unclean_shutdown`, or `recovery.json` of a
 /// stopped server), `pending` = what a stopped server's directory shows (a `server.open` or
 /// a stale `server.run`: the next start checks it). Empty (left out) when there is neither.
 pub(crate) fn unclean_section(
@@ -304,16 +313,13 @@ pub(crate) fn unclean_section(
     let Some(last) = last else {
         return section;
     };
-    let when = last["detectedAtMs"]
-        .as_u64()
-        .map(|ms| crate::database::utc_text(ms / 1000))
-        .unwrap_or_default();
-    let pid = last["previousPid"]
+    let when = last["detected_at"].as_str().unwrap_or_default();
+    let pid = last["previous_pid"]
         .as_u64()
         .map(|pid| format!(" (the server with pid {pid} did not stop cleanly)"))
         .unwrap_or_default();
     section.row("found", format!("at the start of {when}{pid}"));
-    if last["databasesKnown"] == Value::Bool(false) {
+    if last["databases_known"] == Value::Bool(false) {
         section.row(
             "checked",
             "the auto-load databases (the open set was unknown)",
@@ -329,10 +335,10 @@ pub(crate) fn unclean_section(
         let outcome = check["outcome"].as_str().unwrap_or_default();
         let mut parts = vec![outcome.to_string()];
         if let Some(recovery) = check.get("recovery").filter(|r| !r.is_null()) {
-            let replayed = recovery["commitsReplayed"].as_u64().unwrap_or_default();
-            let at = recovery["commitSeq"].as_u64().unwrap_or_default();
+            let replayed = recovery["commits_replayed"].as_u64().unwrap_or_default();
+            let at = recovery["commit_seq"].as_u64().unwrap_or_default();
             parts.push(format!("{replayed} WAL commit(s) replayed, at commit {at}"));
-            if let Some(tail) = recovery["tornTail"].as_str() {
+            if let Some(tail) = recovery["torn_tail"].as_str() {
                 parts.push(format!("torn tail cut: {tail}"));
             }
         }
@@ -376,15 +382,15 @@ pub(crate) fn memory_rows(memory: &Value) -> Vec<(&'static str, String)> {
     let num = |key: &str| memory.get(key).and_then(Value::as_u64);
     let known = |n: Option<u64>| n.map_or_else(|| "unknown".to_string(), text::bytes);
     let mut rows = Vec::new();
-    let mut used = format!("process {} resident", known(num("processBytes")));
-    if let Some(live) = num("liveBytes") {
+    let mut used = format!("process {} resident", known(num("process_bytes")));
+    if let Some(live) = num("live_bytes") {
         used.push_str(&format!(" ({} live heap)", text::bytes(live)));
     }
     used.push_str(&format!(
         ", loaded databases {}",
-        text::bytes(num("databasesBytes").unwrap_or(0))
+        text::bytes(num("databases_bytes").unwrap_or(0))
     ));
-    if let Some(models) = num("modelsBytes") {
+    if let Some(models) = num("models_bytes") {
         used.push_str(&format!(", embedding models {}", text::bytes(models)));
     }
     rows.push(("memory", used));
@@ -392,20 +398,20 @@ pub(crate) fn memory_rows(memory: &Value) -> Vec<(&'static str, String)> {
         "machine",
         format!(
             "{} total, {} available",
-            known(num("machineTotalBytes")),
-            known(num("machineAvailableBytes"))
+            known(num("machine_total_bytes")),
+            known(num("machine_available_bytes"))
         ),
     ));
-    let source = memory.get("limitSource").and_then(Value::as_str);
-    let configured = match memory.get("configuredLimit") {
+    let source = memory.get("limit_source").and_then(Value::as_str);
+    let configured = match memory.get("configured_limit") {
         Some(Value::Number(n)) => format!("memory_limit = {n}"),
         Some(Value::String(word)) => format!("memory_limit = \"{word}\""),
         _ => "memory_limit not set: \"auto\"".to_string(),
     };
-    let headroom = num("headroomBytes")
+    let headroom = num("headroom_bytes")
         .map(|h| format!(", memory_headroom = {h}"))
         .unwrap_or_default();
-    let limit = match (num("limitBytes"), source) {
+    let limit = match (num("limit_bytes"), source) {
         (Some(limit), Some("cgroup")) => format!(
             "{} (the container's cgroup limit minus the headroom)",
             text::bytes(limit)
@@ -420,8 +426,8 @@ pub(crate) fn memory_rows(memory: &Value) -> Vec<(&'static str, String)> {
         "memory limit",
         format!("{limit}; server.toml [limits] {configured}{headroom}"),
     ));
-    let free = num("freeBytes");
-    let basis = memory.get("freeBasis").and_then(Value::as_str);
+    let free = num("free_bytes");
+    let basis = memory.get("free_basis").and_then(Value::as_str);
     let free = match (free, basis) {
         (Some(free), Some("limit")) => format!("{} under the limit", text::bytes(free)),
         (Some(free), Some("machine-below-limit")) => format!(
@@ -436,7 +442,7 @@ pub(crate) fn memory_rows(memory: &Value) -> Vec<(&'static str, String)> {
 }
 
 /// What `status --json` prints: `state` (`running` | `stopped`), the run file's `pid`,
-/// `address`, `url`, `version`, `startedAtMs` (no token), `staleRunFile`, the server's answer
+/// `address`, `url`, `version`, `started_at` (no token), `stale_run_file`, the server's answer
 /// as `server`, `unanswered`, `log`.
 pub fn status_json(status: &Status) -> Value {
     let run = status.run.as_ref().map(|run| {
@@ -445,13 +451,13 @@ pub fn status_json(status: &Status) -> Value {
             "address": run.address.to_string(),
             "url": run.url,
             "version": run.version,
-            "startedAtMs": run.started_at_ms,
+            "started_at": crate::wire::instant(run.started_at_ms),
         })
     });
     json!({
         "state": if status.running { "running" } else { "stopped" },
         "run": run,
-        "staleRunFile": status.stale,
+        "stale_run_file": status.stale,
         "server": status.server,
         "unanswered": status.unanswered,
         "log": status.log.as_ref().map(|p| p.display().to_string()),
@@ -459,29 +465,30 @@ pub fn status_json(status: &Status) -> Value {
 }
 
 /// [`status_json`] of the server directory `dir`: a stopped server's also carries
-/// `uncleanShutdown` (the last report of `recovery.json`) and `uncleanShutdownPending` (a
+/// `unclean_shutdown` (the last report of `recovery.json`) and `unclean_shutdown_pending` (a
 /// `server.open` or stale `server.run` the next start checks: `{"pid", "databases"}`, or
 /// `null`); a running server's report is in `server.uncleanShutdown`.
 pub fn status_json_of(status: &Status, dir: &Path) -> Value {
     let mut out = status_json(status);
     if !status.running {
         let server_dir = crate::layout::ServerDir::new(dir);
-        out["uncleanShutdown"] = crate::recovery::read_report(&server_dir)
+        out["unclean_shutdown"] = crate::recovery::read_report(&server_dir)
             .and_then(|r| serde_json::to_value(r).ok())
-            .unwrap_or(Value::Null);
-        out["uncleanShutdownPending"] = crate::recovery::detect(&server_dir)
+            .map_or(Value::Null, crate::wire::snake_keys);
+        out["unclean_shutdown_pending"] = crate::recovery::detect(&server_dir)
             .map(|p| json!({ "pid": p.pid, "databases": p.databases }))
             .unwrap_or(Value::Null);
         // The directory format of a stopped server (as `GET /api/admin/server` answers it for
-        // a running one), `upgradePending` when the next start upgrades it.
+        // a running one), `upgrade_pending` when the next start upgrades it.
         let format = crate::dir_format::format_of(&server_dir).ok();
         let supported = crate::dir_format::supported_format();
-        out["directoryFormat"] = json!({
+        out["directory_format"] = json!({
             "format": format,
             "supported": supported,
-            "upgradePending": format.is_some_and(|f| f < supported),
-            "lastUpgrade": crate::dir_format::last_upgrade(&server_dir)
-                .and_then(|u| serde_json::to_value(u).ok()),
+            "upgrade_pending": format.is_some_and(|f| f < supported),
+            "last_upgrade": crate::dir_format::last_upgrade(&server_dir)
+                .and_then(|u| serde_json::to_value(u).ok())
+                .map(crate::wire::snake_keys),
         });
     }
     out
@@ -503,7 +510,8 @@ mod tests {
 
     #[test]
     fn memory_rows_name_the_loaded_embedding_models() {
-        let memory = json!({"processBytes": 1024, "databasesBytes": 2048, "modelsBytes": 3 << 20});
+        let memory =
+            json!({"process_bytes": 1024, "databases_bytes": 2048, "models_bytes": 3 << 20});
         let rows = memory_rows(&memory);
         assert!(
             rows[0]
@@ -517,11 +525,11 @@ mod tests {
     #[test]
     fn memory_rows_name_every_figure() {
         let memory = json!({
-            "processBytes": 50 * 1024 * 1024, "liveBytes": null, "databasesBytes": 2048,
-            "machineTotalBytes": 16u64 << 30, "machineAvailableBytes": 8u64 << 30,
-            "limitBytes": 12u64 << 30, "limitSource": "physical", "configuredLimit": null,
-            "headroomBytes": null, "availableBytes": 12u64 << 30,
-            "freeBytes": (12u64 << 30) - 50 * 1024 * 1024, "freeBasis": "limit",
+            "process_bytes": 50 * 1024 * 1024, "live_bytes": null, "databases_bytes": 2048,
+            "machine_total_bytes": 16u64 << 30, "machine_available_bytes": 8u64 << 30,
+            "limit_bytes": 12u64 << 30, "limit_source": "physical", "configured_limit": null,
+            "headroom_bytes": null, "available_bytes": 12u64 << 30,
+            "free_bytes": (12u64 << 30) - 50 * 1024 * 1024, "free_basis": "limit",
         });
         let rows = memory_rows(&memory);
         let names: Vec<&str> = rows.iter().map(|(name, _)| *name).collect();
@@ -534,9 +542,9 @@ mod tests {
         assert!(rows[3].1.ends_with("under the limit"), "{}", rows[3].1);
 
         let configured = json!({
-            "processBytes": null, "databasesBytes": 0, "limitBytes": null,
-            "limitSource": "none", "configuredLimit": "none", "headroomBytes": 1024,
-            "freeBytes": 4096, "freeBasis": "machine",
+            "process_bytes": null, "databases_bytes": 0, "limit_bytes": null,
+            "limit_source": "none", "configured_limit": "none", "headroom_bytes": 1024,
+            "free_bytes": 4096, "free_basis": "machine",
         });
         let rows = memory_rows(&configured);
         assert!(rows[0].1.starts_with("process unknown"), "{}", rows[0].1);

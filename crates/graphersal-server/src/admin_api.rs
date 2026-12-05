@@ -3,60 +3,60 @@
 //!
 //! | Method | Path | Body | Answer |
 //! |---|---|---|---|
-//! | GET | `databases` | | `200 {"databases": [entry...], "aliases": {alias: database}, "aliasesRevision", "problems": [text...], "newDatabases": {"autoLoad", "readOnly", "durability", "mcp"}}` (`newDatabases`: what a create or import gets when it does not say) |
-//! | POST | `databases` | `{"name", "kind"?, "role"?, "base"?, "schema"?, "description"?, "autoLoad"?, "readOnly"?, "mcp"?, "models"?: [repo...], "defaultModel"?}` | `201` entry (`models`/`defaultModel`: embedding models of the shared models put into the new plain Store before it appears, [`crate::ops::CreateSpec::with_models`]; `400` for a layer or base, `404` a repository the shared models lack) |
+//! | GET | `databases` | | `200 {"databases": [entry...], "aliases": {alias: database}, "aliases_revision", "problems": [text...], "new_databases": {"auto_load", "read_only", "durability", "mcp"}}` (`new_databases`: what a create or import gets when it does not say) |
+//! | POST | `databases` | `{"name", "kind"?, "role"?, "base"?, "schema"?, "description"?, "auto_load"?, "read_only"?, "mcp"?, "models"?: [repo...], "default_model"?}` | `201` entry (`models`/`default_model`: embedding models of the shared models put into the new plain Store before it appears, [`crate::ops::CreateSpec::with_models`]; `400` for a layer or base, `404` a repository the shared models lack) |
 //! | GET | `databases/<name>` | | `200` entry (`<name>` may be an alias); `ETag` = its `revision` |
-//! | DELETE | `databases/<name>` | | `200 {"name", "trash", "grantsRemoved"}` (its grants go with it) |
+//! | DELETE | `databases/<name>` | | `200 {"name", "trash", "grants_removed"}` (its grants go with it) |
 //! | POST | `databases/<name>/clone` | `{"name", "mcp"?}` | `201` entry of the clone |
 //! | POST | `databases/<name>/load` | | `202` entry + `"load": "started" \| "already-loading"`, `200` + `"already-loaded"` |
 //! | POST | `databases/<name>/unload` | | `200` entry + `"unloaded": bool` |
 //! | POST | `databases/<name>/promote` | | `200` entry (now `role: base`, read-only; one way) |
-//! | POST | `databases/<name>/reset-layer` | `{"confirm": true}` | `200` entry + `"base"`, `"discarded"` (`{"added", "modified", "removed"}`, each `{"vertices", "edges"}`), `"schemaReset"`, `"definitionsReset"`, `"jobsKept"`, `"inPlace"`: a layer's changes discarded in one commit of its own Store ([`crate::ops::Admin::reset_layer`]); `400` without the confirmation, `409` for a plain, base or failed database |
-//! | PUT | `databases/<name>/default-model` | `{"model": "<repo>" \| null}` | `200` entry + `"defaultModel"`, `"previousDefaultModel"`, `"changed"` (`false`: it was the default already), `"loaded"` (a loaded database's next queries use it at once), `"models"` (the repositories its Store holds): the default embedding model of a plain database, one commit of its Store ([`crate::ops::Admin::set_default_model`]); `400` a model it does not hold, `409` a layer, base, read-only database or one being loaded |
-//! | POST | `databases/<name>/models` | `{"repo", "default"?: bool}` | `200` entry + `"model"`, `"attached"` (`false`: its Store held it already), `"defaultChanged"`, `"changed"` (either), `"defaultModel"`, `"loaded"` (a loaded database's open Store took it: its next queries can use it), `"models"`, `"warnings"`: an embedding model of the shared models added to a plain database's Store, optionally made its default ([`crate::ops::Admin::attach_model`]); `404` a repository the shared models lack (the help names those they hold), `409` a layer, base, read-only database or one being loaded |
-//! | PUT | `databases/<name>/read-only` | `{"readOnly": bool, "revision"?}` | `200` entry |
-//! | PUT | `databases/<name>/auto-load` | `{"autoLoad": bool, "revision"?}` | `200` entry |
+//! | POST | `databases/<name>/reset-layer` | `{"confirm": true}` | `200` entry + `"base"`, `"discarded"` (`{"added", "modified", "removed"}`, each `{"vertices", "edges"}`), `"schema_reset"`, `"definitions_reset"`, `"jobs_kept"`, `"in_place"`: a layer's changes discarded in one commit of its own Store ([`crate::ops::Admin::reset_layer`]); `400` without the confirmation, `409` for a plain, base or failed database |
+//! | PUT | `databases/<name>/default-model` | `{"model": "<repo>" \| null}` | `200` entry + `"default_model"`, `"previous_default_model"`, `"changed"` (`false`: it was the default already), `"loaded"` (a loaded database's next queries use it at once), `"models"` (the repositories its Store holds): the default embedding model of a plain database, one commit of its Store ([`crate::ops::Admin::set_default_model`]); `400` a model it does not hold, `409` a layer, base, read-only database or one being loaded |
+//! | POST | `databases/<name>/models` | `{"repo", "default"?: bool}` | `200` entry + `"model"`, `"attached"` (`false`: its Store held it already), `"default_changed"`, `"changed"` (either), `"default_model"`, `"loaded"` (a loaded database's open Store took it: its next queries can use it), `"models"`, `"warnings"`: an embedding model of the shared models added to a plain database's Store, optionally made its default ([`crate::ops::Admin::attach_model`]); `404` a repository the shared models lack (the help names those they hold), `409` a layer, base, read-only database or one being loaded |
+//! | PUT | `databases/<name>/read-only` | `{"read_only": bool, "revision"?}` | `200` entry |
+//! | PUT | `databases/<name>/auto-load` | `{"auto_load": bool, "revision"?}` | `200` entry |
 //! | POST | `databases/<name>/backup` | | `201` backup |
 //! | GET | `databases/<name>/backups` | | `200 {"database", "backups": [backup...]}` (also for a deleted database's name) |
-//! | POST | `databases/<name>/restore` | `{"backup", "name"?, "mcp"?}` | `201` entry + `"restoredFrom": {"database", "backup"}`, `"replaced"`, `"trash"?` |
+//! | POST | `databases/<name>/restore` | `{"backup", "name"?, "mcp"?}` | `201` entry + `"restored_from": {"database", "backup"}`, `"replaced"`, `"trash"?` |
 //! | GET | `databases/<name>/export?models=true\|false&materialize=true\|false` | | `200` the `.gsnap` file (download) |
-//! | GET | `server-backup?withDatabases=1` | | `200` the server backup ZIP (download, [`crate::server_backup`]); the operator and admin users only (`everyone` `403`, answered by the router), audited |
-//! | POST | `import?name=<n>&base=<b>&format=<f>&description=<d>&role=<normal\|base>&mcp=<true\|false>&rebaseJobs=<true\|false>` | the file itself (any content type but JSON) | `201` entry + `"import"` |
-//! | POST | `import` | JSON `{"path" \| "inbox", "name", "base"?, "format"?, "description"?, "role"?, "mcp"?, "rebaseJobs"?}` (`path`: a file or directory on the server's machine, absolute; `inbox`: an entry name of the import inbox `imports/`) | `201` entry + `"import"` |
+//! | GET | `server-backup?with_databases=1` | | `200` the server backup ZIP (download, [`crate::server_backup`]); the operator and admin users only (`everyone` `403`, answered by the router), audited |
+//! | POST | `import?name=<n>&base=<b>&format=<f>&description=<d>&role=<normal\|base>&mcp=<true\|false>&rebase_jobs=<true\|false>` | the file itself (any content type but JSON) | `201` entry + `"import"` |
+//! | POST | `import` | JSON `{"path" \| "inbox", "name", "base"?, "format"?, "description"?, "role"?, "mcp"?, "rebase_jobs"?}` (`path`: a file or directory on the server's machine, absolute; `inbox`: an entry name of the import inbox `imports/`) | `201` entry + `"import"` |
 //! | GET | `imports` | | `200 {"dir", "imports": [{"name", "kind", "directory", "bytes", "modified"}...]}`: the import inbox |
 //! | GET | `models` | | `200 {"models": [model...], "missing": [{"database", "model"}...]}` (rebuilds `models/models.toml`) |
-//! | POST | `models` | `{"path"?, "repo"?, "license"?}` (`path`: a Model2Vec directory or a `.gsnap`, absolute, on the server's machine; `repo` alone: a model `models/` holds) | `201` (from a path) / `200` `{"added": [model...], "resolved": [database...], "stillMissing": [{"database", "model"}...], "notes": [text...]}` |
+//! | POST | `models` | `{"path"?, "repo"?, "license"?}` (`path`: a Model2Vec directory or a `.gsnap`, absolute, on the server's machine; `repo` alone: a model `models/` holds) | `201` (from a path) / `200` `{"added": [model...], "resolved": [database...], "still_missing": [{"database", "model"}...], "notes": [text...]}` |
 //! | POST | `models?repo=<r>&license=<l>&format=<gsnap\|tar>` | the file itself (any content type but JSON): a `.gsnap` carrying model blobs or a tar archive (or `.tar.gz`) of a Model2Vec model directory (format detected unless given) | `201` as above |
 //! | DELETE | `models/<repo or blob hash>` | | `200 {"model", "removed": [blob...], "bytes"}`; `409` while a database uses it |
-//! | POST | `models/download` | `{"repo", "modelRevision"?}` | `202 {"download": download}` (started in the background; offline `200` with the final state); `400` a bad name, `409` a download is running ([`crate::model_download`]) |
+//! | POST | `models/download` | `{"repo", "model_revision"?}` | `202 {"download": download}` (started in the background; offline `200` with the final state); `400` a bad name, `409` a download is running ([`crate::model_download`]) |
 //! | GET | `models/download` | | `200 {"download": download \| null}`: the running or last download (progress, report, outcome) |
 //! | POST | `models/download/cancel` | | `200 {"cancelled": bool, "download": download \| null}` (`true`: it stops at its next chunk); offline `409` |
-//! | GET | `runs` | | `200 {"runs": [run...], "textHeadChars"}`: every loaded database's queued and running runs |
-//! | GET | `databases/<name>/runs` | | `200 {"database", "loaded", "runs": [run...], "textHeadChars"}` |
+//! | GET | `runs` | | `200 {"runs": [run...], "text_head_chars"}`: every loaded database's queued and running runs |
+//! | GET | `databases/<name>/runs` | | `200 {"database", "loaded", "runs": [run...], "text_head_chars"}` |
 //! | POST | `databases/<name>/runs/cancel` | `{"id"}` | `200 {"database", "id", "cancelled": bool}` (`false`: no such run now) |
 //! | GET | `aliases` | | `200 {"aliases": {alias: database}, "revision"}` (+ `ETag`) |
-//! | PUT | `aliases/<alias>` | `{"target", "mcp"?, "revision"?}` | `200 {"alias", "target", "mcpExposed"}` |
-//! | DELETE | `aliases/<alias>` | | `200 {"alias", "removed": true, "grantsRemoved"}` (its grants go with it) |
-//! | POST | `aliases/<alias>/rename` | `{"name", "revision"?}` | `200 {"alias", "renamedFrom", "target", "mcpSessionsMoved", "grantsMoved"}` |
+//! | PUT | `aliases/<alias>` | `{"target", "mcp"?, "revision"?}` | `200 {"alias", "target", "mcp_exposed"}` |
+//! | DELETE | `aliases/<alias>` | | `200 {"alias", "removed": true, "grants_removed"}` (its grants go with it) |
+//! | POST | `aliases/<alias>/rename` | `{"name", "revision"?}` | `200 {"alias", "renamed_from", "target", "mcp_sessions_moved", "grants_moved"}` |
 //! | GET, POST, PUT, DELETE | `users...`, `grants...` | | the users and grants of `access.toml` (the `admin_api_users.rs` table) |
 //! | GET, PUT | `mcp`, `mcp/databases/<name>` | | the MCP switches of `mcp.toml` and the usage statistics (the `admin_api_mcp.rs` table) |
 //! | GET, PUT | `config` | `{"set": {key: value \| null}, "revision"?}` | every key of `server.toml` and its change at runtime (the `admin_api_config.rs` table) |
 //! | POST | `databases/<name>/verify`, `verify` | | verify one database's Store, or every database's (the `admin_api_damage.rs` table) |
 //! | POST | `databases/<name>/repair`, `databases/<name>/swap` | `{"name"?}`, `{"with", "confirm"}` | repair into a new database; let one database take another's name (the `admin_api_damage.rs` table) |
-//! | GET | `recovery` | | `200 {"uncleanShutdown"}`: the last unclean shutdown and its check |
-//! | GET, PUT | `databases/<name>/settings` | `{"description"?, "readOnly"?, "autoLoad"?, "limits"?: {key: n \| null}, "revision"?}` | everything about one database, and the change of its editable settings (the `admin_api_settings.rs` table) |
+//! | GET | `recovery` | | `200 {"unclean_shutdown"}`: the last unclean shutdown and its check |
+//! | GET, PUT | `databases/<name>/settings` | `{"description"?, "read_only"?, "auto_load"?, "limits"?: {key: n \| null}, "revision"?}` | everything about one database, and the change of its editable settings (the `admin_api_settings.rs` table) |
 //!
 //! MCP exposure of new names (round 4 B-MCPDEF; [`crate::mcp_control`]): a new database
 //! (create, clone, import, a restore into a new name, repair) or a new alias is hidden from
 //! MCP unless the body says `"mcp": true` (an upload import: `mcp=true`) or `mcp.toml`'s
 //! `expose_new` is on; `"mcp": false` hides it whatever the default. The answer carries
-//! `"mcpExposed"` (the new name's own MCP setting).
+//! `"mcp_exposed"` (the new name's own MCP setting).
 //!
 //! A new database or alias never inherits grants left on its name (from a database or alias
 //! deleted while an older version ran, or whose grants could not be removed then): create,
 //! clone, import, a restore into a new or a deleted database's name, a new alias (`PUT
 //! aliases/<alias>`) and a rename's new name remove them first, each audited as a revoked
-//! grant, and the answer then carries `"leftoverGrantsRemoved": n` (absent when none).
+//! grant, and the answer then carries `"leftover_grants_removed": n` (absent when none).
 //!
 //! Revisions ([`crate::revision`]): the changes of users and grants, of aliases and of a
 //! database's settings (read-only, auto-load, `settings`) are based on the revision in the body's `revision`, else in
@@ -72,7 +72,7 @@
 //!
 //! A backup: `database`, `backup` (its name, the UTC time with dashes), `file`
 //! (`backups/<name>/<backup>.zip`), `bytes`, and from its sidecar `created`, `kind`, `role`,
-//! `base`, `layerBase` (a layer's base identity). An export answers the file with
+//! `base`, `layer_base` (a layer's base identity). An export answers the file with
 //! `Content-Disposition: attachment; filename="<name>.gsnap"` (`<name>.layer.gsnap` for a layer
 //! snapshot), `Content-Length`, and `X-Graphersal-Snapshot: full | layer`,
 //! `X-Graphersal-Models: included | excluded`; it is written into `tmp/` first and streamed from
@@ -96,25 +96,25 @@
 //! outside `imports/` `409`.
 //!
 //! `"import"` of the answer: `{"format": "snapshot" | "store" | "graphson" | "graphml",
-//! "layerBase"?, "modelsMissing": [repo...], "modelsResolved": [repo...], "skipped": n,
-//! "notes": [text...], "jobsOutside": [{"job", "path", "reason", "rebasedTo", "willRun"}...]}`
-//! (`jobsOutside`: the stored jobs writing outside the backup root `server.toml [jobs]
-//! backup_root`; `willRun: false` = dropped at the first load, never run; with `rebaseJobs`
-//! each such backup job is rewritten to `<backup root>/<name>/<job>` first: `rebasedTo`,
+//! "layer_base"?, "models_missing": [repo...], "models_resolved": [repo...], "skipped": n,
+//! "notes": [text...], "jobs_outside": [{"job", "path", "reason", "rebased_to", "will_run"}...]}`
+//! (`jobs_outside`: the stored jobs writing outside the backup root `server.toml [jobs]
+//! backup_root`; `willRun: false` = dropped at the first load, never run; with `rebase_jobs`
+//! each such backup job is rewritten to `<backup root>/<name>/<job>` first: `rebased_to`,
 //! `willRun: true`; [`crate::ops::JobOutside`]); a model the source names without carrying it is taken from the shared
-//! `models/` when that holds it (`modelsResolved`), else the database has the state
-//! `needs-model` (`modelsMissing`). A Store (directory or `.gstore`) lacking a model blob gets
-//! it filled from `models/` (hard-linked afterwards; its model in `modelsResolved`, a note
+//! `models/` when that holds it (`models_resolved`), else the database has the state
+//! `needs-model` (`models_missing`). A Store (directory or `.gstore`) lacking a model blob gets
+//! it filled from `models/` (hard-linked afterwards; its model in `models_resolved`, a note
 //! says it was filled); a blob `models/` lacks too is left out of the copy and the database
-//! is `needs-model` (`modelsMissing`), one `models/` holds damaged `500` naming the file. `role=base` makes a base database (read-only, frozen) of
+//! is `needs-model` (`models_missing`), one `models/` holds damaged `500` naming the file. `role=base` makes a base database (read-only, frozen) of
 //! a plain source; a layer source is `400`, a source naming a model it does not carry and
 //! `models/` lacks `409`.
 //!
 //! A run (the run administration, [`crate::ops::Admin::runs`]): `database`, `id` (unique within
 //! the database), `client` (`page:<id>`, `mcp:<session>`, ...), `alias` (the client's own run
 //! id or `null`), `kind` (`query` | `layout` | `tool` | `other`), `state` (`queued` |
-//! `running`), `cancelled`, `startedAtMs` (Unix milliseconds), `durationMs`, `text` (the first
-//! `textHeadChars` characters of its query text, or `null`). Every client's runs are listed,
+//! `running`), `cancelled`, `started_at` (Unix milliseconds), `duration_ms`, `text` (the first
+//! `text_head_chars` characters of its query text, or `null`). Every client's runs are listed,
 //! whoever asks: the query texts are other clients' data, readable through the admin surface
 //! only (the databases' mounts keep graphersal-serve's own `/db/<name>/api/admin/runs` off).
 //! Offline (the console on a stopped server) the routes are `409`.
@@ -127,33 +127,33 @@
 //! A model (one blob of `models/blobs/`): `repo`, `identity`, `license` (from the model's own
 //! manifest; `null` for a blob that is not a model archive), `blob` (SHA-256 hex), `bytes`,
 //! `users` (databases whose Store holds it), `waiting` (`needs-model` databases waiting for its
-//! repository), `copied` (bool) + `copiedIn` (users holding a COPY because the file system
-//! refused the hard link) + `linkWarning` (text, when copied), `links` (unix: its hard links).
+//! repository), `copied` (bool) + `copied_in` (users holding a COPY because the file system
+//! refused the hard link) + `link_warning` (text, when copied), `links` (unix: its hard links).
 //! Adding a model resolves the `needs-model` databases whose model it is (state `unloaded`).
 //!
-//! The listing rows (`GET databases`, `GET databases/<name>`) add `sizeBytes` (the database's
+//! The listing rows (`GET databases`, `GET databases/<name>`) add `size_bytes` (the database's
 //! directory on disk; a model blob linked from `models/` counts in full in every database
 //! holding it, so the sum over databases is more than the disk use), `pooled: true` +
 //! `pooledBy: [layer...]` (a base held in the loader's pool by its loaded layers or itself) and
-//! `linkWarning` (some of its model blobs are copies, not links). Every entry with a readable
-//! configuration carries `revision` (of its `database.toml`). `sizeBytes` is measured at most
-//! once per 5 seconds per database (`usage::disk_bytes`). Round 3 B5: `memoryBytes` (every
+//! `link_warning` (some of its model blobs are copies, not links). Every entry with a readable
+//! configuration carries `revision` (of its `database.toml`). `size_bytes` is measured at most
+//! once per 5 seconds per database (`usage::disk_bytes`). Round 3 B5: `memory_bytes` (every
 //! row): the engine's memory footprint of a loaded database's graph (a plain database: its
 //! graph; a layer: its own changes; a base: the frozen base graph), `null` when it is not
 //! loaded (or was never measurable: a writer held it from the start); a layer adds
-//! `sharedMemoryBytes`, its base's memory, shared with the base and the other layers
-//! (`Loader::memory`, never waiting for a graph); `lastVerify` (B-VERIFY): `null` (never
-//! verified) or `{"atMs", "verdict" (ok | needs-model | damaged | failed), "problemCount",
-//! "modelsMissing"}`.
+//! `shared_memory_bytes`, its base's memory, shared with the base and the other layers
+//! (`Loader::memory`, never waiting for a graph); `last_verify` (B-VERIFY): `null` (never
+//! verified) or `{"at", "verdict" (ok | needs-model | damaged | failed), "problem_count",
+//! "models_missing"}`.
 //!
 //! An entry: `name`, `state` (`unloaded` | `loading` | `loaded` | `needs-model` | `failed` |
 //! `maintenance`: loaded read-only because its Store is damaged, with `damage`, the report),
-//! `kind` (`plain` | `layer`), `role` (`normal` | `base`), `readOnly` (a base is always
-//! read-only), `autoLoad`, `description`, and when they apply `base` (a layer's base), `created`,
+//! `kind` (`plain` | `layer`), `role` (`normal` | `base`), `read_only` (a base is always
+//! read-only), `auto_load`, `description`, and when they apply `base` (a layer's base), `created`,
 //! `reason` (`failed`: why; `needs-model`: the missing model), `model` (`needs-model`: the
-//! model's repository), `aliasOf` (an alias row: the database it names; its other fields are
+//! model's repository), `alias_of` (an alias row: the database it names; its other fields are
 //! that database's). A database whose `database.toml` cannot be read has no `kind`, `role`,
-//! `autoLoad` or `description`. The field names are those the web UI reads (`ui/databases.js`).
+//! `auto_load` or `description`. The field names are those the web UI reads (`ui/databases.js`).
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -256,7 +256,7 @@ pub(crate) fn route(
                     &json!({
                         "name": deleted.name,
                         "trash": relative(registry.dir().root(), &deleted.trash),
-                        "grantsRemoved": deleted.grants,
+                        "grants_removed": deleted.grants,
                     }),
                 )
             })
@@ -394,7 +394,7 @@ pub(crate) fn route(
                 .restore(name, &body.backup, body.name.as_deref())
                 .map(|restored| {
                     let mut entry = entry_json(&restored.entry, None);
-                    entry["restoredFrom"] = json!({
+                    entry["restored_from"] = json!({
                         "database": restored.from_database,
                         "backup": restored.backup,
                     });
@@ -543,7 +543,7 @@ pub(crate) fn route(
             .map(|grants| {
                 Response::json(
                     200,
-                    &json!({ "alias": fold(alias), "removed": true, "grantsRemoved": grants }),
+                    &json!({ "alias": fold(alias), "removed": true, "grants_removed": grants }),
                 )
             })
             .map_err(|err| (err, None)),
@@ -557,10 +557,10 @@ pub(crate) fn route(
                         &with_leftover(
                             json!({
                                 "alias": renamed.new,
-                                "renamedFrom": renamed.old,
+                                "renamed_from": renamed.old,
                                 "target": renamed.target,
-                                "mcpSessionsMoved": renamed.moved,
-                                "grantsMoved": renamed.grants,
+                                "mcp_sessions_moved": renamed.moved,
+                                "grants_moved": renamed.grants,
                             }),
                             renamed.leftover,
                         ),
@@ -682,7 +682,7 @@ fn import_upload(admin: &Admin, request: &mut Request<'_>) -> Result<Response, H
             "description",
             "role",
             "mcp",
-            "rebaseJobs",
+            "rebase_jobs",
         ],
     )?;
     let Some(name) = params.remove("name").filter(|n| !n.is_empty()) else {
@@ -696,7 +696,7 @@ fn import_upload(admin: &Admin, request: &mut Request<'_>) -> Result<Response, H
     let format = parse_format(params.remove("format").as_deref())?;
     let role = parse_role(params.remove("role").as_deref())?;
     let mcp = parse_mcp(params.remove("mcp").as_deref())?;
-    let rebase_jobs = parse_flag("rebaseJobs", params.remove("rebaseJobs").as_deref())?;
+    let rebase_jobs = parse_flag("rebase_jobs", params.remove("rebase_jobs").as_deref())?;
     let admin = &admin
         .clone()
         .exposing(mcp)
@@ -842,12 +842,12 @@ fn parse_flag(key: &str, value: Option<&str>) -> Result<Option<bool>, HttpError>
     }
 }
 
-/// `answer` with `"mcpExposed"`: whether MCP offers the new name `name` by its own settings
+/// `answer` with `"mcp_exposed"`: whether MCP offers the new name `name` by its own settings
 /// (round 4 B-MCPDEF: a new name is hidden unless the request or the server's default said
 /// otherwise); absent when `mcp.toml` cannot be read.
 fn with_mcp(admin: &Admin, mut answer: Value, name: &str) -> Value {
     if let Some(exposed) = admin.mcp_exposed(name) {
-        answer["mcpExposed"] = Value::Bool(exposed);
+        answer["mcp_exposed"] = Value::Bool(exposed);
     }
     answer
 }
@@ -882,12 +882,12 @@ fn inbox_json(registry: &Registry, files: &[InboxFile]) -> Value {
     })
 }
 
-/// `answer` with `"leftoverGrantsRemoved": n` when a new database or alias took a name that
+/// `answer` with `"leftover_grants_removed": n` when a new database or alias took a name that
 /// still had grants (from a deleted database or alias) and they were removed first (`n` > 0;
 /// the field is absent otherwise).
 fn with_leftover(mut answer: Value, leftover: usize) -> Value {
     if leftover > 0 {
-        answer["leftoverGrantsRemoved"] = json!(leftover);
+        answer["leftover_grants_removed"] = json!(leftover);
     }
     answer
 }
@@ -906,20 +906,20 @@ fn import_answer(
             let mut entry = entry_json(&imported.entry, None);
             let mut details = json!({
                 "format": imported.format.as_str(),
-                "modelsMissing": imported.models_missing,
-                "modelsResolved": imported.models_resolved,
+                "models_missing": imported.models_missing,
+                "models_resolved": imported.models_resolved,
                 "skipped": imported.skipped,
                 "notes": imported.notes,
-                "jobsOutside": imported.jobs_outside.iter().map(|job| json!({
+                "jobs_outside": imported.jobs_outside.iter().map(|job| json!({
                     "job": job.job,
                     "path": job.path.to_string_lossy(),
                     "reason": job.reason,
-                    "rebasedTo": job.rebased_to.as_ref().map(|p| p.to_string_lossy()),
-                    "willRun": job.rebased_to.is_some(),
+                    "rebased_to": job.rebased_to.as_ref().map(|p| p.to_string_lossy()),
+                    "will_run": job.rebased_to.is_some(),
                 })).collect::<Vec<_>>(),
             });
             if let Some(layer_base) = &imported.layer_base {
-                details["layerBase"] = json!(layer_base);
+                details["layer_base"] = json!(layer_base);
             }
             entry["import"] = details;
             let answer = with_leftover(entry, imported.leftover_grants);
@@ -993,7 +993,7 @@ struct ImportBody {
     #[serde(default)]
     mcp: Option<bool>,
     /// Rewrite the backup jobs writing outside the backup root under it (KBFIX).
-    #[serde(default, rename = "rebaseJobs")]
+    #[serde(default)]
     rebase_jobs: bool,
 }
 
@@ -1006,7 +1006,7 @@ fn body_of<T: for<'de> Deserialize<'de>>(request: &mut Request<'_>) -> Result<T,
 
 /// `POST /api/admin/databases`.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
 struct CreateBody {
     name: String,
     #[serde(default)]
@@ -1088,7 +1088,7 @@ struct CloneBody {
 
 /// `POST databases/<name>/reset-layer`.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
 struct ResetLayerBody {
     #[serde(default)]
     confirm: bool,
@@ -1096,14 +1096,14 @@ struct ResetLayerBody {
 
 /// `PUT databases/<name>/default-model`: `model` is required (a repository, or `null`).
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
 struct DefaultModelBody {
     model: Value,
 }
 
 /// `POST databases/<name>/models`: a model of the shared models, optionally the default.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
 struct AttachModelBody {
     repo: String,
     #[serde(default)]
@@ -1111,7 +1111,7 @@ struct AttachModelBody {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
 struct ReadOnlyBody {
     read_only: bool,
     /// The database's revision the change is based on (crate::revision).
@@ -1120,7 +1120,7 @@ struct ReadOnlyBody {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
 struct AutoLoadBody {
     auto_load: bool,
     /// The database's revision the change is based on (crate::revision).
@@ -1321,14 +1321,14 @@ fn unload_help(admin: &Admin, name: &str, err: &ServerError) -> Option<String> {
 
 /// The help of a refused promotion: unload it first, or what a layer can do instead.
 /// The answer of a layer reset: the entry + `"base"`, `"discarded"` (`{"added", "modified",
-/// "removed"}`, each `{"vertices", "edges"}`), `"schemaReset"`, `"definitionsReset"`,
-/// `"jobsKept"`, `"inPlace"` (it was loaded: reset on its open Store).
-/// The answer of `PUT databases/<name>/default-model`: the entry + `defaultModel`,
-/// `previousDefaultModel`, `changed`, `loaded`, `models`.
+/// "removed"}`, each `{"vertices", "edges"}`), `"schema_reset"`, `"definitions_reset"`,
+/// `"jobs_kept"`, `"in_place"` (it was loaded: reset on its open Store).
+/// The answer of `PUT databases/<name>/default-model`: the entry + `default_model`,
+/// `previous_default_model`, `changed`, `loaded`, `models`.
 fn default_model_json(done: &crate::ops::DefaultModelSet) -> Value {
     let mut entry = entry_json(&done.entry, None);
-    entry["defaultModel"] = json!(done.model);
-    entry["previousDefaultModel"] = json!(done.previous);
+    entry["default_model"] = json!(done.model);
+    entry["previous_default_model"] = json!(done.previous);
     entry["changed"] = json!(done.changed);
     entry["loaded"] = json!(done.loaded);
     entry["models"] = json!(done.models);
@@ -1336,14 +1336,14 @@ fn default_model_json(done: &crate::ops::DefaultModelSet) -> Value {
 }
 
 /// The answer of `POST databases/<name>/models`: the entry + `model`, `attached`,
-/// `defaultChanged`, `changed` (either), `defaultModel`, `loaded`, `models`, `warnings`.
+/// `default_changed`, `changed` (either), `default_model`, `loaded`, `models`, `warnings`.
 fn attach_model_json(done: &crate::ops::ModelAttached) -> Value {
     let mut entry = entry_json(&done.entry, None);
     entry["model"] = json!(done.repo);
     entry["attached"] = json!(done.attached);
-    entry["defaultChanged"] = json!(done.default_changed);
+    entry["default_changed"] = json!(done.default_changed);
     entry["changed"] = json!(done.attached || done.default_changed);
-    entry["defaultModel"] = json!(done.default_model);
+    entry["default_model"] = json!(done.default_model);
     entry["loaded"] = json!(done.loaded);
     entry["models"] = json!(done.models);
     entry["warnings"] = json!(done.warnings);
@@ -1388,7 +1388,7 @@ fn default_model_help(name: &str, err: &ServerError) -> Option<String> {
         )),
         ServerError::Refused { message, .. } if message.starts_with("it is read-only") => {
             Some(format!(
-                "PUT /api/admin/databases/{}/read-only {{\"readOnly\": false}}",
+                "PUT /api/admin/databases/{}/read-only {{\"read_only\": false}}",
                 fold(name)
             ))
         }
@@ -1410,10 +1410,10 @@ fn reset_layer_json(done: &crate::ops::LayerResetDone) -> Value {
         "modified": counts(done.discarded.modified),
         "removed": counts(done.discarded.removed),
     });
-    entry["schemaReset"] = Value::Bool(done.schema);
-    entry["definitionsReset"] = json!(done.definitions);
-    entry["jobsKept"] = json!(done.jobs_kept);
-    entry["inPlace"] = Value::Bool(done.loaded);
+    entry["schema_reset"] = Value::Bool(done.schema);
+    entry["definitions_reset"] = json!(done.definitions);
+    entry["jobs_kept"] = json!(done.jobs_kept);
+    entry["in_place"] = Value::Bool(done.loaded);
     entry
 }
 
@@ -1511,7 +1511,7 @@ fn restore_help(registry: &Registry, target: &str, err: &ServerError) -> Option<
 }
 
 /// A backup as JSON (module docs).
-/// `{"runs": [run...], "textHeadChars"}` (+ `"database"` for one database's list).
+/// `{"runs": [run...], "text_head_chars"}` (+ `"database"` for one database's list).
 fn runs_json(database: Option<&str>, runs: &[DatabaseRun]) -> Value {
     let rows: Vec<Value> = runs
         .iter()
@@ -1524,18 +1524,19 @@ fn runs_json(database: Option<&str>, runs: &[DatabaseRun]) -> Value {
                 "kind": run.kind,
                 "state": run.state,
                 "cancelled": run.cancelled,
-                "startedAtMs": run
-                    .started_at
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX)),
-                "durationMs": u64::try_from(run.duration.as_millis()).unwrap_or(u64::MAX),
+                "started_at": crate::wire::instant(Some(
+                    run.started_at
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX)),
+                )),
+                "duration_ms": u64::try_from(run.duration.as_millis()).unwrap_or(u64::MAX),
                 "text": run.text,
             })
         })
         .collect();
     let mut answer = json!({
         "runs": rows,
-        "textHeadChars": graphersal_serve::RUN_TEXT_HEAD_CHARS,
+        "text_head_chars": graphersal_serve::RUN_TEXT_HEAD_CHARS,
     });
     if let Some(database) = database {
         answer["database"] = Value::String(database.to_string());
@@ -1563,7 +1564,7 @@ fn backup_json(registry: &Registry, info: &BackupInfo) -> Value {
         row["base"] = json!(base);
     }
     if let Some(layer_base) = &info.layer_base {
-        row["layerBase"] = json!(layer_base);
+        row["layer_base"] = json!(layer_base);
     }
     row
 }
@@ -1749,7 +1750,7 @@ pub(crate) fn issues_credentials(method: &Method, endpoint: &str) -> bool {
     matches!(parts.as_slice(), ["users"] | ["users", _, "token"])
 }
 
-/// `GET server-backup?withDatabases=1`: the server backup ([`crate::server_backup`]) written
+/// `GET server-backup?with_databases=1`: the server backup ([`crate::server_backup`]) written
 /// into `tmp/`, as a download; an error as its JSON answer. The router has refused every
 /// principal but the operator and admin users (`everyone` of a server without access control
 /// included: the archive holds the token hashes).
@@ -1772,12 +1773,12 @@ pub(crate) fn server_backup(admin: &Admin, query: Option<&str>) -> Result<Downlo
             }
         };
         match key {
-            "withDatabases" => with_databases = flag,
+            "with_databases" => with_databases = flag,
             other => {
                 return Err(Response::json(
                     400,
                     &json!({
-                        "error": format!("server-backup: unknown parameter {other:?} (withDatabases)")
+                        "error": format!("server-backup: unknown parameter {other:?} (with_databases)")
                     }),
                 ));
             }
@@ -1844,14 +1845,14 @@ fn list(admin: &Admin) -> Value {
     json!({
         "databases": databases,
         "aliases": aliases,
-        "aliasesRevision": aliases_revision,
+        "aliases_revision": aliases_revision,
         "problems": registry.problems(),
-        "newDatabases": new_database_defaults(admin),
+        "new_databases": new_database_defaults(admin),
     })
 }
 
 /// What a new database gets when its creator does not say (round 4 B-SETTINGS: the create
-/// form starts from it): `autoLoad`, `readOnly` (`server.toml [defaults]`) and `mcp`
+/// form starts from it): `auto_load`, `read_only` (`server.toml [defaults]`) and `mcp`
 /// (`mcp.toml` `expose_new`); `null` for a file that cannot be read.
 fn new_database_defaults(admin: &Admin) -> Value {
     let defaults = admin
@@ -1861,8 +1862,8 @@ fn new_database_defaults(admin: &Admin) -> Value {
         .ok()
         .map(|c| c.defaults);
     json!({
-        "autoLoad": defaults.as_ref().map(|d| d.auto_load),
-        "readOnly": defaults.as_ref().map(|d| d.read_only),
+        "auto_load": defaults.as_ref().map(|d| d.auto_load),
+        "read_only": defaults.as_ref().map(|d| d.read_only),
         "durability": defaults.as_ref().map(|d| d.durability.as_text()),
         "mcp": admin.mcp_control().ok().map(|c| c.settings().expose_new),
     })
@@ -1898,26 +1899,26 @@ impl Extras {
         }
     }
 
-    /// A listing row: [`entry_json`] + `sizeBytes`, `memoryBytes` (+ `sharedMemoryBytes`),
-    /// `pooled`/`pooledBy`, `linkWarning`.
+    /// A listing row: [`entry_json`] + `size_bytes`, `memory_bytes` (+ `shared_memory_bytes`),
+    /// `pooled`/`pooled_by`, `link_warning`.
     fn row(&self, entry: &DatabaseEntry, alias: Option<&str>) -> Value {
         let mut row = entry_json(entry, alias);
-        row["sizeBytes"] = json!(crate::usage::disk_bytes(&entry.dir));
-        row["lastVerify"] = crate::recovery::LastVerify::read(&entry.dir)
+        row["size_bytes"] = json!(crate::usage::disk_bytes(&entry.dir));
+        row["last_verify"] = crate::recovery::LastVerify::read(&entry.dir)
             .map_or(Value::Null, |last| last_verify_brief(&last));
         let memory = self.memory.databases.get(&entry.name);
-        row["memoryBytes"] = json!(memory.and_then(|m| m.bytes));
+        row["memory_bytes"] = json!(memory.and_then(|m| m.bytes));
         if let Some(shared) = memory.and_then(|m| m.shared_bytes) {
-            row["sharedMemoryBytes"] = json!(shared);
+            row["shared_memory_bytes"] = json!(shared);
         }
         if let Some(users) = self.pooled.get(&entry.name) {
             row["pooled"] = Value::Bool(true);
             let layers: Vec<&String> = users.iter().filter(|u| **u != entry.name).collect();
-            row["pooledBy"] = json!(layers);
+            row["pooled_by"] = json!(layers);
         }
         let copied = self.models.copied_blobs(&entry.store_dir());
         if !copied.is_empty() {
-            row["linkWarning"] = Value::String(format!(
+            row["link_warning"] = Value::String(format!(
                 "{} model blob(s) are copied, not linked to models/ (the file system has no \
                  hard links here, no disk saving)",
                 copied.len()
@@ -1949,13 +1950,13 @@ fn model_json(model: &crate::models::ModelBlob) -> Value {
         "users": model.users,
         "waiting": model.waiting,
         "copied": !model.copied.is_empty(),
-        "copiedIn": model.copied,
+        "copied_in": model.copied,
     });
     if let Some(links) = model.links {
         row["links"] = json!(links);
     }
     if !model.copied.is_empty() {
-        row["linkWarning"] = Value::String(format!(
+        row["link_warning"] = Value::String(format!(
             "copied, not linked, in {}: the file system has no hard links there, no disk saving",
             model.copied.join(", ")
         ));
@@ -2097,7 +2098,7 @@ fn model_added_answer(added: Result<ModelAdded, ServerError>, status: u16) -> Re
                 &json!({
                     "added": added.added.iter().map(model_json).collect::<Vec<_>>(),
                     "resolved": added.resolved,
-                    "stillMissing": missing,
+                    "still_missing": missing,
                     "notes": added.notes,
                 }),
             )
@@ -2113,17 +2114,17 @@ struct ModelDownloadBody {
     repo: String,
     /// The Hugging Face revision (branch, tag or commit; not the optimistic-concurrency
     /// `revision` of the admin API's objects).
-    #[serde(default, rename = "modelRevision")]
+    #[serde(default)]
     model_revision: Option<String>,
 }
 
 /// A model download as JSON (`crate::model_download`; the book's admin API page): `id`,
-/// `repo`, `revision`, `state`, `phase`, `actor`, `startedAtMs`, `finishedAtMs`, `file`
-/// (`{"name", "bytes", "total"}` or null), `filesDone` (`[{"name", "bytes"}]`), `receivedBytes`,
-/// `cancelRequested`, `report` (null until downloaded: `identity`, `commit`, `dimension`,
-/// `license`, `licenseFile`, `gated`, `baseModels` `[{"repo", "license"}]`, `warnings`,
-/// `files`), `added` (null until done: the add answer's `added`, `resolved`, `stillMissing`,
-/// `notes`), `error`, `errorKind`, `notes`.
+/// `repo`, `revision`, `state`, `phase`, `actor`, `started_at`, `finished_at`, `file`
+/// (`{"name", "bytes", "total"}` or null), `files_done` (`[{"name", "bytes"}]`), `received_bytes`,
+/// `cancel_requested`, `report` (null until downloaded: `identity`, `commit`, `dimension`,
+/// `license`, `license_file`, `gated`, `base_models` `[{"repo", "license"}]`, `warnings`,
+/// `files`), `added` (null until done: the add answer's `added`, `resolved`, `still_missing`,
+/// `notes`), `error`, `error_kind`, `notes`.
 fn download_json(status: &crate::model_download::DownloadStatus) -> Value {
     let file = status.file.as_ref().map(
         |name| json!({ "name": name, "bytes": status.file_bytes, "total": status.file_total }),
@@ -2134,9 +2135,9 @@ fn download_json(status: &crate::model_download::DownloadStatus) -> Value {
             "commit": r.commit,
             "dimension": r.dimension,
             "license": r.license,
-            "licenseFile": r.license_file,
+            "license_file": r.license_file,
             "gated": r.gated,
-            "baseModels": r.base_models.iter().map(|(repo, license)| {
+            "base_models": r.base_models.iter().map(|(repo, license)| {
                 json!({ "repo": repo, "license": license })
             }).collect::<Vec<_>>(),
             "warnings": r.warnings,
@@ -2154,7 +2155,7 @@ fn download_json(status: &crate::model_download::DownloadStatus) -> Value {
         json!({
             "added": added.added.iter().map(model_json).collect::<Vec<_>>(),
             "resolved": added.resolved,
-            "stillMissing": missing,
+            "still_missing": missing,
             "notes": added.notes,
         })
     });
@@ -2165,18 +2166,18 @@ fn download_json(status: &crate::model_download::DownloadStatus) -> Value {
         "state": status.state.as_str(),
         "phase": status.phase,
         "actor": status.actor,
-        "startedAtMs": status.started_at_ms,
-        "finishedAtMs": status.finished_at_ms,
+        "started_at": crate::wire::instant(Some(status.started_at_ms)),
+        "finished_at": crate::wire::instant(status.finished_at_ms),
         "file": file,
-        "filesDone": status.files_done.iter().map(|(name, bytes)| {
+        "files_done": status.files_done.iter().map(|(name, bytes)| {
             json!({ "name": name, "bytes": bytes })
         }).collect::<Vec<_>>(),
-        "receivedBytes": status.received_bytes(),
-        "cancelRequested": status.cancel_requested,
+        "received_bytes": status.received_bytes(),
+        "cancel_requested": status.cancel_requested,
         "report": report,
         "added": added,
         "error": status.error,
-        "errorKind": status.error_kind,
+        "error_kind": status.error_kind,
         "notes": status.notes,
     })
 }
@@ -2194,14 +2195,14 @@ struct ModelAddBody {
 }
 
 /// One entry of the listing (module docs); `alias`: the row of that alias of `entry`.
-/// A database's last verify in a list row: `{"atMs", "verdict", "problemCount",
-/// "modelsMissing"}` (the settings show it whole).
+/// A database's last verify in a list row: `{"at", "verdict", "problem_count",
+/// "models_missing"}` (the settings show it whole).
 pub(crate) fn last_verify_brief(last: &crate::recovery::LastVerify) -> Value {
     json!({
-        "atMs": last.at_ms,
+        "at": crate::wire::instant(Some(last.at_ms)),
         "verdict": last.verdict,
-        "problemCount": last.problem_count,
-        "modelsMissing": last.models_missing,
+        "problem_count": last.problem_count,
+        "models_missing": last.models_missing,
     })
 }
 
@@ -2212,7 +2213,7 @@ pub(crate) fn entry_json(entry: &DatabaseEntry, alias: Option<&str>) -> Value {
         Value::String(alias.unwrap_or(&entry.name).to_string()),
     );
     if alias.is_some() {
-        out.insert("aliasOf".into(), Value::String(entry.name.clone()));
+        out.insert("alias_of".into(), Value::String(entry.name.clone()));
     }
     out.insert("state".into(), Value::String(entry.state.as_str().into()));
     match &entry.state {
@@ -2241,10 +2242,10 @@ pub(crate) fn entry_json(entry: &DatabaseEntry, alias: Option<&str>) -> Value {
         out.insert("kind".into(), Value::String(config.kind.as_str().into()));
         out.insert("role".into(), Value::String(config.role.as_str().into()));
         out.insert(
-            "readOnly".into(),
+            "read_only".into(),
             Value::Bool(config.read_only || config.role == DatabaseRole::Base),
         );
-        out.insert("autoLoad".into(), Value::Bool(config.auto_load));
+        out.insert("auto_load".into(), Value::Bool(config.auto_load));
         out.insert(
             "description".into(),
             Value::String(config.description.clone()),
@@ -2553,26 +2554,26 @@ mod tests {
         assert_eq!(rows[0]["state"], "unloaded");
         assert_eq!(rows[0]["kind"], "plain");
         assert_eq!(rows[0]["role"], "normal");
-        assert_eq!(rows[0]["readOnly"], false);
-        assert_eq!(rows[0]["autoLoad"], true);
+        assert_eq!(rows[0]["read_only"], false);
+        assert_eq!(rows[0]["auto_load"], true);
         assert_eq!(rows[0]["description"], "Acme");
-        assert!(rows[0].get("aliasOf").is_none());
+        assert!(rows[0].get("alias_of").is_none());
         assert_eq!(rows[1]["state"], "failed");
         assert!(rows[1]["reason"].as_str().unwrap().contains("bogus"));
         assert!(rows[1].get("kind").is_none());
-        assert_eq!(rows[2]["aliasOf"], "acme");
+        assert_eq!(rows[2]["alias_of"], "acme");
         assert_eq!(rows[2]["description"], "Acme");
         assert_eq!(rows[3]["state"], "needs-model");
         assert_eq!(rows[3]["model"], "org/m");
         assert_eq!(rows[3]["base"], "prod");
         assert_eq!(rows[4]["role"], "base");
-        assert_eq!(rows[4]["readOnly"], true, "a base is always read-only");
+        assert_eq!(rows[4]["read_only"], true, "a base is always read-only");
         assert_eq!(listing["aliases"], json!({"current": "acme"}));
 
         let one = json_of(&route(&registry, &Method::Get, "databases/ACME").unwrap());
         assert_eq!(one["name"], "acme");
         let alias = json_of(&route(&registry, &Method::Get, "databases/current").unwrap());
-        assert_eq!(alias["aliasOf"], "acme");
+        assert_eq!(alias["alias_of"], "acme");
         assert_eq!(
             route(&registry, &Method::Get, "databases/none")
                 .err()

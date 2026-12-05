@@ -7,16 +7,16 @@
 //! | GET | `users` | | `200 {"users": [user...], "grants": [grant...], "revision"}` (+ `ETag`) |
 //! | POST | `users` | `{"name", "admin"?, "revision"?}` | `201` user + `"token"` (shown once) |
 //! | GET | `users/<name>` | | `200` user |
-//! | DELETE | `users/<name>` | | `200 {"name", "removed": true, "grantsRemoved", "mcpSessionsEnded"}` |
-//! | POST | `users/<name>/token` | | `200` user + `"token"` (shown once) + `"mcpSessionsEnded"` |
-//! | DELETE | `users/<name>/token` | | `200` user (`hasToken: false`) + `"mcpSessionsEnded"` |
+//! | DELETE | `users/<name>` | | `200 {"name", "removed": true, "grants_removed", "mcp_sessions_ended"}` |
+//! | POST | `users/<name>/token` | | `200` user + `"token"` (shown once) + `"mcp_sessions_ended"` |
+//! | DELETE | `users/<name>/token` | | `200` user (`hasToken: false`) + `"mcp_sessions_ended"` |
 //! | PUT | `users/<name>/admin` | `{"admin": bool, "revision"?}` | `200` user |
 //! | PUT | `users/<name>/roles` | `{"roles": [role...], "revision"?}` | `200` user |
 //! | GET | `grants` | | `200 {"grants": [grant...], "revision"}` (+ `ETag`) |
 //! | POST | `grants` | `{"subject", "database", "level", "revision"?}` | `200` grant (set, or its level replaced) |
 //! | DELETE | `grants/<subject>/<database>` | | `200 {"subject", "database", "revoked": bool}` |
 //!
-//! A user: `name`, `roles`, `admin` (has the `admin` role), `hasToken`, `tokenLast4` (the last
+//! A user: `name`, `roles`, `admin` (has the `admin` role), `has_token`, `token_last4` (the last
 //! four characters of its token, `null` without one), `grants` (`[{"database", "level"}...]`,
 //! its own `user:<name>` grants, each with `kind` and `target` as below). A grant: `subject`
 //! (`user:<name>`, `anonymous`, `role:<r>`, `group:<g>`; a bare user name is taken as
@@ -122,8 +122,8 @@ pub(super) fn route(
                     &json!({
                         "name": fold(name),
                         "removed": true,
-                        "grantsRemoved": grants,
-                        "mcpSessionsEnded": ended.mcp,
+                        "grants_removed": grants,
+                        "mcp_sessions_ended": ended.mcp,
                     }),
                 )
             })
@@ -132,14 +132,14 @@ pub(super) fn route(
             expecting(None).user_token(name).and_then(|(token, ended)| {
                 let mut user = one_user(admin, name)?;
                 user["token"] = Value::String(token.expose().to_string());
-                user["mcpSessionsEnded"] = json!(ended.mcp);
+                user["mcp_sessions_ended"] = json!(ended.mcp);
                 Ok(Response::json(200, &user))
             })
         }
         (Method::Delete, ["users", name, "token"]) if !name.is_empty() => {
             expecting(None).user_revoke_token(name).and_then(|ended| {
                 let mut user = one_user(admin, name)?;
-                user["mcpSessionsEnded"] = json!(ended.mcp);
+                user["mcp_sessions_ended"] = json!(ended.mcp);
                 Ok(Response::json(200, &user))
             })
         }
@@ -271,8 +271,8 @@ fn user_json(
         "name": key,
         "roles": user.roles,
         "admin": user.roles.iter().any(|r| r == crate::access::ADMIN_ROLE),
-        "hasToken": user.token.is_some(),
-        "tokenLast4": user.token_last4,
+        "has_token": user.token.is_some(),
+        "token_last4": user.token_last4,
         "grants": grants,
     }))
 }

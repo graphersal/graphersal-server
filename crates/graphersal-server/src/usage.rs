@@ -22,23 +22,23 @@
 //! host's figures; the engine's ceiling (below) follows a cgroup limit.
 //!
 //! **The memory summary** (`memory` of `GET /api/admin/server`, and `graphersal-server
-//! status`): `processBytes` (RSS), `liveBytes` (the engine's tracked live heap: `null` in this
-//! binary, which installs no tracking allocator), `databasesBytes` (the loaded graphs, each
-//! once: [`crate::loader::Loader::memory`]), `modelsBytes` (the embedding models loaded in the
+//! status`): `process_bytes` (RSS), `live_bytes` (the engine's tracked live heap: `null` in this
+//! binary, which installs no tracking allocator), `databases_bytes` (the loaded graphs, each
+//! once: [`crate::loader::Loader::memory`]), `models_bytes` (the embedding models loaded in the
 //! process, each blob once: the engine shares one load between every database using it) and
 //! `models` (`[{model, bytes, exact}]`, by identity; `exact` = counted at the load, else the
-//! engine's estimate), `machineTotalBytes`, `machineAvailableBytes`,
-//! `limitBytes` (the engine's process memory ceiling in effect,
+//! engine's estimate), `machine_total_bytes`, `machine_available_bytes`,
+//! `limit_bytes` (the engine's process memory ceiling in effect,
 //! `graphersal::exec::memory_room().limit()`: a query, import or write that would take the
-//! process over it is refused; `null` = no ceiling), `limitSource` (`configured` | `cgroup` |
-//! `physical` | `none` | `unknown`: where the ceiling comes from), `configuredLimit`
+//! process over it is refused; `null` = no ceiling), `limit_source` (`configured` | `cgroup` |
+//! `physical` | `none` | `unknown`: where the ceiling comes from), `configured_limit`
 //! (`server.toml [limits] memory_limit` as written: a number of bytes, `"auto"`, `"none"`, or
-//! `null` when not set, which is the engine default `auto`), `headroomBytes` (`[limits]
+//! `null` when not set, which is the engine default `auto`), `headroom_bytes` (`[limits]
 //! memory_headroom`, `null` = the default: a tenth of a cgroup limit, at least 64 MiB),
-//! `availableBytes` (the engine's room below the ceiling: the whole ceiling without a tracking
-//! allocator), `freeBytes` + `freeBasis`: "free under the limit" = `limitBytes` minus the
-//! memory used (`processBytes`, else `databasesBytes` + `modelsBytes`) when a ceiling is in effect
-//! (`freeBasis: "limit"`), else `machineAvailableBytes` (`"machine"`), `null` when neither is
+//! `available_bytes` (the engine's room below the ceiling: the whole ceiling without a tracking
+//! allocator), `free_bytes` + `free_basis`: "free under the limit" = `limit_bytes` minus the
+//! memory used (`process_bytes`, else `databases_bytes` + `models_bytes`) when a ceiling is in effect
+//! (`freeBasis: "limit"`), else `machine_available_bytes` (`"machine"`), `null` when neither is
 //! known.
 
 use std::collections::HashMap;
@@ -178,24 +178,24 @@ pub(crate) fn memory_json(settings: Option<&MemorySettings>, figures: &MemoryFig
     let limit = room.as_ref().and_then(|r| r.limit());
     let (free, basis) = free_bytes(limit, figures);
     json!({
-        "processBytes": figures.process,
-        "liveBytes": room.as_ref().and_then(|r| r.live_bytes()),
-        "databasesBytes": figures.databases,
-        "modelsBytes": figures.models_bytes(),
+        "process_bytes": figures.process,
+        "live_bytes": room.as_ref().and_then(|r| r.live_bytes()),
+        "databases_bytes": figures.databases,
+        "models_bytes": figures.models_bytes(),
         "models": figures.models.iter().map(|m| json!({
             "model": m.identity,
             "bytes": m.bytes,
             "exact": m.exact,
         })).collect::<Vec<_>>(),
-        "machineTotalBytes": figures.machine.total,
-        "machineAvailableBytes": figures.machine.available,
-        "limitBytes": limit,
-        "limitSource": room.as_ref().map(|r| r.source().as_str()),
-        "configuredLimit": configured_limit(settings.and_then(|s| s.limit)),
-        "headroomBytes": settings.and_then(|s| s.headroom),
-        "availableBytes": room.as_ref().and_then(|r| r.available()),
-        "freeBytes": free,
-        "freeBasis": basis,
+        "machine_total_bytes": figures.machine.total,
+        "machine_available_bytes": figures.machine.available,
+        "limit_bytes": limit,
+        "limit_source": room.as_ref().map(|r| r.source().as_str()),
+        "configured_limit": configured_limit(settings.and_then(|s| s.limit)),
+        "headroom_bytes": settings.and_then(|s| s.headroom),
+        "available_bytes": room.as_ref().and_then(|r| r.available()),
+        "free_bytes": free,
+        "free_basis": basis,
     })
 }
 
@@ -447,7 +447,7 @@ mod tests {
         assert_eq!(figures.models_bytes(), 200);
         assert_eq!(free_bytes(Some(1_000), &figures), (Some(700), "limit"));
         let summary = memory_json(None, &figures);
-        assert_eq!(summary["modelsBytes"], 200);
+        assert_eq!(summary["models_bytes"], 200);
         assert_eq!(summary["models"][0]["model"], "minishlab/x");
         assert_eq!(summary["models"][1]["bytes"], 50);
         assert_eq!(summary["models"][0]["exact"], true);

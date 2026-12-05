@@ -3,16 +3,16 @@
 //!
 //! - `GET /api/admin/server`: the running server itself (any admin): `version`, `allocator`
 //!   and `libc` (the build's global allocator and C library: [`crate::allocator`]), `pid`,
-//!   `address`, `url`, `directory`, `startedAtMs` (Unix milliseconds), `uptimeSecs`,
+//!   `address`, `url`, `directory`, `started_at` (RFC 3339 UTC), `uptime_ms`,
 //!   `databases {total, loaded, loading}` (names), `aliases` (count), `memory` (round 3 B5:
 //!   the process's resident memory, the loaded databases' memory, the machine's total and
 //!   available memory, the engine's memory ceiling with its source and the configured
 //!   `[limits] memory_limit`/`memory_headroom`, and "free under the limit"; the fields and how
 //!   each is measured: [`crate::usage`]; a figure the process does not know is `null`),
-//!   `restartPending` (round 4 B-SETTINGS: the `server.toml` keys whose change waits for a
+//!   `restart_pending` (round 4 B-SETTINGS: the `server.toml` keys whose change waits for a
 //!   restart, [`crate::server_settings::LiveConfig::pending`]), `readers` (the reader threads
-//!   every loaded database gets, `[limits] readers` resolved), `directoryFormat` (the server
-//!   directory's `format`, the `supported` one, `upgradedAtStart` and `lastUpgrade`:
+//!   every loaded database gets, `[limits] readers` resolved), `directory_format` (the server
+//!   directory's `format`, the `supported` one, `upgraded_at_start` and `last_upgrade`:
 //!   [`crate::dir_format::DirectoryUpgrade`] or `null`).
 //! - `POST /api/admin/shutdown`: the server answers `202 {"stopping": true, "pid"}` and then
 //!   stops exactly as on Ctrl+C or SIGTERM (the same graceful path in the process that owns
@@ -165,27 +165,33 @@ fn server_json(facts: Option<&ServerFacts>, loader: &Loader) -> Value {
         "address": facts.map(|f| f.address.to_string()),
         "url": facts.map(|f| f.url.clone()),
         "directory": registry.dir().root().display().to_string(),
-        "startedAtMs": facts.map(ServerFacts::started_at_ms),
-        "uptimeSecs": facts.map(|f| f.started_instant.elapsed().as_secs()),
+        "started_at": crate::wire::instant(facts.map(ServerFacts::started_at_ms)),
+        "uptime_ms": facts.map(|f| {
+            u64::try_from(f.started_instant.elapsed().as_millis()).unwrap_or(u64::MAX)
+        }),
         "databases": {
             "total": entries.len(),
             "loaded": loaded,
             "loading": loading,
             "maintenance": maintenance,
         },
-        "uncleanShutdown": unclean.and_then(|r| serde_json::to_value(r).ok()),
+        "unclean_shutdown": unclean
+            .and_then(|r| serde_json::to_value(r).ok())
+            .map(crate::wire::snake_keys),
         "aliases": registry.aliases().len(),
         "memory": memory_json(memory.as_ref(), &figures),
-        "restartPending": restart_pending,
+        "restart_pending": restart_pending,
         "readers": loader.readers(),
-        "directoryFormat": {
+        "directory_format": {
             "format": crate::dir_format::format_of(registry.dir()).ok(),
             "supported": crate::dir_format::supported_format(),
-            "upgradedAtStart": facts
+            "upgraded_at_start": facts
                 .and_then(|f| f.directory_upgrade.as_ref())
-                .and_then(|u| serde_json::to_value(u).ok()),
-            "lastUpgrade": crate::dir_format::last_upgrade(registry.dir())
-                .and_then(|u| serde_json::to_value(u).ok()),
+                .and_then(|u| serde_json::to_value(u).ok())
+                .map(crate::wire::snake_keys),
+            "last_upgrade": crate::dir_format::last_upgrade(registry.dir())
+                .and_then(|u| serde_json::to_value(u).ok())
+                .map(crate::wire::snake_keys),
         },
     })
 }

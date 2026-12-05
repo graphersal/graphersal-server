@@ -213,7 +213,7 @@ fn the_three_database_descriptions_are_answered_at_every_engine_path() {
     for who in [Who::Anonymous, bob, Who::Bearer(OPERATOR)] {
         let info = json_of(&get(&fx, who, "/api/v1/info"));
         assert_eq!(
-            info["databaseOpenapiFiles"],
+            info["database_openapi_files"],
             json!({
                 "data": "/db/{name}/openapi.json",
                 "admin": "/db/{name}/openapi-admin.json",
@@ -227,7 +227,7 @@ fn the_three_database_descriptions_are_answered_at_every_engine_path() {
     for row in rows {
         let name = row["name"].as_str().unwrap();
         for file in DatabaseFile::ALL {
-            let path = row["openapiFiles"][file.as_str()].as_str().unwrap();
+            let path = row["openapi_files"][file.as_str()].as_str().unwrap();
             assert_eq!(path, file.path_of(name));
             assert_eq!(get(&fx, bob, path).status(), 200, "{path}");
         }

@@ -513,7 +513,7 @@ fn bases_by_import_and_by_promotion_over_http() {
     let (status, entry) = upload(address, "/api/admin/import?name=up&role=base", &bytes);
     assert_eq!(status, 201, "{entry}");
     assert_eq!(entry["role"], "base");
-    assert_eq!(entry["readOnly"], true);
+    assert_eq!(entry["read_only"], true);
     assert_eq!(entry["kind"], "plain");
     assert_eq!(entry["import"]["format"], "graphson");
     // An unknown role: 400 before the body is read.
@@ -576,7 +576,7 @@ fn bases_by_import_and_by_promotion_over_http() {
     let (status, entry) = call(address, "POST", "/api/admin/databases/acme/promote", None);
     assert_eq!(status, 200, "{entry}");
     assert_eq!(entry["role"], "base");
-    assert_eq!(entry["readOnly"], true);
+    assert_eq!(entry["read_only"], true);
     // Again (a base), a layer, an unknown database, GET.
     let (status, answer) = call(address, "POST", "/api/admin/databases/acme/promote", None);
     assert_eq!(status, 409, "{answer}");
