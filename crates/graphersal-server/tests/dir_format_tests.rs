@@ -173,7 +173,7 @@ fn the_0_3_2_fixture_opens_as_format_1_listed_and_loadable_without_an_upgrade() 
         .as_array()
         .unwrap()
         .iter()
-        .filter(|row| row.get("aliasOf").is_none())
+        .filter(|row| row.get("alias_of").is_none())
         .map(|row| row["name"].as_str().unwrap())
         .collect();
     names.sort();
@@ -193,7 +193,7 @@ fn the_0_3_2_fixture_opens_as_format_1_listed_and_loadable_without_an_upgrade() 
     assert_eq!(row("over")["base"], "frozen", "{list}");
     assert!(list["problems"].as_array().unwrap().is_empty(), "{list}");
     assert_eq!(list["aliases"]["current"], "plain", "{list}");
-    assert_eq!(row("current")["aliasOf"], "plain", "{list}");
+    assert_eq!(row("current")["alias_of"], "plain", "{list}");
     let info = json(&dir, &["db", "info", "plain"]);
     let info_text = info.to_string();
     assert!(info_text.contains("interval-100"), "{info}");
@@ -270,7 +270,7 @@ fn the_0_3_2_server_backup_restores_with_the_fixtures_configuration_and_opens() 
     ]);
     assert!(out.status.success(), "{}", text(&out.stderr));
     let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(report["serverVersion"], "0.3.2", "{report}");
+    assert_eq!(report["server_version"], "0.3.2", "{report}");
     // The configuration files are the fixture's, byte for byte (format 1: nothing migrated).
     let fixture_files = files(&fixture());
     let restored = files(&new);

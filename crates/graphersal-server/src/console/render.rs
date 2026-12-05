@@ -107,7 +107,7 @@ fn render_with(command: &DbCommand, answer: &Value, dir: &Path, server: Option<&
                     "recover",
                     "move it back into databases/ by hand while no server runs",
                 );
-            match answer["grantsRemoved"].as_u64().unwrap_or(0) {
+            match answer["grants_removed"].as_u64().unwrap_or(0) {
                 0 => note.text(),
                 grants => note
                     .detail(
@@ -173,12 +173,12 @@ fn render_with(command: &DbCommand, answer: &Value, dir: &Path, server: Option<&
         }
         DbCommand::ReadOnly { name, .. } => Note::new(format!(
             "Read-only is {} for database '{name}'",
-            on_off(answer["readOnly"] == Value::Bool(true))
+            on_off(answer["read_only"] == Value::Bool(true))
         ))
         .text(),
         DbCommand::AutoLoad { name, .. } => Note::new(format!(
             "Auto-load is {} for database '{name}'",
-            on_off(answer["autoLoad"] == Value::Bool(true))
+            on_off(answer["auto_load"] == Value::Bool(true))
         ))
         .text(),
         DbCommand::Info { .. } => render_info(answer, &dir_arg),
@@ -189,7 +189,7 @@ fn render_with(command: &DbCommand, answer: &Value, dir: &Path, server: Option<&
             let name = s("name");
             let mut note = Note::new(format!(
                 "Database '{}' took the name '{name}'",
-                s("swappedWith")
+                s("swapped_with")
             ))
             .detail(
                 "replaced",
@@ -225,7 +225,7 @@ fn render_with(command: &DbCommand, answer: &Value, dir: &Path, server: Option<&
         .text(),
         DbCommand::AliasRemove { .. } => {
             let note = Note::new(format!("Removed alias '{}'", s("alias")));
-            match answer["grantsRemoved"].as_u64().unwrap_or(0) {
+            match answer["grants_removed"].as_u64().unwrap_or(0) {
                 0 => note.text(),
                 grants => note.detail("grants removed", grants.to_string()).text(),
             }
@@ -233,18 +233,21 @@ fn render_with(command: &DbCommand, answer: &Value, dir: &Path, server: Option<&
         DbCommand::AliasRename { .. } => {
             let note = Note::new(format!(
                 "Renamed alias '{}' to '{}' -> database '{}'",
-                s("renamedFrom"),
+                s("renamed_from"),
                 s("alias"),
                 s("target")
             ));
-            let note = match answer["grantsMoved"].as_u64().unwrap_or(0) {
+            let note = match answer["grants_moved"].as_u64().unwrap_or(0) {
                 0 => note,
                 grants => note.detail("grants moved", grants.to_string()),
             };
             leftover_note(note, answer)
                 .detail(
                     "MCP sessions moved",
-                    answer["mcpSessionsMoved"].as_u64().unwrap_or(0).to_string(),
+                    answer["mcp_sessions_moved"]
+                        .as_u64()
+                        .unwrap_or(0)
+                        .to_string(),
                 )
                 .text()
         }
@@ -264,7 +267,7 @@ fn render_with(command: &DbCommand, answer: &Value, dir: &Path, server: Option<&
         }
         DbCommand::Backups { name } => render_backups(name, answer, dir, &dir_arg),
         DbCommand::Restore { .. } => {
-            let from = &answer["restoredFrom"];
+            let from = &answer["restored_from"];
             let mut note = entry_note(
                 Note::new(format!("Restored database '{}'", s("name"))),
                 answer,
@@ -322,7 +325,7 @@ fn render_with(command: &DbCommand, answer: &Value, dir: &Path, server: Option<&
         DbCommand::ConfigSet { .. } => super::settings::render_set(answer, &dir_arg),
         DbCommand::McpStatus => render_mcp(answer, &dir_arg),
         DbCommand::McpExposeNew { .. } => {
-            let on = answer["exposeNew"] == Value::Bool(true);
+            let on = answer["expose_new"] == Value::Bool(true);
             Note::new(if on {
                 "New databases and aliases are offered to MCP"
             } else {
@@ -349,7 +352,7 @@ fn render_with(command: &DbCommand, answer: &Value, dir: &Path, server: Option<&
                      ended) and continue then with the same session id and selection",
                 )
             };
-            let note = if answer["endpointBuilt"] == Value::Bool(false) {
+            let note = if answer["endpoint_built"] == Value::Bool(false) {
                 note.detail(
                     "but",
                     "server.toml [mcp] enabled = false: no MCP endpoint until it is true and \
@@ -369,7 +372,7 @@ fn render_with(command: &DbCommand, answer: &Value, dir: &Path, server: Option<&
             let changed = &answer["changed"];
             let name = changed["name"].as_str().unwrap_or_default();
             let exposed = changed["exposed"] == Value::Bool(true);
-            let read_only = changed["readOnly"] == Value::Bool(true);
+            let read_only = changed["read_only"] == Value::Bool(true);
             Note::new(format!("MCP settings of '{name}'"))
                 .detail(
                     "offered",
@@ -427,7 +430,7 @@ fn render_with(command: &DbCommand, answer: &Value, dir: &Path, server: Option<&
         DbCommand::UserRemove { .. } => Note::new(format!("Removed user '{}'", s("name")))
             .detail(
                 "grants removed",
-                answer["grantsRemoved"].as_u64().unwrap_or(0).to_string(),
+                answer["grants_removed"].as_u64().unwrap_or(0).to_string(),
             )
             .detail("ended", sessions_ended(answer))
             .text(),
@@ -512,7 +515,7 @@ fn verify_note(answer: &Value, dir_arg: &str) -> Note {
     }
     let needs_model = !maintenance && answer["verdict"] == "needs-model";
     let models_missing = || {
-        answer["modelsMissing"]
+        answer["models_missing"]
             .as_array()
             .into_iter()
             .flatten()
@@ -540,13 +543,13 @@ fn verify_note(answer: &Value, dir_arg: &str) -> Note {
             format!(
                 "{} snapshot(s), {} WAL segment(s), {} record(s) (commits {}..{}), {} model(s), \
                  {} blob(s)",
-                n("snapshotsChecked"),
-                n("segmentsChecked"),
-                n("recordsChecked"),
-                n("firstCommit"),
-                n("lastCommit"),
-                n("modelsChecked"),
-                n("blobsChecked")
+                n("snapshots_checked"),
+                n("segments_checked"),
+                n("records_checked"),
+                n("first_commit"),
+                n("last_commit"),
+                n("models_checked"),
+                n("blobs_checked")
             ),
         )
         .detail("state", answer["state"].as_str().unwrap_or_default());
@@ -681,7 +684,7 @@ fn render_verify_all(answer: &Value, dir_arg: &str) -> String {
 /// `db repair NAME`.
 fn render_repair(answer: &Value, dir_arg: &str) -> String {
     let name = answer["name"].as_str().unwrap_or_default();
-    let source = answer["repairedFrom"].as_str().unwrap_or_default();
+    let source = answer["repaired_from"].as_str().unwrap_or_default();
     let repair = &answer["repair"];
     let lossless = repair["lossless"] == Value::Bool(true);
     let mut note = Note::new(format!("Repaired database '{source}' into '{name}'"))
@@ -697,7 +700,7 @@ fn render_repair(answer: &Value, dir_arg: &str) -> String {
             "position",
             format!(
                 "commit {}",
-                repair["commitSeq"].as_u64().unwrap_or_default()
+                repair["commit_seq"].as_u64().unwrap_or_default()
             ),
         )
         .detail("verified", "yes (the engine verifies the copy)")
@@ -722,7 +725,7 @@ fn render_repair(answer: &Value, dir_arg: &str) -> String {
     for line in list("repaired") {
         note = note.detail("rebuilt", line);
     }
-    for range in repair["lostCommits"].as_array().into_iter().flatten() {
+    for range in repair["lost_commits"].as_array().into_iter().flatten() {
         let first = range["first"].as_u64().unwrap_or_default();
         let text = match range["last"].as_u64() {
             Some(last) => format!("commits {first}..={last}"),
@@ -730,25 +733,25 @@ fn render_repair(answer: &Value, dir_arg: &str) -> String {
         };
         note = note.detail("lost", text);
     }
-    for line in list("lostRanges") {
+    for line in list("lost_ranges") {
         note = note.detail("lost", line);
     }
-    for line in list("lostElements") {
+    for line in list("lost_elements") {
         note = note.detail("lost", line);
     }
-    let diverged = repair["divergedCount"].as_u64().unwrap_or_default();
+    let diverged = repair["diverged_count"].as_u64().unwrap_or_default();
     if diverged > 0 {
         note = note.detail(
             "diverged",
             format!("{diverged} element(s): check them by hand (--json lists them)"),
         );
     }
-    for line in list("modelsNotCarried") {
+    for line in list("models_not_carried") {
         note = note.detail("model not carried", line);
     }
     note = note.detail(
         "never carried",
-        repair["notCarried"].as_str().unwrap_or_default(),
+        repair["not_carried"].as_str().unwrap_or_default(),
     );
     note.command(
         "let the repaired copy take the name (the old one moves to trash/)",
@@ -776,7 +779,7 @@ fn token_note(note: Note, answer: &Value) -> Note {
 
 /// What a token change ended: the browser sessions (always) and the MCP sessions.
 fn sessions_ended(answer: &Value) -> String {
-    let mcp = answer["mcpSessionsEnded"].as_u64().unwrap_or(0) as usize;
+    let mcp = answer["mcp_sessions_ended"].as_u64().unwrap_or(0) as usize;
     format!(
         "its browser sessions and {}",
         text::count(mcp, "MCP session")
@@ -848,9 +851,9 @@ fn render_users(answer: &Value, dir_arg: &str) -> String {
         .iter()
         .map(|row| {
             let admin = row["admin"] == Value::Bool(true);
-            let token = match row["tokenLast4"].as_str() {
-                Some(last4) if row["hasToken"] == Value::Bool(true) => format!("…{last4}"),
-                _ if row["hasToken"] == Value::Bool(true) => "set".to_string(),
+            let token = match row["token_last4"].as_str() {
+                Some(last4) if row["has_token"] == Value::Bool(true) => format!("…{last4}"),
+                _ if row["has_token"] == Value::Bool(true) => "set".to_string(),
                 _ => "none (revoked)".to_string(),
             };
             let roles: Vec<&str> = row["roles"]
@@ -911,7 +914,7 @@ fn render_mcp(answer: &Value, dir_arg: &str) -> String {
         "state",
         if serving {
             "on".to_string()
-        } else if answer["endpointBuilt"] == Value::Bool(false) {
+        } else if answer["endpoint_built"] == Value::Bool(false) {
             "off: server.toml [mcp] enabled = false (restart after changing it)".to_string()
         } else {
             format!("off (switch it on: {BIN} mcp on --dir {dir_arg})")
@@ -920,7 +923,7 @@ fn render_mcp(answer: &Value, dir_arg: &str) -> String {
     status.row("endpoint", answer["endpoint"].as_str().unwrap_or("/mcp"));
     status.row(
         "new databases",
-        if answer["exposeNew"] == Value::Bool(true) {
+        if answer["expose_new"] == Value::Bool(true) {
             format!("offered to MCP (change it: {BIN} mcp expose-new off --dir {dir_arg})")
         } else {
             format!(
@@ -931,7 +934,7 @@ fn render_mcp(answer: &Value, dir_arg: &str) -> String {
     );
     status.row(
         "default profile",
-        if answer["defaultProfile"] == Value::Bool(true) {
+        if answer["default_profile"] == Value::Bool(true) {
             format!("set (show it: {BIN} mcp profile show --dir {dir_arg})")
         } else {
             "none: the built-in profile".to_string()
@@ -969,8 +972,8 @@ fn render_mcp(answer: &Value, dir_arg: &str) -> String {
                     };
                     vec![
                         name,
-                        yes_no(&row["effectiveExposed"]).to_string(),
-                        yes_no(&row["effectiveReadOnly"]).to_string(),
+                        yes_no(&row["effective_exposed"]).to_string(),
+                        yes_no(&row["effective_read_only"]).to_string(),
                         row["sessions"].as_u64().unwrap_or(0).to_string(),
                         row["calls"].as_u64().unwrap_or(0).to_string(),
                         row["profile"].as_str().unwrap_or("builtin").to_string(),
@@ -1042,7 +1045,7 @@ fn render_profile(answer: &Value, dir_arg: &str) -> String {
         "applies",
         profile_source_text(answer["source"].as_str().unwrap_or_default()),
     );
-    if answer["readOnly"] == Value::Bool(true) {
+    if answer["read_only"] == Value::Bool(true) {
         status.row("read-only", "yes: agents get the reading tools only");
     }
     for warning in answer["warnings"].as_array().into_iter().flatten() {
@@ -1106,7 +1109,7 @@ fn render_preview(answer: &Value) -> String {
     status.row("endpoint", answer["endpoint"].as_str().unwrap_or_default());
     status.row(
         "as",
-        if answer["readOnly"] == Value::Bool(true) {
+        if answer["read_only"] == Value::Bool(true) {
             "a caller that may only read"
         } else {
             "a caller that may write"
@@ -1114,7 +1117,11 @@ fn render_preview(answer: &Value) -> String {
     );
     status.row(
         "server",
-        answer["serverInfo"]["name"].as_str().unwrap_or_default(),
+        // MCP's own `serverInfo` (a 0.4 server's answer turned snake: `server_info`).
+        answer["serverInfo"]["name"]
+            .as_str()
+            .or_else(|| answer["server_info"]["name"].as_str())
+            .unwrap_or_default(),
     );
     for note in answer["notes"].as_array().into_iter().flatten() {
         status.row("note", note.as_str().unwrap_or_default());
@@ -1149,7 +1156,7 @@ fn render_preview(answer: &Value) -> String {
     tools.lines(table(&["TOOL", "DESCRIPTION"], &rows));
     let mut sections = vec![status, instructions, tools];
     // What /mcp tells about the name (after use_graph, or the first call naming it).
-    if let Some(block) = answer["directoryBlock"].as_str() {
+    if let Some(block) = answer["directory_block"].as_str() {
         let mut on_mcp = Section::new(format!(
             "On /mcp: after use_graph {}",
             answer["name"].as_str().unwrap_or_default()
@@ -1211,18 +1218,18 @@ fn render_info(answer: &Value, dir_arg: &str) -> String {
     if let Some(reason) = db["reason"].as_str() {
         state.row("reason", reason_text(reason));
     }
-    state.row("read-only", yes_no(&db["readOnly"]));
-    state.row("auto-load", yes_no(&db["autoLoad"]));
+    state.row("read-only", yes_no(&db["read_only"]));
+    state.row("auto-load", yes_no(&db["auto_load"]));
     state.row(
         "on disk",
-        db["sizeBytes"]
+        db["size_bytes"]
             .as_u64()
             .map_or("-".to_string(), text::bytes),
     );
     state.row(
         "in memory",
-        match db["memoryBytes"].as_u64() {
-            Some(bytes) => match db["sharedMemoryBytes"].as_u64() {
+        match db["memory_bytes"].as_u64() {
+            Some(bytes) => match db["shared_memory_bytes"].as_u64() {
                 Some(shared) => format!(
                     "{} (+ {} of its base, shared)",
                     text::bytes(bytes),
@@ -1237,11 +1244,11 @@ fn render_info(answer: &Value, dir_arg: &str) -> String {
     let mode = durability["value"].as_str().unwrap_or("every-commit");
     state.row(
         "durability",
-        match durability["inEffect"].as_str() {
+        match durability["in_effect"].as_str() {
             _ if durability["locked"] == Value::Bool(true) => {
                 format!("{mode} (a base: its Store is never written)")
             }
-            Some(now) if durability["reloadNeeded"] == Value::Bool(true) => {
+            Some(now) if durability["reload_needed"] == Value::Bool(true) => {
                 format!("{mode} (loaded with {now}: applies at its next load)")
             }
             Some(_) => format!("{mode} (in effect)"),
@@ -1265,7 +1272,7 @@ fn render_info(answer: &Value, dir_arg: &str) -> String {
                         row["source"].as_str().unwrap_or_default().to_string(),
                     ];
                     if loaded {
-                        cells.push(limit_text(key, &row["inEffect"]));
+                        cells.push(limit_text(key, &row["in_effect"]));
                     }
                     cells
                 })
@@ -1277,10 +1284,10 @@ fn render_info(answer: &Value, dir_arg: &str) -> String {
         header.push("NOW");
     }
     limit_section.lines(table(&header, &rows));
-    if let Some(problem) = limits["serverError"].as_str() {
+    if let Some(problem) = limits["server_error"].as_str() {
         limit_section.row("server.toml", problem);
     }
-    if limits["reloadNeeded"] == Value::Bool(true) {
+    if limits["reload_needed"] == Value::Bool(true) {
         limit_section.row(
             "note",
             "the files changed by hand since the limits were applied: they apply at the next \
@@ -1319,8 +1326,8 @@ fn render_info(answer: &Value, dir_arg: &str) -> String {
                 label,
                 format!(
                     "offered {}, read-only {}, {} open session(s), {} call(s)",
-                    yes_no(&row["effectiveExposed"]),
-                    yes_no(&row["effectiveReadOnly"]),
+                    yes_no(&row["effective_exposed"]),
+                    yes_no(&row["effective_read_only"]),
                     row["sessions"].as_u64().unwrap_or(0),
                     row["calls"].as_u64().unwrap_or(0)
                 ),
@@ -1374,7 +1381,7 @@ fn render_info(answer: &Value, dir_arg: &str) -> String {
         );
     }
     let mut store = Section::new("Store (creation parameters are fixed)");
-    if let Some(problem) = answer["storeError"].as_str() {
+    if let Some(problem) = answer["store_error"].as_str() {
         store.row("error", problem);
     } else {
         let info = &answer["store"];
@@ -1383,26 +1390,26 @@ fn render_info(answer: &Value, dir_arg: &str) -> String {
             Value::Null => "-".to_string(),
             other => other.to_string(),
         };
-        store.row("store id", text_of(&info["storeId"]));
-        store.row("damage policy", text_of(&info["damagePolicy"]));
+        store.row("store id", text_of(&info["store_id"]));
+        store.row("damage policy", text_of(&info["damage_policy"]));
         store.row(
             "chunk size",
-            info["chunkBytes"]
+            info["chunk_bytes"]
                 .as_u64()
                 .map_or("-".to_string(), text::bytes),
         );
-        store.row("created", text_of(&info["createdAt"]));
+        store.row("created", text_of(&info["created_at"]));
         store.row("backend", text_of(&info["backend"]));
-        store.row("format version", text_of(&info["formatVersion"]));
+        store.row("format version", text_of(&info["format_version"]));
         store.row(
             "last commit",
             format!(
                 "{} at {}",
-                text_of(&info["commitSeq"]),
-                text_of(&info["lastCommitAt"])
+                text_of(&info["commit_seq"]),
+                text_of(&info["last_commit_at"])
             ),
         );
-        if let Some(base) = info["layerBase"].as_str() {
+        if let Some(base) = info["layer_base"].as_str() {
             store.row("layer base", base);
         }
         if let Some(models) = info["models"].as_array().filter(|m| !m.is_empty()) {
@@ -1410,7 +1417,7 @@ fn render_info(answer: &Value, dir_arg: &str) -> String {
             store.row("embedding models", names.join(", "));
             store.row(
                 "default model",
-                info["defaultModel"].as_str().unwrap_or("none"),
+                info["default_model"].as_str().unwrap_or("none"),
             );
         }
     }
@@ -1432,7 +1439,7 @@ fn render_info(answer: &Value, dir_arg: &str) -> String {
         );
     }
     // B-VERIFY: the needs-model state and the last verify, in the web UI's words.
-    if let Some(repo) = recovery["needsModel"].as_str() {
+    if let Some(repo) = recovery["needs_model"].as_str() {
         damage.row(
             "needs model",
             format!("the embedding model {repo} is missing (the graph data is intact)"),
@@ -1445,7 +1452,7 @@ fn render_info(answer: &Value, dir_arg: &str) -> String {
             ),
         );
     }
-    match recovery["lastVerify"].as_object() {
+    match recovery["last_verify"].as_object() {
         Some(last) => {
             let headline = last
                 .get("headline")
@@ -1472,12 +1479,9 @@ fn render_info(answer: &Value, dir_arg: &str) -> String {
             ),
         ),
     }
-    let unclean = &recovery["uncleanShutdown"];
+    let unclean = &recovery["unclean_shutdown"];
     if let Some(check) = unclean.get("check").filter(|c| c.is_object()) {
-        let when = unclean["detectedAtMs"]
-            .as_u64()
-            .map(|ms| crate::database::utc_text(ms / 1000))
-            .unwrap_or_default();
+        let when = unclean["detected_at"].as_str().unwrap_or_default();
         damage.row(
             "unclean shutdown",
             format!(
@@ -1491,10 +1495,10 @@ fn render_info(answer: &Value, dir_arg: &str) -> String {
                 "journal",
                 format!(
                     "{} commit(s) replayed onto snapshot {}, at commit {}{}",
-                    rec["commitsReplayed"].as_u64().unwrap_or_default(),
-                    rec["snapshotCommitSeq"].as_u64().unwrap_or_default(),
-                    rec["commitSeq"].as_u64().unwrap_or_default(),
-                    rec["tornTail"]
+                    rec["commits_replayed"].as_u64().unwrap_or_default(),
+                    rec["snapshot_commit_seq"].as_u64().unwrap_or_default(),
+                    rec["commit_seq"].as_u64().unwrap_or_default(),
+                    rec["torn_tail"]
                         .as_str()
                         .map(|t| format!("; torn tail cut: {t}"))
                         .unwrap_or_default()
@@ -1538,8 +1542,8 @@ fn render_set(name: &str, setting: &DbSetting, answer: &Value, dir_arg: &str) ->
             let note = Note::new(format!(
                 "Set the journal durability of database '{name}' to {mode}"
             ));
-            match durability["inEffect"].as_str() {
-                Some(now) if durability["reloadNeeded"] == Value::Bool(true) => note
+            match durability["in_effect"].as_str() {
+                Some(now) if durability["reload_needed"] == Value::Bool(true) => note
                     .detail(
                         "now",
                         format!("{now} (it is loaded: the new mode applies at its next load)"),
@@ -1575,7 +1579,7 @@ fn render_set(name: &str, setting: &DbSetting, answer: &Value, dir_arg: &str) ->
             };
             let note = Note::new(headline).detail("effective", effective);
             if answer["limits"]["loaded"] == Value::Bool(true) {
-                let now = row.map_or("-".to_string(), |r| limit_text(key, &r["inEffect"]));
+                let now = row.map_or("-".to_string(), |r| limit_text(key, &r["in_effect"]));
                 note.detail("now", format!("{now} (it is loaded: its new runs use it)"))
                     .text()
             } else {
@@ -1613,9 +1617,9 @@ fn entry_note(note: Note, entry: &Value) -> Note {
 
 /// `note` with a warning when the answer says grants left on the name (from a deleted
 /// database or alias) were removed before the new database or alias took it
-/// (`leftoverGrantsRemoved`).
+/// (`leftover_grants_removed`).
 fn leftover_note(note: Note, answer: &Value) -> Note {
-    match answer["leftoverGrantsRemoved"].as_u64().unwrap_or(0) {
+    match answer["leftover_grants_removed"].as_u64().unwrap_or(0) {
         0 => note,
         n => note.detail(
             "warning",
@@ -1628,14 +1632,14 @@ fn leftover_note(note: Note, answer: &Value) -> Note {
     }
 }
 
-/// `note` with the MCP exposure of a new database or alias (the answer's `mcpExposed`; round
+/// `note` with the MCP exposure of a new database or alias (the answer's `mcp_exposed`; round
 /// 4 B-MCPDEF): how to offer a hidden one to MCP.
 fn mcp_note(note: Note, answer: &Value, dir_arg: &str) -> Note {
     let name = answer["alias"]
         .as_str()
         .or_else(|| answer["name"].as_str())
         .unwrap_or_default();
-    match answer["mcpExposed"].as_bool() {
+    match answer["mcp_exposed"].as_bool() {
         Some(true) => note.detail("MCP", "offered (when MCP is on)"),
         Some(false) => note.detail("MCP", "not offered").command(
             "offer it to MCP",
@@ -1686,10 +1690,10 @@ fn kind(entry: &Value) -> String {
 /// `read-only, auto-load` (empty for none).
 fn flags(entry: &Value) -> String {
     let mut flags = Vec::new();
-    if entry["readOnly"] == Value::Bool(true) {
+    if entry["read_only"] == Value::Bool(true) {
         flags.push("read-only");
     }
-    if entry["autoLoad"] == Value::Bool(true) {
+    if entry["auto_load"] == Value::Bool(true) {
         flags.push("auto-load");
     }
     flags.join(", ")
@@ -1714,13 +1718,13 @@ pub(crate) fn database_table(rows: &[&Value], full: bool) -> Vec<String> {
             ];
             if full {
                 cells.push(
-                    row["sizeBytes"]
+                    row["size_bytes"]
                         .as_u64()
                         .map(text::bytes)
                         .unwrap_or_default(),
                 );
                 cells.push(
-                    row["memoryBytes"]
+                    row["memory_bytes"]
                         .as_u64()
                         .map(text::bytes)
                         .unwrap_or_default(),
@@ -1779,7 +1783,7 @@ pub(crate) fn problems_section(rows: &[&Value], problems: &[String], dir_arg: &s
             )),
             _ => {}
         }
-        if let Some(warning) = row["linkWarning"].as_str() {
+        if let Some(warning) = row["link_warning"].as_str() {
             entries.push((name, warning.to_string(), true));
         }
     }
@@ -1804,7 +1808,11 @@ pub(crate) fn problems_section(rows: &[&Value], problems: &[String], dir_arg: &s
 fn render_list(answer: &Value, dir_arg: &str) -> String {
     let rows: Vec<&Value> = answer["databases"]
         .as_array()
-        .map(|rows| rows.iter().filter(|r| r.get("aliasOf").is_none()).collect())
+        .map(|rows| {
+            rows.iter()
+                .filter(|r| r.get("alias_of").is_none())
+                .collect()
+        })
         .unwrap_or_default();
     let problems: Vec<String> = answer["problems"]
         .as_array()
@@ -1951,7 +1959,7 @@ fn render_import(source: &Path, answer: &Value, dir_arg: &str) -> String {
     let mut note = Note::new(format!("Imported database '{name}'"))
         .detail("source", shell_word(source))
         .detail("format", import["format"].as_str().unwrap_or_default());
-    if let Some(layer_base) = import["layerBase"].as_str() {
+    if let Some(layer_base) = import["layer_base"].as_str() {
         note = note.detail("layer base", layer_base);
     }
     let mut note = mcp_note(entry_note(note, answer), answer, dir_arg);
@@ -1959,14 +1967,14 @@ fn render_import(source: &Path, answer: &Value, dir_arg: &str) -> String {
     if skipped > 0 {
         note = note.detail("skipped", text::count(skipped as usize, "element"));
     }
-    let resolved = list("modelsResolved");
+    let resolved = list("models_resolved");
     if !resolved.is_empty() {
         note = note.detail(
             "models",
             format!("{} (from the shared models)", resolved.join(", ")),
         );
     }
-    let missing = list("modelsMissing");
+    let missing = list("models_missing");
     if !missing.is_empty() {
         note = note.detail("missing", missing.join(", "));
     }
@@ -1974,7 +1982,7 @@ fn render_import(source: &Path, answer: &Value, dir_arg: &str) -> String {
     if !notes.is_empty() {
         note = note.detail("notes", notes.join("\n"));
     }
-    let jobs = import["jobsOutside"]
+    let jobs = import["jobs_outside"]
         .as_array()
         .cloned()
         .unwrap_or_default();
@@ -1983,7 +1991,7 @@ fn render_import(source: &Path, answer: &Value, dir_arg: &str) -> String {
             .iter()
             .map(|job| {
                 let name = job["job"].as_str().unwrap_or_default();
-                match job["rebasedTo"].as_str() {
+                match job["rebased_to"].as_str() {
                     Some(to) => format!("{name}: outside the backup root, rebased to {to} (runs)"),
                     None => format!(
                         "{name}: writes {} outside the backup root (never runs: dropped at the first load)",
@@ -2001,7 +2009,7 @@ fn render_import(source: &Path, answer: &Value, dir_arg: &str) -> String {
             format!("{BIN} models add <model directory or .gsnap> --dir {dir_arg}"),
         );
     }
-    if jobs.iter().any(|job| job["willRun"] != Value::Bool(true)) {
+    if jobs.iter().any(|job| job["will_run"] != Value::Bool(true)) {
         note = note.command(
             "to keep those backup jobs, import again with them rebased under the backup root \
              (delete this database first, before its first load)",
@@ -2064,7 +2072,7 @@ fn render_models(answer: &Value, dir_arg: &str) -> String {
     }
     let mut problems = Section::new("Problems");
     for row in &rows {
-        if let Some(warning) = row["linkWarning"].as_str() {
+        if let Some(warning) = row["link_warning"].as_str() {
             problems.note(row["repo"].as_str().unwrap_or("model"), warning);
         }
     }
@@ -2098,7 +2106,7 @@ fn render_models_download(download: &Value, dir_arg: &str) -> String {
             return Note::new(format!("The download of {repo} ({revision}) still runs"))
                 .detail(
                     "received",
-                    text::bytes(download["receivedBytes"].as_u64().unwrap_or_default()),
+                    text::bytes(download["received_bytes"].as_u64().unwrap_or_default()),
                 )
                 .command(
                     "stop it",
@@ -2134,7 +2142,7 @@ fn render_models_download(download: &Value, dir_arg: &str) -> String {
             "yes: its terms were accepted with the token's account",
         );
     }
-    let bases: Vec<String> = report["baseModels"]
+    let bases: Vec<String> = report["base_models"]
         .as_array()
         .into_iter()
         .flatten()
@@ -2151,7 +2159,7 @@ fn render_models_download(download: &Value, dir_arg: &str) -> String {
     }
     note = note.detail(
         "received",
-        text::bytes(download["receivedBytes"].as_u64().unwrap_or_default()),
+        text::bytes(download["received_bytes"].as_u64().unwrap_or_default()),
     );
     let mut text = note.text();
     if download["added"].is_object() {
@@ -2190,7 +2198,7 @@ fn render_models_add(answer: &Value, dir_arg: &str) -> String {
     };
     let added = answer["added"].as_array().cloned().unwrap_or_default();
     let resolved = strings(&answer["resolved"]);
-    let missing = answer["stillMissing"]
+    let missing = answer["still_missing"]
         .as_array()
         .cloned()
         .unwrap_or_default();
@@ -2431,10 +2439,10 @@ fn render_reset_layer(answer: &Value, dir_arg: &str) -> String {
     .detail("discarded added", pair("added"))
     .detail("discarded changes of", pair("modified"))
     .detail("discarded removals of", pair("removed"));
-    if answer["schemaReset"] == Value::Bool(true) {
+    if answer["schema_reset"] == Value::Bool(true) {
         note = note.detail("schema", "the base's again");
     }
-    if answer["inPlace"] == Value::Bool(true) {
+    if answer["in_place"] == Value::Bool(true) {
         note = note.detail("applied", "in place: it stays loaded");
     }
     note.detail(
@@ -2442,7 +2450,7 @@ fn render_reset_layer(answer: &Value, dir_arg: &str) -> String {
         format!(
             "name, base, description, flags, query limits, grants, aliases, MCP settings, the \
              Store's history and {} scheduled job(s)",
-            answer["jobsKept"].as_u64().unwrap_or(0)
+            answer["jobs_kept"].as_u64().unwrap_or(0)
         ),
     )
     .command(
@@ -2455,14 +2463,14 @@ fn render_reset_layer(answer: &Value, dir_arg: &str) -> String {
 /// `models default NAME MODEL|--none`.
 fn render_default_model(answer: &Value) -> String {
     let name = answer["name"].as_str().unwrap_or_default();
-    let model = answer["defaultModel"].as_str();
+    let model = answer["default_model"].as_str();
     let headline = match (model, answer["changed"] == Value::Bool(true)) {
         (Some(model), true) => format!("The default model of '{name}' is now {model}"),
         (Some(model), false) => format!("{model} is the default model of '{name}' already"),
         (None, true) => format!("'{name}' has no default model now"),
         (None, false) => format!("'{name}' has no default model (nothing changed)"),
     };
-    let previous = answer["previousDefaultModel"].as_str().unwrap_or("none");
+    let previous = answer["previous_default_model"].as_str().unwrap_or("none");
     let models: Vec<&str> = answer["models"]
         .as_array()
         .map(|m| m.iter().filter_map(Value::as_str).collect())
@@ -2503,13 +2511,13 @@ fn render_attach_model(answer: &Value) -> String {
     if !models.is_empty() {
         note = note.detail("models", models.join(", "));
     }
-    let default = answer["defaultModel"].as_str().unwrap_or("none");
-    note = if answer["defaultChanged"] == Value::Bool(true) {
+    let default = answer["default_model"].as_str().unwrap_or("none");
+    note = if answer["default_changed"] == Value::Bool(true) {
         note.detail("default", format!("{default} (changed now)"))
     } else {
         note.detail("default", default)
     };
-    if attached || answer["defaultChanged"] == Value::Bool(true) {
+    if attached || answer["default_changed"] == Value::Bool(true) {
         let applies = if answer["loaded"] == Value::Bool(true) {
             "at once: its next queries can use it"
         } else {
@@ -2543,10 +2551,10 @@ mod tests {
     #[test]
     fn mcp_profile_preview_shows_what_mcp_tells_about_the_name() {
         let answer = json!({
-            "endpoint": "/db/kb/mcp", "name": "kb", "readOnly": true,
+            "endpoint": "/db/kb/mcp", "name": "kb", "read_only": true,
             "serverInfo": {"name": "kb"}, "instructions": "Only kb.", "tools": [],
             "notes": [], "warnings": [],
-            "directoryBlock": "--- Instructions for this database \"kb\" ---\nTools available on \"kb\" for you: gql.",
+            "directory_block": "--- Instructions for this database \"kb\" ---\nTools available on \"kb\" for you: gql.",
         });
         let text = render_preview(&answer);
         assert!(text.contains("On /mcp: after use_graph kb"), "{text}");
@@ -2554,7 +2562,7 @@ mod tests {
             text.contains("Tools available on \"kb\" for you: gql."),
             "{text}"
         );
-        let without = render_preview(&json!({"endpoint": "/mcp", "directoryBlock": null}));
+        let without = render_preview(&json!({"endpoint": "/mcp", "directory_block": null}));
         assert!(!without.contains("On /mcp:"), "{without}");
     }
 
@@ -2563,7 +2571,7 @@ mod tests {
         let hash = "f0ed7648aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let answer = json!({
             "database": "kb", "ok": false, "verdict": "needs-model", "state": "needs-model",
-            "how": "files", "modelsMissing": ["acme/tiny"],
+            "how": "files", "models_missing": ["acme/tiny"],
             "problems": [{"path": format!("blobs/f0/{hash}"), "offset": null,
                           "reason": "the blob is missing", "kind": "model",
                           "model": "acme/tiny", "blob": hash, "remedy": "..."}],
@@ -2628,18 +2636,18 @@ mod tests {
         let answer = json!({
             "databases": [
                 {"name": "acme", "state": "loaded", "kind": "plain", "role": "normal",
-                 "readOnly": false, "autoLoad": true, "description": "Acme graph",
-                 "sizeBytes": 9_728, "memoryBytes": 4096},
+                 "read_only": false, "auto_load": true, "description": "Acme graph",
+                 "size_bytes": 9_728, "memory_bytes": 4096},
                 {"name": "broken", "state": "failed", "kind": "plain", "role": "normal",
-                 "readOnly": false, "autoLoad": false, "description": "", "sizeBytes": 100,
+                 "read_only": false, "auto_load": false, "description": "", "size_bytes": 100,
                  "reason": "Error: 'srv/databases/broken/store' is not a Graphersal store\nHelp: \
                             create it first (graphersal store create srv/databases/broken/store)"},
-                {"name": "cur", "aliasOf": "acme", "state": "loaded", "kind": "plain"},
+                {"name": "cur", "alias_of": "acme", "state": "loaded", "kind": "plain"},
                 {"name": "emb", "state": "needs-model", "kind": "plain", "role": "normal",
-                 "readOnly": false, "autoLoad": false, "description": "", "sizeBytes": 2048,
+                 "read_only": false, "auto_load": false, "description": "", "size_bytes": 2048,
                  "reason": "the embedding model 'acme/tiny' is missing", "model": "acme/tiny"},
                 {"name": "prod", "state": "loading", "kind": "plain", "role": "base",
-                 "readOnly": true, "autoLoad": false, "description": "", "sizeBytes": 1},
+                 "read_only": true, "auto_load": false, "description": "", "size_bytes": 1},
             ],
             "aliases": {"cur": "acme"},
             "problems": ["databases/x: no database.toml"],
@@ -2702,7 +2710,7 @@ mod tests {
         let answer = json!({
             "models": [{"repo": "acme/tiny", "bytes": 8704, "license": "mit",
                         "blob": "b2ef4b279fd4aaaa", "users": ["a", "b"],
-                        "linkWarning": "copied, not linked, in b: no disk saving"}],
+                        "link_warning": "copied, not linked, in b: no disk saving"}],
             "missing": [{"database": "emb", "model": "acme/other"}],
         });
         let text = render(&DbCommand::ModelsList, &answer, &dir());
@@ -2730,10 +2738,10 @@ mod tests {
     fn an_import_names_what_is_missing_and_how_to_add_it() {
         let answer = json!({
             "name": "emb", "state": "needs-model", "kind": "plain", "role": "normal",
-            "readOnly": false, "autoLoad": false, "description": "",
+            "read_only": false, "auto_load": false, "description": "",
             "reason": "the embedding model 'acme/tiny' is missing",
-            "import": {"format": "snapshot", "modelsMissing": ["acme/tiny"],
-                       "modelsResolved": [], "skipped": 2, "notes": ["one", "two"]},
+            "import": {"format": "snapshot", "models_missing": ["acme/tiny"],
+                       "models_resolved": [], "skipped": 2, "notes": ["one", "two"]},
         });
         let command = DbCommand::Import {
             source: PathBuf::from("/data/emb.gsnap"),
@@ -2759,12 +2767,12 @@ mod tests {
     fn an_import_lists_the_jobs_outside_the_backup_root_and_how_to_rebase_them() {
         let answer = json!({
             "name": "kb", "state": "unloaded", "kind": "plain", "role": "normal",
-            "readOnly": false, "autoLoad": false, "description": "",
-            "import": {"format": "store", "modelsMissing": [], "modelsResolved": [],
+            "read_only": false, "auto_load": false, "description": "",
+            "import": {"format": "store", "models_missing": [], "models_resolved": [],
                        "skipped": 0, "notes": [],
-                       "jobsOutside": [
+                       "jobs_outside": [
                            {"job": "nightly", "path": "/old/kb", "reason": "outside",
-                            "rebasedTo": null, "willRun": false},
+                            "rebased_to": null, "will_run": false},
                        ]},
         });
         let command = DbCommand::Import {
@@ -2794,8 +2802,8 @@ mod tests {
         );
         // Rebased: it runs, no command.
         let mut rebased = answer.clone();
-        rebased["import"]["jobsOutside"][0]["rebasedTo"] = json!("/srv/backups/jobs/kb/nightly");
-        rebased["import"]["jobsOutside"][0]["willRun"] = json!(true);
+        rebased["import"]["jobs_outside"][0]["rebased_to"] = json!("/srv/backups/jobs/kb/nightly");
+        rebased["import"]["jobs_outside"][0]["will_run"] = json!(true);
         let text = render(&command, &rebased, &dir());
         assert!(
             text.contains(
@@ -2812,8 +2820,8 @@ mod tests {
             name: "kb".to_string(),
             model: Some("acme/tiny".to_string()),
         };
-        let answer = json!({"name": "kb", "defaultModel": "acme/tiny",
-            "previousDefaultModel": null, "changed": true, "loaded": true,
+        let answer = json!({"name": "kb", "default_model": "acme/tiny",
+            "previous_default_model": null, "changed": true, "loaded": true,
             "models": ["acme/tiny", "acme/other"]});
         assert_eq!(
             render(&command, &answer, &dir()),
@@ -2821,8 +2829,8 @@ mod tests {
              acme/other\n  applies: at once: its next queries use it (a model already loaded \
              stays loaded)"
         );
-        let cleared = json!({"name": "kb", "defaultModel": null,
-            "previousDefaultModel": "acme/tiny", "changed": true, "loaded": false, "models": []});
+        let cleared = json!({"name": "kb", "default_model": null,
+            "previous_default_model": "acme/tiny", "changed": true, "loaded": false, "models": []});
         let text = render(&command, &cleared, &dir());
         assert!(text.starts_with("'kb' has no default model now"), "{text}");
         assert!(text.contains("at its next load"), "{text}");
@@ -2837,7 +2845,7 @@ mod tests {
             default: true,
         };
         let answer = json!({"name": "kb", "model": "acme/tiny", "attached": true,
-            "defaultChanged": true, "defaultModel": "acme/tiny", "loaded": false,
+            "default_changed": true, "default_model": "acme/tiny", "loaded": false,
             "models": ["acme/tiny"], "warnings": []});
         assert_eq!(
             render(&command, &answer, &dir()),
@@ -2845,7 +2853,7 @@ mod tests {
              (changed now)\n  applies: at its next load"
         );
         let held = json!({"name": "kb", "model": "acme/tiny", "attached": false,
-            "defaultChanged": false, "defaultModel": null, "loaded": true,
+            "default_changed": false, "default_model": null, "loaded": true,
             "models": ["acme/tiny"]});
         let text = render(&command, &held, &dir());
         assert!(

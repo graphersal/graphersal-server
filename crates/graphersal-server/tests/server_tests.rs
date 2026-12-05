@@ -393,7 +393,10 @@ fn serve_answers_refuses_a_second_server_and_stops_cleanly() {
     let info_json: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(info_json["server"], "graphersal-server");
     assert_eq!(info_json["uiProfile"]["name"], "server");
-    assert_eq!(info_json["experimental"], true);
+    // 0.5.0: no `experimental`; the versions are shown to anonymous callers by default.
+    assert!(info_json.get("experimental").is_none(), "{body}");
+    assert_eq!(info_json["version"], env!("CARGO_PKG_VERSION"), "{body}");
+    assert!(info_json["engine_version"].is_string(), "{body}");
     let (status, _) = get(info.address, "/");
     assert_eq!(status, 200);
     let (status, _) = get(info.address, "/db/none/api/info");
@@ -1219,7 +1222,7 @@ fn databases_are_served_under_their_names_and_aliases() {
     assert_eq!(state_of("c"), Some("unloaded".into()));
     assert_eq!(listing["aliases"]["current"], "b");
     let one = json(&call(address, "GET", "/api/admin/databases/current", &[], "").2);
-    assert_eq!(one["aliasOf"], "b");
+    assert_eq!(one["alias_of"], "b");
     assert_eq!(one["state"], "loaded");
 
     // A foreign Origin is refused on a database page and on the admin API.
@@ -1967,7 +1970,7 @@ fn models_attach_and_db_create_with_a_model_offline_and_through_a_server() {
     assert_eq!(json(&out)["name"], "kb");
     let (code, out, err) = db(dir.root(), &["info", "kb", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(json(&out)["store"]["defaultModel"], "acme/e2e", "{out}");
+    assert_eq!(json(&out)["store"]["default_model"], "acme/e2e", "{out}");
     // Usage errors: --model outside create, --default outside attach, attach without a repo.
     let (code, _, err) = db(dir.root(), &["list", "--model", "acme/e2e"]);
     assert_eq!(code, 2, "{err}");
@@ -2019,10 +2022,10 @@ fn models_attach_and_db_create_with_a_model_offline_and_through_a_server() {
     let answer = json(&out);
     assert_eq!(answer["attached"], true, "{answer}");
     assert_eq!(answer["loaded"], true, "{answer}");
-    assert_eq!(answer["defaultModel"], "acme/e2e", "{answer}");
+    assert_eq!(answer["default_model"], "acme/e2e", "{answer}");
     let (code, out, err) = db(dir.root(), &["info", "live", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(json(&out)["store"]["defaultModel"], "acme/e2e", "{out}");
+    assert_eq!(json(&out)["store"]["default_model"], "acme/e2e", "{out}");
     let (code, out, err) = db(
         dir.root(),
         &["create", "kb2", "--model", "acme/e2e", "--json"],
@@ -2522,7 +2525,7 @@ fn mcp_sessions_follow_their_alias_name() {
             serde_json::json!({ "name": new }),
         );
         assert_eq!(status, 200, "{answer}");
-        assert_eq!(answer["mcpSessionsMoved"], 1, "{answer}");
+        assert_eq!(answer["mcp_sessions_moved"], 1, "{answer}");
     }
     let text = counted(4);
     assert!(
@@ -3126,7 +3129,7 @@ fn browser_and_mcp_sessions_survive_a_restart_until_their_token_changes() {
     // 2. Bob's token revoked, then reissued (online): his sessions end at once, on disk too.
     let (status, _, body) = call(address, "DELETE", "/api/admin/users/bob/token", &[], "");
     assert_eq!(status, 200, "{body}");
-    assert_eq!(json(&body)["mcpSessionsEnded"], 1, "{body}");
+    assert_eq!(json(&body)["mcp_sessions_ended"], 1, "{body}");
     let (status, answer) = admin_json(address, "POST", "users/bob/token", serde_json::json!({}));
     assert_eq!(status, 200, "{answer}");
     let bob_new = answer["token"].as_str().unwrap().to_string();
@@ -3976,7 +3979,7 @@ fn start_status_and_stop_run_a_server_in_the_background() {
     assert_eq!(status["state"], "running", "{out}");
     assert_eq!(status["server"]["pid"], info.pid, "{out}");
     assert_eq!(status["server"]["databases"]["total"], 0, "{out}");
-    assert!(status["server"]["uptimeSecs"].is_u64(), "{out}");
+    assert!(status["server"]["uptime_ms"].is_u64(), "{out}");
     assert!(
         !out.contains("operatorToken") && !out.contains("operator_token"),
         "{out}"
@@ -4065,7 +4068,7 @@ fn status_and_stop_of_a_stopped_directory_and_a_stale_run_file() {
     let (code, out, _) = service("status", root, &["--json"]);
     assert_eq!(code, 3);
     assert_eq!(json(&out)["state"], "stopped", "{out}");
-    assert_eq!(json(&out)["staleRunFile"], false, "{out}");
+    assert_eq!(json(&out)["stale_run_file"], false, "{out}");
 
     // A server that did not stop cleanly left its run file (no lock held).
     RunInfo::new(
@@ -4082,7 +4085,7 @@ fn status_and_stop_of_a_stopped_directory_and_a_stale_run_file() {
     assert!(dir.run_path().exists(), "status changes nothing");
     let (code, out, _) = service("status", root, &["--json"]);
     assert_eq!(code, 3);
-    assert_eq!(json(&out)["staleRunFile"], true, "{out}");
+    assert_eq!(json(&out)["stale_run_file"], true, "{out}");
     let (code, out, err) = service("stop", root, &[]);
     assert_eq!(code, 0, "{err}");
     assert!(out.starts_with("not running: "), "{out}");
@@ -4129,7 +4132,10 @@ fn the_shutdown_route_is_for_the_operator_and_admins_only() {
     assert_eq!(facts["address"], address.to_string());
     assert_eq!(facts["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(facts["directory"], dir.root().display().to_string());
-    assert!(facts["startedAtMs"].is_u64(), "{body}");
+    // RFC 3339 UTC with milliseconds, and the uptime in whole milliseconds.
+    let started = facts["started_at"].as_str().unwrap_or_default();
+    assert!(started.len() == 24 && started.ends_with('Z'), "{body}");
+    assert!(facts["uptime_ms"].is_u64(), "{body}");
     assert!(facts["memory"].is_object(), "{body}");
     let (status, _, _) = call(address, "GET", "/api/admin/shutdown", &[], "");
     assert_eq!(status, 405);
@@ -4345,7 +4351,7 @@ fn a_grant_on_an_alias_follows_its_flip_through_the_console_and_http() {
     assert_eq!(rows.as_array().unwrap().len(), 1, "{rows}");
     assert_eq!(rows[0]["name"], "prod");
     assert_eq!(rows[0]["kind"], "alias");
-    assert_eq!(rows[0]["aliasOf"], "prod-2026-11");
+    assert_eq!(rows[0]["alias_of"], "prod-2026-11");
     running.stop().unwrap();
 }
 
@@ -4461,59 +4467,59 @@ fn database_rows_and_the_server_report_disk_and_memory() {
             .as_array()
             .unwrap()
             .iter()
-            .find(|r| r["name"] == name && r.get("aliasOf").is_none())
+            .find(|r| r["name"] == name && r.get("alias_of").is_none())
             .unwrap_or_else(|| panic!("no row {name}: {body}"))
             .clone()
     };
     for name in ["acme", "idle", "prod", "l1"] {
-        let size = row(name)["sizeBytes"].as_u64().unwrap();
+        let size = row(name)["size_bytes"].as_u64().unwrap();
         assert!(size > 0, "{name}: {body}");
     }
-    let acme = row("acme")["memoryBytes"].as_u64().unwrap();
+    let acme = row("acme")["memory_bytes"].as_u64().unwrap();
     assert!(acme > 0, "{body}");
-    assert!(row("idle")["memoryBytes"].is_null(), "{body}");
-    assert!(row("idle").get("sharedMemoryBytes").is_none(), "{body}");
+    assert!(row("idle")["memory_bytes"].is_null(), "{body}");
+    assert!(row("idle").get("shared_memory_bytes").is_none(), "{body}");
     let l1 = row("l1");
-    let delta = l1["memoryBytes"].as_u64().unwrap();
-    let base = l1["sharedMemoryBytes"].as_u64().unwrap();
+    let delta = l1["memory_bytes"].as_u64().unwrap();
+    let base = l1["shared_memory_bytes"].as_u64().unwrap();
     assert!(delta > 0 && base > 0, "{body}");
     // The base itself is not loaded for reading: its row has no memory, the pool holds it.
-    assert!(row("prod")["memoryBytes"].is_null(), "{body}");
+    assert!(row("prod")["memory_bytes"].is_null(), "{body}");
     let (status, _, one) = call(address, "GET", "/api/admin/databases/acme", &[], "");
     assert_eq!(status, 200, "{one}");
-    assert_eq!(json(&one)["memoryBytes"], acme);
+    assert_eq!(json(&one)["memory_bytes"], acme);
 
     let (status, _, body) = call(address, "GET", "/api/admin/server", &[], "");
     assert_eq!(status, 200, "{body}");
     let memory = json(&body)["memory"].clone();
     // Every graph once: acme, the layer's delta and the pooled base.
-    assert_eq!(memory["databasesBytes"], acme + delta + base, "{body}");
-    assert_eq!(memory["headroomBytes"], 1_048_576, "{body}");
-    assert!(memory["configuredLimit"].is_null(), "{body}");
+    assert_eq!(memory["databases_bytes"], acme + delta + base, "{body}");
+    assert_eq!(memory["headroom_bytes"], 1_048_576, "{body}");
+    assert!(memory["configured_limit"].is_null(), "{body}");
     assert!(
-        memory["liveBytes"].is_null(),
+        memory["live_bytes"].is_null(),
         "no tracking allocator: {body}"
     );
-    assert!(memory["limitSource"].is_string(), "{body}");
+    assert!(memory["limit_source"].is_string(), "{body}");
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     {
-        let rss = memory["processBytes"].as_u64().unwrap();
-        let total = memory["machineTotalBytes"].as_u64().unwrap();
-        let available = memory["machineAvailableBytes"].as_u64().unwrap();
+        let rss = memory["process_bytes"].as_u64().unwrap();
+        let total = memory["machine_total_bytes"].as_u64().unwrap();
+        let available = memory["machine_available_bytes"].as_u64().unwrap();
         assert!(rss > 0 && rss < total && available <= total, "{body}");
-        let free = memory["freeBytes"].as_u64().unwrap();
-        match memory["limitBytes"].as_u64() {
+        let free = memory["free_bytes"].as_u64().unwrap();
+        match memory["limit_bytes"].as_u64() {
             Some(limit) => {
                 // Free under the limit, never more than the machine has available.
                 assert!(free <= limit && free <= available, "{body}");
-                match memory["freeBasis"].as_str() {
+                match memory["free_basis"].as_str() {
                     Some("limit") => {}
                     Some("machine-below-limit") => assert_eq!(free, available, "{body}"),
                     other => panic!("freeBasis {other:?}: {body}"),
                 }
             }
             None => {
-                assert_eq!(memory["freeBasis"], "machine", "{body}");
+                assert_eq!(memory["free_basis"], "machine", "{body}");
                 assert_eq!(free, available, "{body}");
             }
         }
@@ -4529,7 +4535,7 @@ fn database_rows_and_the_server_report_disk_and_memory() {
     let (code, out, _) = service("status", dir.root(), &["--json"]);
     assert_eq!(code, 0);
     assert_eq!(
-        json(&out)["server"]["memory"]["databasesBytes"],
+        json(&out)["server"]["memory"]["databases_bytes"],
         acme + delta + base,
         "{out}"
     );
@@ -4664,7 +4670,7 @@ fn mcp_commands_offline_and_through_a_server() {
             .unwrap()
             .clone()
     };
-    assert_eq!(row("acme")["readOnly"], true);
+    assert_eq!(row("acme")["read_only"], true);
     assert_eq!(row("beta")["exposed"], false);
     let (code, out, _) = mcp_command(root, &["status"]);
     assert_eq!(code, 0);
@@ -4786,7 +4792,7 @@ fn db_info_and_db_set_offline_and_through_a_server() {
     let (code, out, err) = db(root, &["info", "acme", "--json"]);
     assert_eq!(code, 0, "{err}");
     let info = json(&out);
-    assert_eq!(info["limits"]["reloadNeeded"], false, "{info}");
+    assert_eq!(info["limits"]["reload_needed"], false, "{info}");
     let row = info["limits"]["keys"]
         .as_array()
         .unwrap()
@@ -4795,7 +4801,7 @@ fn db_info_and_db_set_offline_and_through_a_server() {
         .unwrap()
         .clone();
     assert_eq!(
-        row["inEffect"],
+        row["in_effect"],
         serde_json::Value::Null,
         "the cleared limit is gone now: {row}"
     );
@@ -4902,8 +4908,8 @@ fn db_set_durability_offline_and_through_a_server() {
     assert_eq!(code, 0, "{err}");
     let view = json(&out);
     assert_eq!(view["durability"]["value"], "os");
-    assert_eq!(view["durability"]["inEffect"], "interval-1000");
-    assert_eq!(view["durability"]["reloadNeeded"], true);
+    assert_eq!(view["durability"]["in_effect"], "interval-1000");
+    assert_eq!(view["durability"]["reload_needed"], true);
     let (code, _, err) = db(root, &["unload", "acme"]);
     assert_eq!(code, 0, "{err}");
     let (code, _, err) = db(root, &["load", "acme"]);
@@ -4911,8 +4917,8 @@ fn db_set_durability_offline_and_through_a_server() {
     let (code, out, err) = db(root, &["info", "acme", "--json"]);
     assert_eq!(code, 0, "{err}");
     let view = json(&out);
-    assert_eq!(view["durability"]["inEffect"], "os");
-    assert_eq!(view["durability"]["reloadNeeded"], false);
+    assert_eq!(view["durability"]["in_effect"], "os");
+    assert_eq!(view["durability"]["reload_needed"], false);
     // The write before the change survived the reload.
     assert_eq!(execute(info.address, "acme", "g.v().count().next()"), 7);
     let (code, _, err) = db(root, &["unload", "acme"]);
@@ -5005,7 +5011,7 @@ fn recovery_done(address: SocketAddr) -> serde_json::Value {
     loop {
         let (status, _, body) = call(address, "GET", "/api/admin/recovery", &[], "");
         assert_eq!(status, 200, "{body}");
-        let report = json(&body)["uncleanShutdown"].clone();
+        let report = json(&body)["unclean_shutdown"].clone();
         if report["done"] == serde_json::Value::Bool(true) {
             return report;
         }
@@ -5127,14 +5133,14 @@ fn a_server_killed_mid_writes_is_checked_at_the_next_start() {
     };
     wait_ready(info.address);
     let report = recovery_done(info.address);
-    assert_eq!(report["databasesKnown"], true, "{report}");
+    assert_eq!(report["databases_known"], true, "{report}");
     let check = &report["databases"][0];
     assert_eq!(check["name"], "acme", "{report}");
     assert_eq!(check["outcome"], "ok", "{report}");
     assert_eq!(check["state"], "loaded", "{report}");
-    assert_eq!(check["recovery"]["cleanClose"], false, "{report}");
+    assert_eq!(check["recovery"]["clean_close"], false, "{report}");
     assert!(
-        check["recovery"]["commitSeq"].as_u64().unwrap() >= acked as u64,
+        check["recovery"]["commit_seq"].as_u64().unwrap() >= acked as u64,
         "{report}"
     );
     assert_eq!(check["verify"]["ok"], true, "{report}");
@@ -5153,7 +5159,7 @@ fn a_server_killed_mid_writes_is_checked_at_the_next_start() {
     let (status, _, body) = call(info.address, "GET", "/api/admin/server", &[], "");
     assert_eq!(status, 200);
     assert_eq!(
-        json(&body)["uncleanShutdown"]["databases"][0]["outcome"],
+        json(&body)["unclean_shutdown"]["databases"][0]["outcome"],
         "ok"
     );
     let out = run(&["status", "--dir", root.to_str().unwrap()]);
@@ -5321,9 +5327,9 @@ fn a_damaged_database_is_in_maintenance_and_is_repaired_and_swapped() {
     assert_eq!(status, 201, "{body}");
     let repaired = json(&body);
     assert_eq!(repaired["name"], "acme-copy");
-    assert_eq!(repaired["repairedFrom"], "acme");
+    assert_eq!(repaired["repaired_from"], "acme");
     assert!(
-        repaired["repair"]["damageItems"].as_u64().unwrap() >= 1,
+        repaired["repair"]["damage_items"].as_u64().unwrap() >= 1,
         "{repaired}"
     );
     assert!(repaired["next"]["swap"].as_str().unwrap().contains("swap"));
@@ -5444,7 +5450,7 @@ fn a_server_backup_restores_on_a_new_directory_and_serves_the_same_users_and_dat
         &[],
     );
     assert_eq!(code, 0, "{err}");
-    assert_eq!(json(&out)["withDatabases"], false, "{out}");
+    assert_eq!(json(&out)["with_databases"], false, "{out}");
 
     // Restore the full backup into a new directory and serve it.
     let new = temp.path().join("moved");
@@ -5785,7 +5791,7 @@ fn a_new_server_has_mcp_off_and_new_names_are_hidden_from_mcp() {
         serde_json::json!({"name": "api-shown", "mcp": true}),
     );
     assert_eq!(status, 201, "{answer}");
-    assert_eq!(answer["mcpExposed"], true, "{answer}");
+    assert_eq!(answer["mcp_exposed"], true, "{answer}");
     let (status, answer) = admin_json(
         address,
         "POST",
@@ -5793,7 +5799,7 @@ fn a_new_server_has_mcp_off_and_new_names_are_hidden_from_mcp() {
         serde_json::json!({"name": "api-hidden"}),
     );
     assert_eq!(status, 201, "{answer}");
-    assert_eq!(answer["mcpExposed"], false, "{answer}");
+    assert_eq!(answer["mcp_exposed"], false, "{answer}");
     let (status, answer) = admin_json(
         address,
         "PUT",
@@ -5801,7 +5807,7 @@ fn a_new_server_has_mcp_off_and_new_names_are_hidden_from_mcp() {
         serde_json::json!({"target": "shown"}),
     );
     assert_eq!(status, 200, "{answer}");
-    assert_eq!(answer["mcpExposed"], false, "{answer}");
+    assert_eq!(answer["mcp_exposed"], false, "{answer}");
     let (code, out, err) = mcp_command(&root, &["expose-new", "on"]);
     assert_eq!(code, 0, "{err}");
     assert!(
@@ -5810,7 +5816,7 @@ fn a_new_server_has_mcp_off_and_new_names_are_hidden_from_mcp() {
     );
     let (status, state) = admin_json(address, "GET", "mcp", serde_json::json!(null));
     assert_eq!(status, 200, "{state}");
-    assert_eq!(state["exposeNew"], true, "{state}");
+    assert_eq!(state["expose_new"], true, "{state}");
     let (code, _, err) = db(&root, &["create", "later"]);
     assert_eq!(code, 0, "{err}");
     let (code, _, err) = db(&root, &["create", "later-hidden", "--no-mcp"]);
@@ -5842,11 +5848,11 @@ fn a_new_server_has_mcp_off_and_new_names_are_hidden_from_mcp() {
         address,
         "PUT",
         "mcp",
-        serde_json::json!({"exposeNew": false, "enabled": false}),
+        serde_json::json!({"expose_new": false, "enabled": false}),
     );
     assert_eq!(status, 200, "{state}");
     assert_eq!(
-        (&state["exposeNew"], &state["enabled"]),
+        (&state["expose_new"], &state["enabled"]),
         (&serde_json::json!(false), &serde_json::json!(false))
     );
     let (status, _) = admin_json(address, "PUT", "mcp", serde_json::json!({}));
@@ -5870,7 +5876,7 @@ fn an_older_server_directory_keeps_its_mcp_exposure() {
     assert_eq!(code, 0, "{err}");
     let state = json(&out);
     assert_eq!(state["enabled"], true, "{state}");
-    assert_eq!(state["exposeNew"], false, "{state}");
+    assert_eq!(state["expose_new"], false, "{state}");
     let (code, _, err) = db(&root, &["clone", "old", "new"]);
     assert_eq!(code, 0, "{err}");
     // An mcp.toml of round 3 (no expose_new) parses the same way.
@@ -5905,7 +5911,7 @@ fn an_older_server_directory_keeps_its_mcp_exposure() {
     assert_eq!(code, 0, "{err}");
     let state = json(&out);
     assert_eq!(
-        (&state["enabled"], &state["exposeNew"]),
+        (&state["enabled"], &state["expose_new"]),
         (&serde_json::json!(true), &serde_json::json!(false)),
         "{state}"
     );
@@ -6004,7 +6010,7 @@ fn server_settings_apply_at_once_or_after_a_restart_over_http() {
         Some(format!("\"{revision}\"").as_str())
     );
     assert_eq!(view["running"], true);
-    assert_eq!(view["restartPending"], json!([]));
+    assert_eq!(view["restart_pending"], json!([]));
     assert_eq!(config_row(&view, "limits.upload_bytes")["applies"], "now");
     assert_eq!(config_row(&view, "listen")["applies"], "restart");
     assert_eq!(
@@ -6054,7 +6060,7 @@ fn server_settings_apply_at_once_or_after_a_restart_over_http() {
         ],
         "{changed}"
     );
-    assert_eq!(changed["restartPending"], json!([]), "{changed}");
+    assert_eq!(changed["restart_pending"], json!([]), "{changed}");
     assert_eq!(changed["rewritten"], false, "{changed}");
     let file = std::fs::read_to_string(dir.config_path()).unwrap();
     assert!(file.contains("\nupload_bytes = 1024\n"), "{file}");
@@ -6077,14 +6083,14 @@ fn server_settings_apply_at_once_or_after_a_restart_over_http() {
     let (_, _, facts) = call(address, "GET", "/api/admin/server", &[], "");
     let facts = json(&facts);
     assert_eq!(
-        facts["memory"]["configuredLimit"], 1_099_511_627_776u64,
+        facts["memory"]["configured_limit"], 1_099_511_627_776u64,
         "{facts}"
     );
     assert_eq!(
-        facts["memory"]["limitBytes"], 1_099_511_627_776u64,
+        facts["memory"]["limit_bytes"], 1_099_511_627_776u64,
         "{facts}"
     );
-    assert_eq!(facts["restartPending"], json!([]), "{facts}");
+    assert_eq!(facts["restart_pending"], json!([]), "{facts}");
     // The login cookie gets the new lifetime and Secure; the old session ends by the new
     // lifetime.
     let after = login_cookie_header(address, &token);
@@ -6148,7 +6154,7 @@ fn server_settings_apply_at_once_or_after_a_restart_over_http() {
     );
     assert_eq!(status, 200, "{changed}");
     assert_eq!(
-        changed["restartPending"],
+        changed["restart_pending"],
         json!(["http.allowed_hosts"]),
         "{changed}"
     );
@@ -6160,11 +6166,11 @@ fn server_settings_apply_at_once_or_after_a_restart_over_http() {
     let (_, _, facts) = call(address, "GET", "/api/admin/server", &[], "");
     let facts = json(&facts);
     assert_eq!(
-        facts["restartPending"],
+        facts["restart_pending"],
         json!(["http.allowed_hosts"]),
         "{facts}"
     );
-    assert!(facts["memory"]["configuredLimit"].is_null(), "{facts}");
+    assert!(facts["memory"]["configured_limit"].is_null(), "{facts}");
     let (status, _, _) = as_host(address, "db.example.com", "GET", "/api/info", "");
     assert_eq!(status, 403, "not before the restart");
     // The console's status shows it too.
@@ -6180,7 +6186,7 @@ fn server_settings_apply_at_once_or_after_a_restart_over_http() {
     assert_eq!(status, 200, "{body}");
     let (_, body) = get(address, "/api/admin/config");
     let view = json(&body);
-    assert_eq!(view["restartPending"], json!([]), "{view}");
+    assert_eq!(view["restart_pending"], json!([]), "{view}");
     // Kept after the restart: the upload limit read from the file at start.
     let (_, info) = get(address, "/api/info");
     assert_eq!(json(&info)["uploadBytes"], 1024, "{info}");
@@ -6237,8 +6243,8 @@ fn server_defaults_are_inherited_by_databases_key_by_key_and_new_databases_start
     };
     let view = settings("acme");
     assert_eq!(limit(&view, "timeout_ms")["source"], "none");
-    assert_eq!(view["serverDefaults"]["autoLoad"], false, "{view}");
-    assert_eq!(view["serverDefaults"]["mcpExposeNew"], false, "{view}");
+    assert_eq!(view["server_defaults"]["auto_load"], false, "{view}");
+    assert_eq!(view["server_defaults"]["mcp_expose_new"], false, "{view}");
 
     // The server default: every database without an override follows it at once (S1:
     // `Context::set_presets`), and at every later load.
@@ -6254,7 +6260,7 @@ fn server_defaults_are_inherited_by_databases_key_by_key_and_new_databases_start
         json!(["limits.query.timeout_ms"]),
         "{changed}"
     );
-    assert_eq!(changed["restartPending"], json!([]), "{changed}");
+    assert_eq!(changed["restart_pending"], json!([]), "{changed}");
     let view = settings("acme");
     let row = limit(&view, "timeout_ms");
     assert_eq!(
@@ -6263,17 +6269,17 @@ fn server_defaults_are_inherited_by_databases_key_by_key_and_new_databases_start
     );
     assert_eq!(row["source"], "server", "{row}");
     assert_eq!(
-        row["inEffect"], 5000,
+        row["in_effect"], 5000,
         "applied to the loaded database: {row}"
     );
-    assert_eq!(view["limits"]["reloadNeeded"], false, "{view}");
+    assert_eq!(view["limits"]["reload_needed"], false, "{view}");
     let (status, _) = admin_json(address, "POST", "databases/acme/unload", json!({}));
     assert_eq!(status, 200);
     let (status, _) = admin_json(address, "POST", "databases/acme/load", json!({}));
     assert_eq!(status, 202);
     wait_loaded(address, "acme");
     let row = limit(&settings("acme"), "timeout_ms");
-    assert_eq!(row["inEffect"], 5000, "{row}");
+    assert_eq!(row["in_effect"], 5000, "{row}");
     // An override wins; reset to inherited follows the server again.
     let (status, view) = admin_json(
         address,
@@ -6312,7 +6318,7 @@ fn server_defaults_are_inherited_by_databases_key_by_key_and_new_databases_start
         (json!(7000), json!("server"))
     );
     assert_eq!(
-        row["inEffect"], 7000,
+        row["in_effect"], 7000,
         "the server's default again, at once: {row}"
     );
 
@@ -6327,37 +6333,37 @@ fn server_defaults_are_inherited_by_databases_key_by_key_and_new_databases_start
     assert_eq!(status, 200, "{changed}");
     let (_, _, list) = call(address, "GET", "/api/admin/databases", &[], "");
     assert_eq!(
-        json(&list)["newDatabases"],
-        json!({"autoLoad": true, "readOnly": true, "durability": "every-commit", "mcp": false})
+        json(&list)["new_databases"],
+        json!({"auto_load": true, "read_only": true, "durability": "every-commit", "mcp": false})
     );
     let (status, fresh) = admin_json(address, "POST", "databases", json!({"name": "fresh"}));
     assert_eq!(status, 201, "{fresh}");
     assert_eq!(
-        (fresh["autoLoad"].clone(), fresh["readOnly"].clone()),
+        (fresh["auto_load"].clone(), fresh["read_only"].clone()),
         (json!(true), json!(true))
     );
     let (status, own) = admin_json(
         address,
         "POST",
         "databases",
-        json!({"name": "own", "readOnly": false, "autoLoad": false}),
+        json!({"name": "own", "read_only": false, "auto_load": false}),
     );
     assert_eq!(status, 201, "{own}");
     assert_eq!(
-        (own["autoLoad"].clone(), own["readOnly"].clone()),
+        (own["auto_load"].clone(), own["read_only"].clone()),
         (json!(false), json!(false))
     );
-    assert_eq!(settings("fresh")["store"]["chunkBytes"], 65536);
+    assert_eq!(settings("fresh")["store"]["chunk_bytes"], 65536);
     let acme = settings("acme");
-    assert_eq!(acme["store"]["chunkBytes"], 1_048_576, "{acme}");
-    assert_eq!(acme["database"]["readOnly"], false, "{acme}");
-    assert_eq!(acme["serverDefaults"]["readOnly"], true, "{acme}");
+    assert_eq!(acme["store"]["chunk_bytes"], 1_048_576, "{acme}");
+    assert_eq!(acme["database"]["read_only"], false, "{acme}");
+    assert_eq!(acme["server_defaults"]["read_only"], true, "{acme}");
     // The console's create takes them too, and its flags win.
     let (code, out, err) = db(&root, &["create", "viacli", "--no-read-only", "--json"]);
     assert_eq!(code, 0, "{out}{err}");
     let created = json(&out);
     assert_eq!(
-        (created["autoLoad"].clone(), created["readOnly"].clone()),
+        (created["auto_load"].clone(), created["read_only"].clone()),
         (json!(true), json!(false))
     );
     running.stop().unwrap();
@@ -6465,7 +6471,7 @@ fn config_commands_offline_and_through_a_server() {
     let (code, out, _) = config(&["get", "--dir", r, "--json"]);
     assert_eq!(code, 0);
     assert_eq!(
-        json(&out)["restartPending"],
+        json(&out)["restart_pending"],
         serde_json::json!(["limits.max_connections"])
     );
     running.stop().unwrap();
@@ -6662,7 +6668,7 @@ fn db_reset_layer_offline_and_through_a_server() {
     assert_eq!(answer["name"], "l0", "{answer}");
     assert_eq!(answer["base"], "b0");
     assert_eq!(answer["description"], "scratch");
-    assert_eq!(answer["inPlace"], true);
+    assert_eq!(answer["in_place"], true);
     assert_eq!(answer["state"], "loaded");
     assert!(
         dir.trash().read_dir().map(|d| d.count()).unwrap_or(0) == 0,

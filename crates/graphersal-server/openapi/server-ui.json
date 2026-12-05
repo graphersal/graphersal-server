@@ -252,7 +252,7 @@
       "post": {
         "operationId": "postLogout",
         "summary": "Browser logout",
-        "description": "Ends the browser session of the request's `gs_session` cookie (if any) and clears the cookie (`Max-Age=0`). `loggedOut: false`: there was no live session.",
+        "description": "Ends the browser session of the request's `gs_session` cookie (if any) and clears the cookie (`Max-Age=0`). `logged_out: false`: there was no live session.",
         "x-internal": true,
         "tags": [
           "session"
@@ -269,7 +269,7 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "loggedOut": {
+                    "logged_out": {
                       "type": "boolean"
                     }
                   }
@@ -293,7 +293,7 @@
       "post": {
         "operationId": "postLogoutDeprecated",
         "summary": "Browser logout (deprecated alias)",
-        "description": "**Deprecated alias** of `POST /api/ui/logout` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/ui/logout`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/ui/logout>; rel=\"successor-version\"`. Call `/api/ui/logout` instead.\n\nEnds the browser session of the request's `gs_session` cookie (if any) and clears the cookie (`Max-Age=0`). `loggedOut: false`: there was no live session.",
+        "description": "**Deprecated alias** of `POST /api/ui/logout` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/ui/logout`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/ui/logout>; rel=\"successor-version\"`. Call `/api/ui/logout` instead.\n\nEnds the browser session of the request's `gs_session` cookie (if any) and clears the cookie (`Max-Age=0`). `logged_out: false`: there was no live session.",
         "deprecated": true,
         "x-deprecated-since": "0.4.0",
         "x-replacement": "/api/ui/logout",
@@ -313,7 +313,7 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "loggedOut": {
+                    "logged_out": {
                       "type": "boolean"
                     }
                   }
@@ -531,7 +531,7 @@
       "post": {
         "operationId": "previewMcpProfile",
         "summary": "What an agent sees",
-        "description": "Runs graphersal-mcp's own `initialize`, `tools/list` and `resources/list` for a profile (absent: the name's effective one; null: the built-in one) on the database's context when it is loaded (else an empty graph), at a level (`read` or `write`), or for `/mcp` (`endpoint` `server`). With a `name` the answer's `directoryBlock` is the text \"Instructions for this database\" that `/mcp` gives a caller at that level after `use_graph` (the previewed profile in place of the name's own, or of the server default for `server`). Nothing is saved.",
+        "description": "Runs graphersal-mcp's own `initialize`, `tools/list` and `resources/list` for a profile (absent: the name's effective one; null: the built-in one) on the database's context when it is loaded (else an empty graph), at a level (`read` or `write`), or for `/mcp` (`endpoint` `server`). With a `name` the answer's `directory_block` is the text \"Instructions for this database\" that `/mcp` gives a caller at that level after `use_graph` (the previewed profile in place of the name's own, or of the server default for `server`). Nothing is saved.",
         "x-internal": true,
         "tags": [
           "mcp"
@@ -614,7 +614,7 @@
       "post": {
         "operationId": "previewMcpProfileDeprecated",
         "summary": "What an agent sees (deprecated alias)",
-        "description": "**Deprecated alias** of `POST /api/ui/admin/mcp/preview` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/ui/admin/mcp/preview`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/ui/admin/mcp/preview>; rel=\"successor-version\"`. Call `/api/ui/admin/mcp/preview` instead.\n\nRuns graphersal-mcp's own `initialize`, `tools/list` and `resources/list` for a profile (absent: the name's effective one; null: the built-in one) on the database's context when it is loaded (else an empty graph), at a level (`read` or `write`), or for `/mcp` (`endpoint` `server`). With a `name` the answer's `directoryBlock` is the text \"Instructions for this database\" that `/mcp` gives a caller at that level after `use_graph` (the previewed profile in place of the name's own, or of the server default for `server`). Nothing is saved.",
+        "description": "**Deprecated alias** of `POST /api/ui/admin/mcp/preview` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/ui/admin/mcp/preview`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/ui/admin/mcp/preview>; rel=\"successor-version\"`. Call `/api/ui/admin/mcp/preview` instead.\n\nRuns graphersal-mcp's own `initialize`, `tools/list` and `resources/list` for a profile (absent: the name's effective one; null: the built-in one) on the database's context when it is loaded (else an empty graph), at a level (`read` or `write`), or for `/mcp` (`endpoint` `server`). With a `name` the answer's `directory_block` is the text \"Instructions for this database\" that `/mcp` gives a caller at that level after `use_graph` (the previewed profile in place of the name's own, or of the server default for `server`). Nothing is saved.",
         "deprecated": true,
         "x-deprecated-since": "0.4.0",
         "x-replacement": "/api/ui/admin/mcp/preview",
@@ -909,10 +909,10 @@
               "base"
             ]
           },
-          "readOnly": {
+          "read_only": {
             "type": "boolean"
           },
-          "autoLoad": {
+          "auto_load": {
             "type": "boolean"
           },
           "description": {
@@ -935,38 +935,38 @@
           "model": {
             "type": "string"
           },
-          "aliasOf": {
+          "alias_of": {
             "type": "string"
           },
-          "sizeBytes": {
+          "size_bytes": {
             "type": "integer"
           },
-          "memoryBytes": {
+          "memory_bytes": {
             "type": [
               "integer",
               "null"
             ]
           },
-          "sharedMemoryBytes": {
+          "shared_memory_bytes": {
             "type": "integer"
           },
           "pooled": {
             "type": "boolean"
           },
-          "pooledBy": {
+          "pooled_by": {
             "type": "array",
             "items": {
               "type": "string"
             }
           },
-          "linkWarning": {
+          "link_warning": {
             "type": "string"
           },
           "revision": {
             "type": "string",
             "description": "Of its `database.toml`: send it with a settings change."
           },
-          "leftoverGrantsRemoved": {
+          "leftover_grants_removed": {
             "type": "integer",
             "description": "Grants left on a NEW name, removed first (absent when none)."
           }
@@ -1009,7 +1009,7 @@
           },
           "durability": {
             "type": "object",
-            "description": "The journal durability: `value` (database.toml's mode), `loaded`, `inEffect` (the mode the loaded Store was opened with, else null), `reloadNeeded`, `applies`, `maxIntervalMs`, `locked` (a base), `help`.",
+            "description": "The journal durability: `value` (database.toml's mode), `loaded`, `in_effect` (the mode the loaded Store was opened with, else null), `reload_needed`, `applies`, `max_interval_ms`, `locked` (a base), `help`.",
             "properties": {
               "value": {
                 "type": "string"
@@ -1017,19 +1017,19 @@
               "loaded": {
                 "type": "boolean"
               },
-              "inEffect": {
+              "in_effect": {
                 "type": [
                   "string",
                   "null"
                 ]
               },
-              "reloadNeeded": {
+              "reload_needed": {
                 "type": "boolean"
               },
               "applies": {
                 "type": "string"
               },
-              "maxIntervalMs": {
+              "max_interval_ms": {
                 "type": "integer"
               },
               "locked": {
@@ -1064,15 +1064,15 @@
           "store": {
             "type": "object"
           },
-          "storeError": {
+          "store_error": {
             "type": "string"
           },
           "recovery": {
             "type": "object"
           },
-          "serverDefaults": {
+          "server_defaults": {
             "type": "object",
-            "description": "What a new database starts with: `autoLoad`, `readOnly`, `durability`, `chunkBytes`, `damagePolicy` (`server.toml [defaults]`), `mcpExposeNew` (`mcp.toml`); or `{error}`."
+            "description": "What a new database starts with: `auto_load`, `read_only`, `durability`, `chunk_bytes`, `damage_policy` (`server.toml [defaults]`), `mcp_expose_new` (`mcp.toml`); or `{error}`."
           }
         },
         "required": [
@@ -1091,7 +1091,7 @@
           "instructions": {
             "type": "string"
           },
-          "directoryInstructions": {
+          "directory_instructions": {
             "type": "string"
           },
           "tools": {
@@ -1106,22 +1106,22 @@
               "type": "object"
             }
           },
-          "serverName": {
+          "server_name": {
             "type": "string"
           },
-          "serverTitle": {
+          "server_title": {
             "type": "string"
           },
           "version": {
             "type": "string"
           },
-          "answerLimitChars": {
+          "answer_limit_chars": {
             "type": "integer"
           },
-          "minAnswerChars": {
+          "min_answer_chars": {
             "type": "integer"
           },
-          "maxInstructionsChars": {
+          "max_instructions_chars": {
             "type": "integer"
           }
         }
@@ -1162,7 +1162,7 @@
               "write"
             ]
           },
-          "readOnly": {
+          "read_only": {
             "type": "boolean"
           },
           "loaded": {

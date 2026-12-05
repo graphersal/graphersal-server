@@ -374,7 +374,7 @@ try {
     Expect-Status 200
     Req POST /api/logout -Auth "" -Session (New-CookieSession $cookie)
     Expect-Status 200
-    Expect-Json loggedOut true
+    Expect-Json logged_out true
     Req GET /api/admin/databases -Auth "" -Session (New-CookieSession $cookie)
     Expect-Status 401
     Ok
@@ -395,7 +395,7 @@ try {
     Req GET /api/v1/info
     Expect-Status 200
     Expect-Json apiPaths.v1 /api/v1
-    Expect-Json openapiFiles.ui /openapi-ui.json
+    Expect-Json openapi_files.ui /openapi-ui.json
     Expect ((Header Deprecation) -eq "") "/api/v1/info is deprecated"
     Req GET /api/ui/admin/databases -Auth ""
     Expect-Status 404
@@ -464,7 +464,7 @@ try {
     Req POST /api/admin/databases -Json '{"name": "product", "role": "base"}'
     Expect-Status 201
     Expect-Json role base
-    Expect-Json readOnly true
+    Expect-Json read_only true
     Req POST /api/admin/databases -Json '{"name": "acme-l", "base": "product"}'
     Expect-Status 201
     Expect-Json kind layer
@@ -523,7 +523,7 @@ try {
         Expect-Json info.x-graphersal-database acme
     }
     Req GET /api/v1/info
-    Expect-Json databaseOpenapiFiles.admin "/db/{name}/openapi-admin.json"
+    Expect-Json database_openapi_files.admin "/db/{name}/openapi-admin.json"
     Ok
 
     $script:step = "console through the running server"
@@ -574,7 +574,7 @@ try {
     Expect-Status 404
     Req GET /api/admin/users/smokey
     Expect-Status 200
-    Expect-Json tokenLast4 $userToken.Substring(60, 4)
+    Expect-Json token_last4 $userToken.Substring(60, 4)
     $code = Run-Bin @("user", "list", "--dir", $dir) "users.out" "users.err"
     Expect ($code -eq 0) "user list: $(Text (W 'users.err'))"
     Expect ((Text (W "users.out")).Contains($userToken.Substring(60, 4))) "user list: $(Text (W 'users.out'))"
@@ -652,15 +652,15 @@ try {
     Ok
 
     $script:step = "read-only refuses a write"
-    Req PUT /api/admin/databases/acme/read-only -Json '{"readOnly": true}'
+    Req PUT /api/admin/databases/acme/read-only -Json '{"read_only": true}'
     Expect-Status 200
-    Expect-Json readOnly true
+    Expect-Json read_only true
     Req POST /db/acme/api/execute -Json '{"script": "g.add_v(\"person\").iterate()"}'
     Expect (-not ($script:Status -eq 200 -and (J ok) -eq "true")) "a write on a read-only database succeeded"
     Expect-BodyContains "read-only"
-    Req PUT /api/admin/databases/acme/read-only -Json '{"readOnly": false}'
+    Req PUT /api/admin/databases/acme/read-only -Json '{"read_only": false}'
     Expect-Status 200
-    Expect-Json readOnly false
+    Expect-Json read_only false
     Execute acme 'g.v().has_label("person").count().next()'
     Expect ($script:Result -eq "1") "acme counts $($script:Result) after the refused write"
     Ok
@@ -670,14 +670,14 @@ try {
     Expect-Status 200
     Expect-Json name acme
     Expect-Json database.state loaded
-    Expect-Json store.damagePolicy maintenance
+    Expect-Json store.damage_policy maintenance
     Expect-Json limits.loaded true
     $rev = J revision
     Expect ((Header ETag) -ceq "`"$rev`"") "ETag $(Header ETag), revision $rev"
     Req PUT /api/admin/databases/acme/settings -Json "{`"description`": `"smoke settings`", `"revision`": `"$rev`"}"
     Expect-Status 200
     Expect-Json database.description "smoke settings"
-    Req PUT /api/admin/databases/acme/settings -Json "{`"autoLoad`": true, `"revision`": `"$rev`"}"
+    Req PUT /api/admin/databases/acme/settings -Json "{`"auto_load`": true, `"revision`": `"$rev`"}"
     Expect-Status 409
     Expect-Json help "changed by someone else: reload"
     Req PUT /api/admin/databases/acme/settings -Json '{"limits": {"max_operations": -1}}'
@@ -775,7 +775,7 @@ try {
     Ok
 
     $script:step = "server backup (API download) restored into a new directory"
-    Req GET "/api/admin/server-backup?withDatabases=1" -OutFile (W "server-backup.zip")
+    Req GET "/api/admin/server-backup?with_databases=1" -OutFile (W "server-backup.zip")
     Expect-Status 200
     Expect ((Header X-Graphersal-Server-Backup) -ceq "with-databases") "X-Graphersal-Server-Backup: $(Header X-Graphersal-Server-Backup)"
     Expect ((Get-Item (W "server-backup.zip")).Length -gt 0) "empty server backup"
@@ -828,7 +828,7 @@ try {
     Req POST /api/admin/databases/acme-restored/promote
     Expect-Status 200
     Expect-Json role base
-    Expect-Json readOnly true
+    Expect-Json read_only true
     Req POST /api/admin/databases -Json '{"name": "restored-l", "base": "acme-restored"}'
     Expect-Status 201
     Load restored-l
@@ -840,7 +840,7 @@ try {
     Req POST "/api/admin/import?name=acme-base&role=base" -InFile (W "acme.gsnap")
     Expect-Status 201
     Expect-Json role base
-    Expect-Json readOnly true
+    Expect-Json read_only true
     Ok
 
     $script:step = "models list"
@@ -896,20 +896,20 @@ try {
     Ok
 
     $script:step = "a database created with a shared model, a model attached as the default"
-    Req POST /api/admin/databases -Json '{"name": "kb-model", "models": ["smoke/tiny"], "defaultModel": "smoke/tiny"}'
+    Req POST /api/admin/databases -Json '{"name": "kb-model", "models": ["smoke/tiny"], "default_model": "smoke/tiny"}'
     Expect-Status 201
     Req GET /api/admin/databases/kb-model/settings
-    Expect-Json store.defaultModel smoke/tiny
+    Expect-Json store.default_model smoke/tiny
     Req POST /api/admin/databases -Json '{"name": "kb-attach"}'
     Expect-Status 201
     Req POST /api/admin/databases/kb-attach/models -Json '{"repo": "smoke/tiny", "default": true}'
     Expect-Status 200
     Expect-Json attached true
-    Expect-Json defaultModel smoke/tiny
+    Expect-Json default_model smoke/tiny
     Req POST /api/admin/databases/kb-attach/models -Json '{"repo": "smoke/none"}'
     Expect-Status 404
     Req GET /api/admin/databases/kb-attach/settings
-    Expect-Json store.defaultModel smoke/tiny
+    Expect-Json store.default_model smoke/tiny
     Ok
 
     $script:step = "a local stand-in for Hugging Face (the restarted server downloads from it)"
@@ -1151,11 +1151,11 @@ try {
     for ($i = 0; $i -lt 300; $i++) {
         $null = Run-Bin @("status", "--dir", $dir, "--json") "status.json" "status.err"
         try { $status = (Text (W "status.json")) | ConvertFrom-Json } catch { $status = $null }
-        if ((Get-J $status server.uncleanShutdown.done) -eq "true") { $done = $true; break }
+        if ((Get-J $status server.unclean_shutdown.done) -eq "true") { $done = $true; break }
         Start-Sleep -Milliseconds 200
     }
     Expect $done "the unclean-shutdown check did not end: $(Text (W 'status.json'))"
-    $outcome = Get-J $status server.uncleanShutdown.databases.0.outcome
+    $outcome = Get-J $status server.unclean_shutdown.databases.0.outcome
     Expect ($outcome -eq "ok") "crashy was not checked ok: $(Text (W 'status.json'))"
     $code = Run-Bin @("db", "verify", "--all", "--dir", $dir) "verify.out" "verify.err"
     Expect ($code -eq 0) "db verify --all: $(Text (W 'verify.out')) $(Text (W 'verify.err'))"

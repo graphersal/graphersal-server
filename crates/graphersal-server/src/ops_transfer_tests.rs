@@ -623,7 +623,7 @@ fn backup_restore_and_export_over_http() {
     assert_eq!(entry["name"], "acme-r");
     assert_eq!(entry["state"], "unloaded");
     assert_eq!(
-        entry["restoredFrom"],
+        entry["restored_from"],
         json!({"database": "acme", "backup": name})
     );
     assert_eq!(entry["replaced"], false);

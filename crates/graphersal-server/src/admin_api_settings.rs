@@ -6,43 +6,43 @@
 //! | Method | Path | Body | Answer |
 //! |---|---|---|---|
 //! | GET | `databases/<name>/settings` | | `200` the settings (below; `<name>` may be an alias; `ETag` = `revision`) |
-//! | PUT | `databases/<name>/settings` | `{"description"?: text, "readOnly"?: bool, "autoLoad"?: bool, "durability"?: "every-commit" \| "os" \| "interval-<ms>", "limits"?: {key: n \| null}, "revision"?}` | `200` the settings + `"changed": [field...]` |
+//! | PUT | `databases/<name>/settings` | `{"description"?: text, "read_only"?: bool, "auto_load"?: bool, "durability"?: "every-commit" \| "os" \| "interval-<ms>", "limits"?: {key: n \| null}, "revision"?}` | `200` the settings + `"changed": [field...]` |
 //!
 //! The settings: `name` (the real name), `requested` (the alias asked for, else absent),
 //! `revision` (of its `database.toml`), `database` (the listing row: state, kind, role, base,
 //! readOnly, autoLoad, description, created, sizeBytes, memoryBytes, ...), `aliases` (the
 //! aliases naming it), `layers` (a base: the layers over it), `limits` (`loaded`,
-//! `reloadNeeded` (loaded and the limits in effect differ from what the files say: a hand edit
+//! `reload_needed` (loaded and the limits in effect differ from what the files say: a hand edit
 //! not applied yet; the next change through the server or the next load applies it),
-//! `applies` (when a change applies), `serverError` (a `server.toml` that cannot be read, else
+//! `applies` (when a change applies), `server_error` (a `server.toml` that cannot be read, else
 //! `null`), `keys`: one row per key of `[limits.query]`: `key`, `override` (the database's
 //! own value or `null`), `server` (`server.toml`'s or `null`), `effective` (what the files say
-//! now: what a change applies and the next load uses), `source` (`database` | `server` | `none`), `inEffect` (only when loaded: what the
+//! now: what a change applies and the next load uses), `source` (`database` | `server` | `none`), `in_effect` (only when loaded: what the
 //! running session uses)), `durability` (S3, `crate::durability`: `value` (the file's mode,
-//! `every-commit` when unset), `loaded`, `inEffect` (the mode the loaded Store was opened with,
-//! else `null`; a base: `null`), `reloadNeeded` (loaded and `inEffect` differs from `value`: a
-//! change applies at the next load), `applies` (text), `maxIntervalMs` (3600000), `locked`
-//! (a base: only the default), `help` (a base's text, else `null`)), `mcp` (the MCP state's `enabled`, `endpointBuilt`, `serving`,
+//! `every-commit` when unset), `loaded`, `in_effect` (the mode the loaded Store was opened with,
+//! else `null`; a base: `null`), `reload_needed` (loaded and `in_effect` differs from `value`: a
+//! change applies at the next load), `applies` (text), `max_interval_ms` (3600000), `locked`
+//! (a base: only the default), `help` (a base's text, else `null`)), `mcp` (the MCP state's `enabled`, `endpoint_built`, `serving`,
 //! `revision` and `names`: the MCP rows of the database and its aliases; or `{"error"}`),
 //! `grants` (`{"subject", "database", "level", "via": "database" | "alias" | "all"}`: the
 //! grants on its name, on an alias naming it and on `*`), `admins` (the users with the admin
 //! role: they reach every database), `backups` (`count`, `bytes`, `latest`: a backup row or
 //! `null`), `store` (the Store's creation parameters and position from the engine's
-//! `Store::inspect`: `storeId`, `graphId`, `damagePolicy`, `chunkBytes`, `createdAt`,
-//! `formatVersion`, `backend`, `commitSeq`, `lastCommitAt`, `layerBase`, `snapshots`,
-//! `walBytes`, `clean`, `models` (the repositories of the embedding models its catalog holds),
-//! `defaultModel` (the default one's repository or `null`); read-only) or `storeError`, and `recovery` (round 3 B-CRASH:
+//! `Store::inspect`: `store_id`, `graph_id`, `damage_policy`, `chunk_bytes`, `created_at`,
+//! `format_version`, `backend`, `commit_seq`, `last_commit_at`, `layer_base`, `snapshots`,
+//! `wal_bytes`, `clean`, `models` (the repositories of the embedding models its catalog holds),
+//! `default_model` (the default one's repository or `null`); read-only) or `store_error`, and `recovery` (round 3 B-CRASH:
 //! `maintenance` (bool), `damage` (the damage report of a database in maintenance, else
-//! `null`), `needsModel` (B-VERIFY: the missing model's repository of a `needs-model`
-//! database, else `null`), `lastVerify` (B-VERIFY: `null` = never verified, or the last verify
-//! kept in `databases/<name>/verify.json`: `version`, `atMs`, `verdict` (`ok` | `needs-model`
-//! | `damaged` | `failed`), `how`, `problemCount`, `problems` (at most 100, the verify result's
-//! problem objects), `modelsMissing`, `error` (`failed`), `headline` (in words)), `help` (in
-//! maintenance: repair or restore), `uncleanShutdown` (`null`, or
-//! `{"detectedAtMs", "previousPid", "check"}` when the last unclean shutdown's check covered
-//! this database: `check` = its `DatabaseCheck`, `crate::recovery`)), and `serverDefaults`
-//! (round 4 B-SETTINGS: what a NEW database starts with: `autoLoad`, `readOnly`, `durability`, `chunkBytes`,
-//! `damagePolicy` (`server.toml [defaults]`), `mcpExposeNew` (`mcp.toml`); or `{"error"}`).
+//! `null`), `needs_model` (B-VERIFY: the missing model's repository of a `needs-model`
+//! database, else `null`), `last_verify` (B-VERIFY: `null` = never verified, or the last verify
+//! kept in `databases/<name>/verify.json`: `version`, `at`, `verdict` (`ok` | `needs-model`
+//! | `damaged` | `failed`), `how`, `problem_count`, `problems` (at most 100, the verify result's
+//! problem objects), `models_missing`, `error` (`failed`), `headline` (in words)), `help` (in
+//! maintenance: repair or restore), `unclean_shutdown` (`null`, or
+//! `{"detected_at", "previous_pid", "check"}` when the last unclean shutdown's check covered
+//! this database: `check` = its `DatabaseCheck`, `crate::recovery`)), and `server_defaults`
+//! (round 4 B-SETTINGS: what a NEW database starts with: `auto_load`, `read_only`, `durability`, `chunk_bytes`,
+//! `damage_policy` (`server.toml [defaults]`), `mcp_expose_new` (`mcp.toml`); or `{"error"}`).
 //!
 //! A change takes the real name (an alias is `404` with a help naming the database). Each
 //! field is optional, at least one is given; `limits` sets a key to a whole number
@@ -74,7 +74,7 @@ use crate::settings::{
 
 /// `PUT databases/<name>/settings`.
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
 struct ChangeBody {
     #[serde(default)]
     description: Option<String>,
@@ -189,10 +189,10 @@ fn changed_fields(change: &SettingsChange) -> Vec<String> {
         out.push("description".to_string());
     }
     if change.read_only.is_some() {
-        out.push("readOnly".to_string());
+        out.push("read_only".to_string());
     }
     if change.auto_load.is_some() {
-        out.push("autoLoad".to_string());
+        out.push("auto_load".to_string());
     }
     if change.durability.is_some() {
         out.push("durability".to_string());
@@ -248,42 +248,42 @@ pub(crate) fn view(admin: &Admin, name: &str) -> Option<Value> {
     match admin.store_facts(&entry) {
         Ok(facts) => {
             out["store"] = json!({
-                "storeId": facts.store_id,
-                "graphId": facts.graph_id,
-                "damagePolicy": facts.damage_policy,
-                "chunkBytes": facts.chunk_bytes,
-                "createdAt": facts.created_at,
-                "formatVersion": facts.format_version,
+                "store_id": facts.store_id,
+                "graph_id": facts.graph_id,
+                "damage_policy": facts.damage_policy,
+                "chunk_bytes": facts.chunk_bytes,
+                "created_at": facts.created_at,
+                "format_version": facts.format_version,
                 "backend": facts.backend,
-                "commitSeq": facts.commit_seq,
-                "lastCommitAt": facts.last_commit_at,
-                "layerBase": facts.layer_base,
+                "commit_seq": facts.commit_seq,
+                "last_commit_at": facts.last_commit_at,
+                "layer_base": facts.layer_base,
                 "snapshots": facts.snapshots,
-                "walBytes": facts.wal_bytes,
+                "wal_bytes": facts.wal_bytes,
                 "clean": facts.clean,
                 "models": facts.models,
-                "defaultModel": facts.default_model,
+                "default_model": facts.default_model,
             });
         }
-        Err(reason) => out["storeError"] = json!(reason),
+        Err(reason) => out["store_error"] = json!(reason),
     }
     out["recovery"] = recovery_json(admin, &entry);
-    out["serverDefaults"] = server_defaults_json(admin);
+    out["server_defaults"] = server_defaults_json(admin);
     Some(out)
 }
 
-/// The `serverDefaults` of the settings (module docs): what a NEW database starts with
+/// The `server_defaults` of the settings (module docs): what a NEW database starts with
 /// (`server.toml`'s `[defaults]` and `mcp.toml`'s `expose_new`), shown beside the database's
 /// own values; `{"error"}` when `server.toml` cannot be read.
 fn server_defaults_json(admin: &Admin) -> Value {
     match admin.registry().dir().load_config() {
         Ok(config) => json!({
-            "autoLoad": config.defaults.auto_load,
-            "readOnly": config.defaults.read_only,
+            "auto_load": config.defaults.auto_load,
+            "read_only": config.defaults.read_only,
             "durability": config.defaults.durability.as_text(),
-            "chunkBytes": config.defaults.chunk_bytes,
-            "damagePolicy": config.damage_policy().map(|p| p.name().to_string()).ok(),
-            "mcpExposeNew": admin.mcp_control().ok().map(|c| c.settings().expose_new),
+            "chunk_bytes": config.defaults.chunk_bytes,
+            "damage_policy": config.damage_policy().map(|p| p.name().to_string()).ok(),
+            "mcp_expose_new": admin.mcp_control().ok().map(|c| c.settings().expose_new),
         }),
         Err(err) => json!({ "error": err.to_string() }),
     }
@@ -311,15 +311,15 @@ fn recovery_json(admin: &Admin, entry: &DatabaseEntry) -> Value {
     let mut out = json!({
         "maintenance": damage.is_some(),
         "damage": damage,
-        "needsModel": needs_model,
-        "lastVerify": last.as_ref().map(|last| {
-            let mut value = serde_json::to_value(last).unwrap_or(Value::Null);
+        "needs_model": needs_model,
+        "last_verify": last.as_ref().map(|last| {
+            let mut value = crate::wire::snake_keys(serde_json::to_value(last).unwrap_or(Value::Null));
             value["headline"] = json!(last.headline());
             value
         }),
-        "uncleanShutdown": check.map(|check| json!({
-            "detectedAtMs": unclean["detectedAtMs"],
-            "previousPid": unclean["previousPid"],
+        "unclean_shutdown": check.map(|check| json!({
+            "detected_at": unclean["detected_at"],
+            "previous_pid": unclean["previous_pid"],
             "check": check,
         })),
     });
@@ -346,10 +346,10 @@ fn durability_json(admin: &Admin, entry: &DatabaseEntry) -> Value {
     json!({
         "value": value.as_text(),
         "loaded": in_effect.is_some(),
-        "inEffect": in_effect.map(|mode| mode.as_text()),
-        "reloadNeeded": in_effect.is_some_and(|now| now != value),
+        "in_effect": in_effect.map(|mode| mode.as_text()),
+        "reload_needed": in_effect.is_some_and(|now| now != value),
         "applies": DURABILITY_APPLY_TEXT,
-        "maxIntervalMs": MAX_INTERVAL_MS,
+        "max_interval_ms": MAX_INTERVAL_MS,
         "locked": base,
         "help": base.then_some(BASE_DURABILITY_TEXT),
     })
@@ -387,16 +387,16 @@ fn limits_json(admin: &Admin, entry: &DatabaseEntry) -> Value {
                 "source": source,
             });
             if let Some(in_effect) = &in_effect {
-                row["inEffect"] = json!(in_effect.get(key).flatten());
+                row["in_effect"] = json!(in_effect.get(key).flatten());
             }
             row
         })
         .collect();
     json!({
         "loaded": in_effect.is_some(),
-        "reloadNeeded": in_effect.as_ref().is_some_and(|now| *now != effective),
+        "reload_needed": in_effect.as_ref().is_some_and(|now| *now != effective),
         "applies": LIMITS_APPLY_TEXT,
-        "serverError": server_error,
+        "server_error": server_error,
         "keys": keys,
     })
 }
@@ -419,7 +419,7 @@ fn mcp_json(admin: &Admin, real: &str, aliases: &[String]) -> Value {
                 .unwrap_or_default();
             json!({
                 "enabled": state["enabled"],
-                "endpointBuilt": state["endpointBuilt"],
+                "endpoint_built": state["endpoint_built"],
                 "serving": state["serving"],
                 "revision": state["revision"],
                 "names": names,

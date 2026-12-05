@@ -2,12 +2,11 @@
   "server": "graphersal-server",
   "protocol": "graphersal/1",
   "dev": false,
-  "experimental": true,
   "openapi": "/openapi.json",
-  "openapiFiles": { "server": "/openapi.json", "ui": "/openapi-ui.json" },
+  "openapi_files": { "server": "/openapi.json", "ui": "/openapi-ui.json" },
   "apiPaths": { "v1": "/api/v1", "ui": "/api/ui" },
-  "databaseOpenapi": "/db/{name}/openapi.json",
-  "databaseOpenapiFiles": {
+  "database_openapi": "/db/{name}/openapi.json",
+  "database_openapi_files": {
     "data": "/db/{name}/openapi.json",
     "admin": "/db/{name}/openapi-admin.json",
     "ui": "/db/{name}/openapi-ui.json"

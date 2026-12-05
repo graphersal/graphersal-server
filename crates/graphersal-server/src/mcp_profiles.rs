@@ -172,7 +172,7 @@ pub(crate) fn inline_from_disk(profile: &mut Value, config_path: &Path) -> Resul
 
 /// The tools a profile names in `tools.include` that only a writer gets: the reasons a reader
 /// sees fewer tools than the profile names. `read_tools`: the names offered to a reader
-/// ([`builtin`]'s `readOnly` listing).
+/// ([`builtin`]'s `read_only` listing).
 fn writing_tools_named(profile: &Value, read_tools: &[String]) -> Vec<String> {
     profile
         .pointer("/tools/include")
@@ -462,11 +462,11 @@ fn builtin_tools() -> &'static [BuiltinTool] {
 const OPT_IN_TOOLS: [&str; 1] = ["usage_statistics"];
 
 /// The built-in texts and limits a profile starts from (`GET /api/admin/mcp/builtin`):
-/// `instructions` (graphersal-mcp's built-in text), `directoryInstructions` (what `/mcp` puts
+/// `instructions` (graphersal-mcp's built-in text), `directory_instructions` (what `/mcp` puts
 /// before it), `tools` (`[{name, title, description, readDescription (null: not offered to a
 /// reader), writes, default}]`), `resources` (`[{name, title, description, uri}]`),
-/// `serverName`, `serverTitle`, `answerLimitChars` (the default), `minAnswerChars`,
-/// `maxInstructionsChars`, `version` (graphersal-mcp's).
+/// `server_name`, `server_title`, `answer_limit_chars` (the default), `min_answer_chars`,
+/// `max_instructions_chars`, `version` (graphersal-mcp's).
 pub(crate) fn builtin() -> Value {
     static BUILTIN: OnceLock<Value> = OnceLock::new();
     BUILTIN
@@ -485,7 +485,7 @@ pub(crate) fn builtin() -> Value {
                         "name": t.name,
                         "title": t.title,
                         "description": t.description,
-                        "readDescription": t.read_description,
+                        "read_description": t.read_description,
                         "writes": t.writes,
                         "default": t.default,
                     })
@@ -506,15 +506,15 @@ pub(crate) fn builtin() -> Value {
                 .collect();
             json!({
                 "instructions": base,
-                "directoryInstructions": prefix,
+                "directory_instructions": prefix,
                 "tools": tools,
                 "resources": resources,
-                "serverName": directory["serverInfo"]["name"],
-                "serverTitle": directory["serverInfo"]["title"],
+                "server_name": directory["serverInfo"]["name"],
+                "server_title": directory["serverInfo"]["title"],
                 "version": directory["serverInfo"]["version"],
-                "answerLimitChars": Profile::new(false).max_chars(),
-                "minAnswerChars": MIN_ANSWER_CHARS,
-                "maxInstructionsChars": MAX_INSTRUCTIONS_CHARS,
+                "answer_limit_chars": Profile::new(false).max_chars(),
+                "min_answer_chars": MIN_ANSWER_CHARS,
+                "max_instructions_chars": MAX_INSTRUCTIONS_CHARS,
             })
         })
         .clone()
@@ -630,16 +630,16 @@ mod tests {
         assert_eq!(find("gql")["default"], true);
         assert_eq!(find("usage_statistics")["default"], false);
         assert_eq!(find("set_schema")["writes"], true);
-        assert!(find("set_schema")["readDescription"].is_null());
-        assert!(find("gql")["readDescription"].is_string());
+        assert!(find("set_schema")["read_description"].is_null());
+        assert!(find("gql")["read_description"].is_string());
         assert_ne!(
             find("query")["description"],
-            find("query")["readDescription"]
+            find("query")["read_description"]
         );
         assert!(tools.iter().all(|t| t["name"] != "list_graphs"));
         assert_eq!(builtin["resources"].as_array().unwrap().len(), 7);
         assert!(
-            builtin["directoryInstructions"]
+            builtin["directory_instructions"]
                 .as_str()
                 .unwrap()
                 .contains("use_graph")

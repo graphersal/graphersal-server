@@ -33,12 +33,16 @@
 //!   routes `409`, the read-only MCP profile); the database's own mode still applies in its
 //!   context. `/db/<name>` redirects to `/db/<name>/`; `409` for a database that is not
 //!   loaded.
-//! - `GET /api/info`: the server's identity, its UI profile (`uiProfile`) and the principal
-//!   (`principal {id, kind, admin}`); for anonymous only what the login page needs (`server`,
-//!   `protocol`, `dev`, `experimental`, `uiProfile`, `principal`, `login: "/"`); everyone gets
-//!   `openapi` (`/openapi.json`), `openapiFiles` (`{server, ui}`), `apiPaths` (`{v1, ui}`),
-//!   `databaseOpenapi` (`/db/{name}/openapi.json`) and `databaseOpenapiFiles` (`{data, admin,
-//!   ui}`: the path templates of a database's three descriptions).
+//! - `GET /api/info`: the server's identity, its `version` and the pinned engine's
+//!   (`engine_version`), its UI profile (`uiProfile`) and the principal (`principal {id, kind,
+//!   admin}`); for anonymous only what the login page needs (`server`, `protocol`, `dev`,
+//!   `uiProfile`, `principal`, `login: "/"`) and the two versions unless `server.toml [http]
+//!   show_version_to_anonymous = false`; everyone gets `openapi` (`/openapi.json`),
+//!   `openapi_files` (`{server, ui}`), `apiPaths` (`{v1, ui}`), `database_openapi`
+//!   (`/db/{name}/openapi.json`) and `database_openapi_files` (`{data, admin, ui}`: the path
+//!   templates of a database's three descriptions). `uiProfile`, `apiPaths` and `uploadBytes`
+//!   keep their camelCase names until the engine's playground (which reads them) moves to
+//!   snake_case with the next engine minor.
 //! - `GET /openapi.json` (also `/api/v1/openapi.json`) and `GET /openapi-ui.json` (also
 //!   `/api/ui/openapi.json`): the server's own OpenAPI descriptions, the public one and the
 //!   UI's, both public (before authentication, like the UI files); `GET /db/<name>/openapi.json`,
@@ -335,6 +339,18 @@ impl Router {
             .map_or(crate::config::DEFAULT_UPLOAD_BYTES, |config| {
                 config.limits.upload_bytes
             })
+    }
+
+    /// Whether anonymous callers see the versions in `GET /api/info` (`server.toml [http]
+    /// show_version_to_anonymous`, applied at once by a settings change; default `true`).
+    pub(crate) fn show_version_to_anonymous(&self) -> bool {
+        if let Some(live) = self.loader.get().and_then(|loader| loader.live_config()) {
+            return live.show_version_to_anonymous();
+        }
+        self.loader
+            .get()
+            .and_then(|loader| loader.registry().dir().load_config().ok())
+            .is_none_or(|config| config.http.show_version_to_anonymous)
     }
 
     /// Whether a request to `path` with `headers` may run without credentials, so its body
@@ -813,7 +829,7 @@ impl Router {
     fn info_for(&self, loader: &Loader, principal: &Principal) -> Result<Response, HttpError> {
         let view = crate::ui_assets::View::of(principal);
         let mut answer = if principal.is_anonymous() {
-            anonymous_info()?
+            anonymous_info(self.show_version_to_anonymous())?
         } else {
             info_value(
                 self.upload_limit(),
@@ -1023,7 +1039,7 @@ fn login(access: &Access, modes: &Modes, request: &mut Request<'_>) -> Result<Re
 }
 
 /// `POST /api/logout`: the browser session of the request's cookie ends (if any) and the cookie
-/// is cleared; `{"loggedOut": bool}` (`false`: there was no live session).
+/// is cleared; `{"logged_out": bool}` (`false`: there was no live session).
 fn logout(access: &Access, modes: &Modes, request: &Request<'_>) -> Result<Response, HttpError> {
     let ended = match crate::access::cookie(request, SESSION_COOKIE) {
         Some(id) => access.logout(id).map_err(|err| {
@@ -1032,7 +1048,7 @@ fn logout(access: &Access, modes: &Modes, request: &Request<'_>) -> Result<Respo
         })?,
         None => false,
     };
-    Ok(Response::json(200, &json!({ "loggedOut": ended }))
+    Ok(Response::json(200, &json!({ "logged_out": ended }))
         .with_header("Set-Cookie", &modes.cleared_session_cookie()))
 }
 
@@ -1134,38 +1150,43 @@ fn info_value(
             "protocol": graphersal_serve::PROTOCOL,
             "dev": false,
             "version": env!("CARGO_PKG_VERSION"),
-            "experimental": true,
+            "engine_version": crate::openapi::engine_version(),
             "uploadBytes": upload_bytes,
             "mcp": mcp,
             "uiProfile": profile,
             "openapi": crate::openapi::SERVER_SPEC_PATH,
-            "openapiFiles": openapi_files(),
+            "openapi_files": openapi_files(),
             "apiPaths": api_paths(),
-            "databaseOpenapi": crate::openapi::DATABASE_SPEC_TEMPLATE,
-            "databaseOpenapiFiles": crate::openapi::database_files_json("{name}"),
+            "database_openapi": crate::openapi::DATABASE_SPEC_TEMPLATE,
+            "database_openapi_files": crate::openapi::database_files_json("{name}"),
     }))
 }
 
 /// `GET /api/info` for anonymous: only what the login page needs (the playground at the root
 /// takes the answer as its engine's by `protocol` and shows `uiProfile`; `login` names the
-/// login page); the router adds the principal.
-fn anonymous_info() -> Result<serde_json::Value, HttpError> {
-    Ok(json!({
+/// login page), and `version` and `engine_version` when `show_version` (`[http]
+/// show_version_to_anonymous`, default `true`); the router adds the principal.
+fn anonymous_info(show_version: bool) -> Result<serde_json::Value, HttpError> {
+    let mut answer = json!({
         "server": SERVER_NAME,
         "protocol": graphersal_serve::PROTOCOL,
         "dev": false,
-        "experimental": true,
         "uiProfile": ui_profile(crate::ui_assets::View::Anonymous)?,
         "login": LOGIN_PAGE,
         "openapi": crate::openapi::SERVER_SPEC_PATH,
-        "openapiFiles": openapi_files(),
+        "openapi_files": openapi_files(),
         "apiPaths": api_paths(),
-        "databaseOpenapi": crate::openapi::DATABASE_SPEC_TEMPLATE,
-        "databaseOpenapiFiles": crate::openapi::database_files_json("{name}"),
-    }))
+        "database_openapi": crate::openapi::DATABASE_SPEC_TEMPLATE,
+        "database_openapi_files": crate::openapi::database_files_json("{name}"),
+    });
+    if show_version {
+        answer["version"] = json!(env!("CARGO_PKG_VERSION"));
+        answer["engine_version"] = json!(crate::openapi::engine_version());
+    }
+    Ok(answer)
 }
 
-/// `GET /api/info` `openapiFiles`: the paths of the server's two OpenAPI descriptions, the
+/// `GET /api/info` `openapi_files`: the paths of the server's two OpenAPI descriptions, the
 /// public one (`server`) and the UI's (`ui`, not a public API).
 fn openapi_files() -> serde_json::Value {
     json!({
@@ -1335,7 +1356,16 @@ mod tests {
             .collect();
         rest.sort_unstable();
         // The fields the fixture leaves out vary per server (the node test adds the profile).
-        assert_eq!(rest, ["mcp", "uiProfile", "uploadBytes", "version"]);
+        assert_eq!(
+            rest,
+            [
+                "engine_version",
+                "mcp",
+                "uiProfile",
+                "uploadBytes",
+                "version"
+            ]
+        );
     }
 
     #[test]
@@ -1354,7 +1384,13 @@ mod tests {
         assert_eq!(info["protocol"], "graphersal/1");
         assert_eq!(info["dev"], false);
         assert!(info.get("product").is_none());
-        assert_eq!(info["experimental"], true);
+        assert!(info.get("experimental").is_none(), "0.5.0 drops it");
+        assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
+        assert!(
+            info["engine_version"]
+                .as_str()
+                .is_some_and(|v| !v.is_empty())
+        );
         assert_eq!(info["uiProfile"]["name"], "server");
         assert_eq!(info["uiProfile"]["version"], env!("CARGO_PKG_VERSION"));
         let landing = get(&router, "/", Some("127.0.0.1:8484"));

@@ -699,7 +699,7 @@ download`, [Add a model](guide/models.md#add-a-model)); the help lists the ones 
 
 ## Model blobs are copied, not linked
 
-A `linkWarning` in a model's or database's row, and a warning in the log: the file system
+A `link_warning` in a model's or database's row, and a warning in the log: the file system
 refuses hard links (another file system, FAT/exFAT, most SMB shares, FUSE mounts), so the model
 blob was copied. Correct, but no disk saving. Keep `models/` and `databases/` on one file system
 that supports hard links.

@@ -5,8 +5,8 @@
 //! | Method | Path | Body | Answer |
 //! |---|---|---|---|
 //! | GET | `mcp` | | `200` the MCP state (below; + `ETag`) |
-//! | PUT | `mcp` | `{"enabled"?: bool, "exposeNew"?: bool, "revision"?}` (at least one) | `200` the MCP state |
-//! | PUT | `mcp/databases/<name>` | `{"exposed"?: bool, "readOnly"?: bool, "revision"?}` | `200` the MCP state + `"changed": {"name", "exposed", "readOnly"}` |
+//! | PUT | `mcp` | `{"enabled"?: bool, "expose_new"?: bool, "revision"?}` (at least one) | `200` the MCP state |
+//! | PUT | `mcp/databases/<name>` | `{"exposed"?: bool, "read_only"?: bool, "revision"?}` | `200` the MCP state + `"changed": {"name", "exposed", "read_only"}` |
 //! | GET | `mcp/builtin` | | `200` the built-in texts a profile starts from ([`crate::mcp_profiles::builtin`]) |
 //! | GET | `mcp/profile` | | `200` the profile view of the server default profile (below; + `ETag`) |
 //! | PUT | `mcp/profile` | `{"profile": {...}, "revision"?}` | `200` the profile view + `"changed": true` |
@@ -18,8 +18,8 @@
 //! server default), `kind` (`default` | `database` | `alias` | `missing`), `target` (an alias's
 //! database), `profile` (the name's own, or null), `source` (`own` | `database` | `default` |
 //! `builtin`: where the profile that applies comes from), `effective` (that profile, null =
-//! built-in), `endpoint`, `readOnly` (MCP serves it read-only whatever the grant: a base, the
-//! read-only flag, MCP read-only), `loaded`, `savedQueries` (`[{name, folder, description,
+//! built-in), `endpoint`, `read_only` (MCP serves it read-only whatever the grant: a base, the
+//! read-only flag, MCP read-only), `loaded`, `saved_queries` (`[{name, folder, description,
 //! writes}]` of a loaded database, else null), `warnings` (writing tools a reader never gets,
 //! `saved_query_tools` on `/mcp`), `revision` (of `mcp.toml`, shared with the switches). A
 //! refused profile is `400 {"error": "the MCP profile is not valid: <graphersal-mcp's
@@ -28,35 +28,35 @@
 //! database's context when it is loaded (else an empty graph), at `level` (default `write`;
 //! a read-only database is read for everyone) or for `/mcp` (`endpoint` `server`, the default
 //! without `name`): `{instructions, serverInfo, tools, resources, endpoint, name, level,
-//! readOnly, loaded, source, notes, warnings, directoryBlock}`. `directoryBlock` (with a
+//! readOnly, loaded, source, notes, warnings, directoryBlock}`. `directory_block` (with a
 //! `name`, else null) is the text "Instructions for this database" that `/mcp` gives a caller
 //! at `level` for that name after `use_graph` ([`crate::mcp_guidance`]), with the previewed
 //! profile in place: the name's own (`endpoint` `database`) or the server default (`server`).
 //!
-//! The MCP state: `enabled` (the switch of `mcp.toml`), `exposeNew` (whether a new database
+//! The MCP state: `enabled` (the switch of `mcp.toml`), `expose_new` (whether a new database
 //! or alias is offered to MCP when its creator does not say; `mcp.toml`'s `expose_new`,
-//! default `false`), `endpointBuilt` (`server.toml [mcp]
+//! default `false`), `endpoint_built` (`server.toml [mcp]
 //! enabled`: `false` = no MCP endpoint at all until a restart with it on), `serving`
 //! (`enabled && endpointBuilt`), `online` (a running server answered; offline the statistics
-//! are `null`), `endpoint` (`/mcp`), `maxSessions`, `revision` (of the settings), `databases`
+//! are `null`), `endpoint` (`/mcp`), `max_sessions`, `revision` (of the settings), `databases`
 //! (every database and alias, and every name with settings that names nothing now: `name`,
 //! `kind` (`database` | `alias` | `missing`), `target` (an alias's database), `exposed` and
-//! `readOnly` (the name's own settings), `effectiveExposed` (the name and its database
-//! exposed), `effectiveReadOnly` (MCP read-only on the name or its database, or the
-//! database's own mode: its read-only flag, a base), `readOnlyReason` (`null`, or why the name
+//! `read_only` (the name's own settings), `effective_exposed` (the name and its database
+//! exposed), `effective_read_only` (MCP read-only on the name or its database, or the
+//! database's own mode: its read-only flag, a base), `read_only_reason` (`null`, or why the name
 //! is read-only for MCP whatever its own setting: `base` (a base is always read-only), `flag`
 //! (the database's read-only flag), `database` (an alias whose database is read-only for
 //! MCP)), `sessions` (open MCP sessions working on
 //! the name: its selection on `/mcp` or its `/db/<name>/mcp`), `calls`, `errors` (tool calls
 //! since the start), `profile` (where its MCP profile comes from: `own` | `database` | `default`
-//! | `builtin`)), `defaultProfile` (whether a server default profile is set) and `usage` ([`crate::mcp_control::McpUsage::to_json`]: `startedAtMs`,
+//! | `builtin`)), `default_profile` (whether a server default profile is set) and `usage` ([`crate::mcp_control::McpUsage::to_json`]: `started_at`,
 //! `sessions {open, byUser, byDatabase, withoutDatabase}`, `calls {total, errors, refused}`,
 //! `tools`, `users`, `databases` (`[{name, calls, errors}]`, most calls first),
-//! `recentErrors` (`[{atMs, tool, user, database, message}]`, newest first), or `null`
+//! `recent_errors` (`[{atMs, tool, user, database, message}]`, newest first), or `null`
 //! offline).
 //!
-//! Errors: `400` (a body without `exposed` or `readOnly`; a `PUT mcp` without `enabled` or
-//! `exposeNew`; a profile graphersal-mcp refuses), `404` (no such database or alias),
+//! Errors: `400` (a body without `exposed` or `read_only`; a `PUT mcp` without `enabled` or
+//! `expose_new`; a profile graphersal-mcp refuses), `404` (no such database or alias),
 //! `409` (a stale revision, with the current `revision`), `500` (`mcp.toml` cannot be read or
 //! written).
 
@@ -73,7 +73,7 @@ use crate::ops::Admin;
 
 /// `PUT mcp`.
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
 struct SwitchBody {
     #[serde(default)]
     enabled: Option<bool>,
@@ -85,7 +85,7 @@ struct SwitchBody {
 
 /// `PUT mcp/databases/<name>`.
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
 struct NameBody {
     #[serde(default)]
     exposed: Option<bool>,
@@ -168,9 +168,9 @@ fn profile_view(admin: &Admin, name: Option<&str>) -> Result<Value, ServerError>
             "source": if profile.is_some() { "own" } else { "builtin" },
             "effective": profile,
             "endpoint": crate::mcp::ENDPOINT,
-            "readOnly": false,
+            "read_only": false,
             "loaded": null,
-            "savedQueries": null,
+            "saved_queries": null,
             "warnings": warnings,
             "revision": revision,
         }));
@@ -198,9 +198,9 @@ fn profile_view(admin: &Admin, name: Option<&str>) -> Result<Value, ServerError>
         "source": source.as_str(),
         "effective": effective,
         "endpoint": format!("/db/{key}/mcp"),
-        "readOnly": read_only,
+        "read_only": read_only,
         "loaded": context.is_some(),
-        "savedQueries": saved,
+        "saved_queries": saved,
         "warnings": warnings,
         "revision": revision,
     }))
@@ -336,7 +336,7 @@ fn preview(admin: &Admin, body: &Value) -> Result<Result<Value, Response>, Serve
         .map(|p| crate::mcp_profiles::warnings(p, mode_read_only, endpoint == "server"))
         .unwrap_or_default();
     let mut out = seen;
-    out["directoryBlock"] = match (&key, &real) {
+    out["directory_block"] = match (&key, &real) {
         (Some(key), Some(real)) => {
             let previewed = match (fields.get("profile"), &profile, &config) {
                 (None, _, _) => Previewed::Settings,
@@ -364,7 +364,7 @@ fn preview(admin: &Admin, body: &Value) -> Result<Result<Value, Response>, Serve
     });
     out["name"] = json!(key);
     out["level"] = json!(level);
-    out["readOnly"] = json!(read_only);
+    out["read_only"] = json!(read_only);
     out["loaded"] = json!(loaded);
     out["source"] = json!(source);
     out["notes"] = json!(notes);
@@ -478,7 +478,7 @@ pub(super) fn route(
             };
             if body.enabled.is_none() && body.expose_new.is_none() {
                 return Some(Err(HttpError::bad_request(
-                    "send \"enabled\" and/or \"exposeNew\" (true or false)",
+                    "send \"enabled\" and/or \"expose_new\" (true or false)",
                 )));
             }
             // Both in one request: the second change is based on the first one's result.
@@ -501,7 +501,7 @@ pub(super) fn route(
             };
             if body.exposed.is_none() && body.read_only.is_none() {
                 return Some(Err(HttpError::bad_request(
-                    "send \"exposed\" and/or \"readOnly\" (true or false)",
+                    "send \"exposed\" and/or \"read_only\" (true or false)",
                 )));
             }
             expecting(body.revision)
@@ -511,7 +511,7 @@ pub(super) fn route(
                     out["changed"] = json!({
                         "name": name,
                         "exposed": value.exposed,
-                        "readOnly": value.read_only,
+                        "read_only": value.read_only,
                     });
                     Ok(answer(out))
                 })
@@ -614,14 +614,14 @@ pub(crate) fn state(admin: &Admin) -> Result<Value, ServerError> {
         .ok();
     Ok(json!({
         "enabled": settings.enabled,
-        "exposeNew": settings.expose_new,
-        "endpointBuilt": built,
+        "expose_new": settings.expose_new,
+        "endpoint_built": built,
         "serving": settings.enabled && built,
         "online": admin.is_online(),
         "endpoint": crate::mcp::ENDPOINT,
-        "maxSessions": max_sessions,
+        "max_sessions": max_sessions,
         "revision": settings.revision(),
-        "defaultProfile": settings.default_profile.is_some(),
+        "default_profile": settings.default_profile.is_some(),
         "databases": rows(admin, &settings, |name| usage.of_name(name)),
         "usage": admin.is_online().then(|| usage.to_json()),
     }))
@@ -665,10 +665,10 @@ fn rows(
             "kind": kind,
             "target": target,
             "exposed": own.exposed,
-            "readOnly": own.read_only,
-            "effectiveExposed": settings.exposed(name, real),
-            "effectiveReadOnly": settings.read_only(name, real) || forced.is_some(),
-            "readOnlyReason": forced,
+            "read_only": own.read_only,
+            "effective_exposed": settings.exposed(name, real),
+            "effective_read_only": settings.read_only(name, real) || forced.is_some(),
+            "read_only_reason": forced,
             "profile": settings.effective_profile(name, real).1.as_str(),
             "sessions": sessions,
             "calls": calls,

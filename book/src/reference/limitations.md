@@ -52,9 +52,9 @@ What this version does not do, or does differently than you might expect.
   "Instructions for this database" after `use_graph` and on the first call on that database
   ([On /mcp](../guide/mcp.md#on-mcp)); a tool only that database's profile offers is callable
   there but not in the session's tool list. A tool's `graph_info` answer on `/db/<name>/mcp`
-  may say `mcpReadOnly: false` for a reader whose `readOnly` is `true` (the server serves the
+  may say `mcpReadOnly: false` for a reader whose `read_only` is `true` (the server serves the
   endpoint itself; graphersal-serve sets that field from its own request state); the
-  `readOnly` field and the tools offered are right.
+  `read_only` field and the tools offered are right.
 - No admin tools over MCP. Browser and MCP sessions survive a restart (`sessions/`, hashes
   only; [sessions/](server_directory.md#sessions)). The MCP usage statistics live in memory and start again at every
   restart.

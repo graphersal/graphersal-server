@@ -82,10 +82,10 @@ The server keeps them in `mcp.toml` of the server directory ([Configuration Refe
   `mcp.toml` at birth, unless it is created with "expose through MCP": the console's `--mcp`
   (`db create`, `db clone`, `db alias set`, `db restore`, `import`), the admin API's `"mcp":
   true` (an upload import: `?mcp=true`), the checkbox "Expose through MCP" in the web UI's forms.
-  `--no-mcp` (`"mcp": false`) hides it whatever the default. The answer carries `"mcpExposed"`
+  `--no-mcp` (`"mcp": false`) hides it whatever the default. The answer carries `"mcp_exposed"`
   and the console prints the command that exposes it.
 - **The server-wide default** is `mcp.toml`'s `expose_new` (default `false`): the MCP tab's
-  checkbox "Expose new databases and aliases", `PUT /api/v1/admin/mcp {"exposeNew": true}`,
+  checkbox "Expose new databases and aliases", `PUT /api/v1/admin/mcp {"expose_new": true}`,
   `graphersal-server mcp expose-new on`. It applies to names created from now on; the names there
   keep their settings. `mcp status` shows it.
 - **What keeps its setting**: a restore over an existing database, a promotion to a base and a

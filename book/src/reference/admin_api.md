@@ -50,9 +50,9 @@ The server's own API is versioned in its path, the same way as each database's A
   away in any release; it is not checked.
 - **`GET /api/info` is not deprecated**: it is the version-neutral discovery endpoint (also at
   `/api/v1/info`). Its `protocol` (`graphersal/1`) names the major version of the API,
-  `apiPaths` (`{"v1": "/api/v1", "ui": "/api/ui"}`) where the routes live and `openapiFiles`
+  `apiPaths` (`{"v1": "/api/v1", "ui": "/api/ui"}`) where the routes live and `openapi_files`
   (`{"server": "/openapi.json", "ui": "/openapi-ui.json"}`) the two descriptions;
-  `databaseOpenapi` (`/db/{name}/openapi.json`) and `databaseOpenapiFiles` (`{"data":
+  `database_openapi` (`/db/{name}/openapi.json`) and `database_openapi_files` (`{"data":
   "/db/{name}/openapi.json", "admin": "/db/{name}/openapi-admin.json", "ui":
   "/db/{name}/openapi-ui.json"}`) name a database's descriptions.
 - **The wrong prefix is `404`**: a public route asked under `/api/ui/`, or a UI route under
@@ -83,14 +83,15 @@ Browser login (beside the admin API): `POST /api/ui/login {"token": "<user token
 `200 {"principal": {"id", "kind", "admin"}}` with the cookie `gs_session` (`Max-Age=<[sessions]
 lifetime_secs, default 30 days; 400 days with 0>; HttpOnly; SameSite=Strict; Path=/`, plus `Secure` when
 `server.toml [http] public_scheme = "https"`), `401` for a token nobody holds, `413` for a body over 4 KiB; `POST /api/ui/logout` ends the session
-of the request's cookie and clears it (`200 {"loggedOut": bool}`). Browser sessions survive a
+of the request's cookie and clears it (`200 {"logged_out": bool}`). Browser sessions survive a
 server restart (kept in `sessions/browser.json`, hashes only) and last until the logout, a
 change of the user's token, the user's removal, or the `[sessions]` limits of `server.toml`
 (30 days since the login and 7 days since the last request by default; [Configuration Reference](configuration.md#servertoml)); a user holds at most 32 sessions (a new login ends the oldest); an ended session's cookie answers `401` and is cleared. `GET /api/info` names the
-request's `principal` (`{id, kind, admin}`); for anonymous it answers only `server`,
-`protocol`, `dev`, `experimental` (deprecated since 0.4.0, always `true`: the
-[Compatibility Policy](../compatibility.md) replaces the label), `uiProfile`, `principal`, `login: "/"`, `openapi`,
-`openapiFiles`, `apiPaths`, `databaseOpenapi` and `databaseOpenapiFiles` (every principal gets
+request's `principal` (`{id, kind, admin}`), the server's `version` and the pinned engine's
+`engine_version`; for anonymous it answers only `server`, `protocol`, `dev`, `version` and
+`engine_version` (both left out with `server.toml [http] show_version_to_anonymous = false`,
+[Configuration Reference](configuration.md#servertoml)), `uiProfile`, `principal`, `login: "/"`, `openapi`,
+`openapi_files`, `apiPaths`, `database_openapi` and `database_openapi_files` (every principal gets
 the description fields: `/openapi.json`, the server's API description, `/db/{name}/openapi.json`,
 a database's data-access description, and the path templates of a database's three
 descriptions `{data, admin, ui}`). Its `uiProfile`
@@ -105,21 +106,23 @@ with `/`, not `//`, no backslash, space or control character); otherwise it load
 the databases and aliases the caller may reach, sorted by name:
 
 ```json
-{"databases": [{"name": "acme", "state": "loaded", "level": "write", "readOnly": false,
+{"databases": [{"name": "acme", "state": "loaded", "level": "write", "read_only": false,
   "description": "", "playground": "/db/acme/", "openapi": "/db/acme/openapi.json",
-  "openapiFiles": {"data": "/db/acme/openapi.json", "admin": "/db/acme/openapi-admin.json",
+  "openapi_files": {"data": "/db/acme/openapi.json", "admin": "/db/acme/openapi-admin.json",
   "ui": "/db/acme/openapi-ui.json"}, "kind": "database"},
-  {"name": "cur", "state": "loaded", "level": "read", "readOnly": true, "description": "",
-  "playground": "/db/cur/", "openapi": "/db/cur/openapi.json", "openapiFiles": {...}, "kind": "alias",
-  "aliasOf": "acme-2026"}]}
+  {"name": "cur", "state": "loaded", "level": "read", "read_only": true, "description": "",
+  "playground": "/db/cur/", "openapi": "/db/cur/openapi.json", "openapi_files": {...}, "kind": "alias",
+  "alias_of": "acme-2026"}]}
 ```
 
 `level` is the caller's effective level (its highest grant, capped by the database's mode: a
-read-only database or a base is `read`; an admin: `write`), `readOnly` is `level == "read"`,
+read-only database or a base is `read`; an admin: `write`), `read_only` is the database's own
+mode (`true` for a read-only database or a base, whatever the caller's grant: the admin
+entry's `read_only`; before 0.5.0 it meant `level == "read"`),
 `state` is the entry's state without the admin's `reason`, `playground` the path of its
 playground from the server root, `openapi` the path of its HTTP API's (data access) OpenAPI
-description, `openapiFiles` the paths of its three descriptions (`data`, `admin`, `ui`)
-([HTTP Clients and OpenAPI](../guide/http_clients.md)), `kind` `database` or `alias`, `aliasOf` (alias rows) the
+description, `openapi_files` the paths of its three descriptions (`data`, `admin`, `ui`)
+([HTTP Clients and OpenAPI](../guide/http_clients.md)), `kind` `database` or `alias`, `alias_of` (alias rows) the
 database the alias names now. A database the caller has no grant on is never listed; an alias is
 listed when the caller has a grant on its database or on the alias itself (a grant on an alias
 reaches the alias's current database only through the alias, see [Grants on
@@ -168,24 +171,24 @@ The object describing one database (listing rows, and the answer of most actions
 | `state` | string | always | `unloaded`, `loading`, `loaded`, `needs-model`, `failed`, `maintenance` (loaded and served READ-ONLY because its Store is damaged: the engine opened it in maintenance mode, or a verify of the open Store found damage under the damage policy `maintenance`; see [Verify, repair and swap](#verify-repair-and-swap)) |
 | `kind` | string | config readable | `plain` or `layer` |
 | `role` | string | config readable | `normal` or `base` |
-| `readOnly` | bool | config readable | served read-only (a base: always `true`) |
-| `autoLoad` | bool | config readable | loaded at server start |
+| `read_only` | bool | config readable | served read-only (a base: always `true`) |
+| `auto_load` | bool | config readable | loaded at server start |
 | `description` | string | config readable | free text |
 | `base` | string | layers | the base database |
 | `created` | string | when known | UTC, RFC 3339 |
 | `reason` | string | `failed`, `needs-model`, `maintenance` | why |
 | `damage` | string | `maintenance` | the damage report in words (the engine's `DamageReport`: the damaged items, the readable state, whether a repair keeps all data; or the verify's problems) |
 | `model` | string | `needs-model` | the missing model's repository |
-| `aliasOf` | string | alias rows | the database the alias names (other fields are that database's) |
+| `alias_of` | string | alias rows | the database the alias names (other fields are that database's) |
 | `import` | object | import answers | see Import |
-| `sizeBytes` | number | listing rows | the database's directory on disk (every file once: Store snapshots, journal, models, settings; a model blob linked from `models/` counts in full in each database holding it, so the sum over databases exceeds the disk use); measured at most once per 5 s per database |
-| `memoryBytes` | number \| null | listing rows | a loaded database's graph in memory: the engine's footprint (`memory_footprint_bytes`: the graph's own data, cached by the engine per commit; loaded embedding models and workload statistics not included). A plain database: its graph; a layer: its own changes; a base loaded for reading: the frozen base graph. `null` when it is not loaded (or a writer held it since its load, so it was never measured: a busy graph answers its last figure) |
-| `sharedMemoryBytes` | number | listing rows of a loaded layer | its base's memory, shared with the base and every other layer over it (not part of `memoryBytes`) |
+| `size_bytes` | number | listing rows | the database's directory on disk (every file once: Store snapshots, journal, models, settings; a model blob linked from `models/` counts in full in each database holding it, so the sum over databases exceeds the disk use); measured at most once per 5 s per database |
+| `memory_bytes` | number \| null | listing rows | a loaded database's graph in memory: the engine's footprint (`memory_footprint_bytes`: the graph's own data, cached by the engine per commit; loaded embedding models and workload statistics not included). A plain database: its graph; a layer: its own changes; a base loaded for reading: the frozen base graph. `null` when it is not loaded (or a writer held it since its load, so it was never measured: a busy graph answers its last figure) |
+| `shared_memory_bytes` | number | listing rows of a loaded layer | its base's memory, shared with the base and every other layer over it (not part of `memory_bytes`) |
 | `pooled` | bool | listing rows of a pooled base | `true`: the base is held in memory in the shared pool (by its loaded layers or itself) |
-| `pooledBy` | [string] | with `pooled` | the loaded layers holding it (empty: only the base itself, loaded for reading) |
-| `linkWarning` | string | listing rows | some of its model blobs are copies, not hard links to `models/` (the file system has no links there: correct, no disk saving; unix only) |
+| `pooled_by` | [string] | with `pooled` | the loaded layers holding it (empty: only the base itself, loaded for reading) |
+| `link_warning` | string | listing rows | some of its model blobs are copies, not hard links to `models/` (the file system has no links there: correct, no disk saving; unix only) |
 | `revision` | string | config readable | the revision of its settings (`database.toml`): send it with a read-only or auto-load change ([Revisions](#revisions-concurrent-changes)) |
-| `lastVerify` | object \| null | listing rows | the database's last verify (kept in `databases/<name>/verify.json`, also across restarts): `atMs`, `verdict` (`ok`, `needs-model`, `damaged`, `failed`), `problemCount`, `modelsMissing`; `null` = never verified ([Verify, repair and swap](#verify-repair-and-swap)) |
+| `last_verify` | object \| null | listing rows | the database's last verify (kept in `databases/<name>/verify.json`, also across restarts): `at`, `verdict` (`ok`, `needs-model`, `damaged`, `failed`), `problem_count`, `models_missing`; `null` = never verified ([Verify, repair and swap](#verify-repair-and-swap)) |
 
 Listing rows are the answers of `GET /api/v1/admin/databases` and `GET /api/v1/admin/databases/<name>`.
 A listing never waits for a graph: a database a writer holds answers its last measured memory.
@@ -196,66 +199,66 @@ A `failed` database whose `database.toml` cannot be read has only `name`, `state
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| GET | `/api/v1/admin/databases` | | `200 {"databases": [entry...], "aliases": {alias: database}, "aliasesRevision", "problems": [string...], "newDatabases": {"autoLoad", "readOnly", "durability", "mcp"}}` (rows sorted by name, alias rows included; `newDatabases`: what a create or import gets when it does not say: `server.toml [defaults]` and `mcp.toml expose_new`) |
-| POST | `/api/v1/admin/databases` | `{"name", "kind"?, "role"?, "base"?, "schema"?, "description"?, "autoLoad"?, "readOnly"?, "mcp"?, "models"?, "defaultModel"?}` (`autoLoad`/`readOnly` left out: `server.toml [defaults]`; `models`/`defaultModel`: [Give a database a model](#give-a-database-a-model)) | `201` entry (state `unloaded`) + `"mcpExposed"` |
+| GET | `/api/v1/admin/databases` | | `200 {"databases": [entry...], "aliases": {alias: database}, "aliases_revision", "problems": [string...], "new_databases": {"auto_load", "read_only", "durability", "mcp"}}` (rows sorted by name, alias rows included; `new_databases`: what a create or import gets when it does not say: `server.toml [defaults]` and `mcp.toml expose_new`) |
+| POST | `/api/v1/admin/databases` | `{"name", "kind"?, "role"?, "base"?, "schema"?, "description"?, "auto_load"?, "read_only"?, "mcp"?, "models"?, "default_model"?}` (`auto_load`/`read_only` left out: `server.toml [defaults]`; `models`/`default_model`: [Give a database a model](#give-a-database-a-model)) | `201` entry (state `unloaded`) + `"mcp_exposed"` |
 | GET | `/api/v1/admin/databases/<name>` | | `200` entry (`<name>` may be an alias: an alias row); `ETag`: its `revision` |
-| DELETE | `/api/v1/admin/databases/<name>` | | `200 {"name", "trash": "trash/<name>-<UTC time>", "grantsRemoved"}` (every grant on the database goes with it; a restore does not bring them back) |
-| POST | `/api/v1/admin/databases/<name>/clone` | `{"name", "mcp"?}` | `201` entry of the new database + `"mcpExposed"` |
+| DELETE | `/api/v1/admin/databases/<name>` | | `200 {"name", "trash": "trash/<name>-<UTC time>", "grants_removed"}` (every grant on the database goes with it; a restore does not bring them back) |
+| POST | `/api/v1/admin/databases/<name>/clone` | `{"name", "mcp"?}` | `201` entry of the new database + `"mcp_exposed"` |
 | POST | `/api/v1/admin/databases/<name>/load` | | `202` entry + `"load": "started"` or `"already-loading"`; `200` entry + `"load": "already-loaded"` |
 | POST | `/api/v1/admin/databases/<name>/unload` | | `200` entry + `"unloaded": true` (was loaded) or `false` (was not) |
 | POST | `/api/v1/admin/databases/<name>/promote` | | `200` entry (`role: base`, `readOnly: true`; one way) |
-| POST | `/api/v1/admin/databases/<name>/reset-layer` | `{"confirm": true}` | `200` entry + `"base"`, `"discarded"`, `"schemaReset"`, `"definitionsReset"`, `"jobsKept"`, `"inPlace"` (a layer's changes discarded: [Reset a layer](#reset-a-layer)) |
-| PUT | `/api/v1/admin/databases/<name>/read-only` | `{"readOnly": bool, "revision"?}` | `200` entry (with its new `revision`) |
-| PUT | `/api/v1/admin/databases/<name>/auto-load` | `{"autoLoad": bool, "revision"?}` | `200` entry (with its new `revision`) |
-| PUT | `/api/v1/admin/databases/<name>/default-model` | `{"model": "<repo>" \| null}` | `200` entry + `"defaultModel"`, `"previousDefaultModel"`, `"changed"`, `"loaded"`, `"models"` ([The default model](#the-default-model)) |
-| POST | `/api/v1/admin/databases/<name>/models` | `{"repo", "default"?: bool}` | `200` entry + `"model"`, `"attached"`, `"defaultChanged"`, `"changed"`, `"defaultModel"`, `"loaded"`, `"models"`, `"warnings"` ([Give a database a model](#give-a-database-a-model)) |
+| POST | `/api/v1/admin/databases/<name>/reset-layer` | `{"confirm": true}` | `200` entry + `"base"`, `"discarded"`, `"schema_reset"`, `"definitions_reset"`, `"jobs_kept"`, `"in_place"` (a layer's changes discarded: [Reset a layer](#reset-a-layer)) |
+| PUT | `/api/v1/admin/databases/<name>/read-only` | `{"read_only": bool, "revision"?}` | `200` entry (with its new `revision`) |
+| PUT | `/api/v1/admin/databases/<name>/auto-load` | `{"auto_load": bool, "revision"?}` | `200` entry (with its new `revision`) |
+| PUT | `/api/v1/admin/databases/<name>/default-model` | `{"model": "<repo>" \| null}` | `200` entry + `"default_model"`, `"previous_default_model"`, `"changed"`, `"loaded"`, `"models"` ([The default model](#the-default-model)) |
+| POST | `/api/v1/admin/databases/<name>/models` | `{"repo", "default"?: bool}` | `200` entry + `"model"`, `"attached"`, `"default_changed"`, `"changed"`, `"default_model"`, `"loaded"`, `"models"`, `"warnings"` ([Give a database a model](#give-a-database-a-model)) |
 | GET | `/api/ui/admin/databases/<name>/settings` | | `200` the settings: everything about the database (see Database settings; `<name>` may be an alias; `ETag`: its `revision`) |
-| PUT | `/api/v1/admin/databases/<name>/settings` | `{"description"?, "readOnly"?, "autoLoad"?, "durability"?, "limits"?: {key: n \| null}, "revision"?}` | `200` the settings + `"changed": [field...]` |
+| PUT | `/api/v1/admin/databases/<name>/settings` | `{"description"?, "read_only"?, "auto_load"?, "durability"?, "limits"?: {key: n \| null}, "revision"?}` | `200` the settings + `"changed": [field...]` |
 | POST | `/api/v1/admin/databases/<name>/backup` | | `201` backup |
 | GET | `/api/v1/admin/databases/<name>/backups` | | `200 {"database", "backups": [backup...]}` (oldest first; also for the name of a deleted database) |
-| POST | `/api/v1/admin/databases/<name>/restore` | `{"backup", "name"?, "mcp"?}` | `201` entry + `"restoredFrom": {"database", "backup"}`, `"replaced": bool`, `"trash"` (when replaced), `"mcpExposed"` |
+| POST | `/api/v1/admin/databases/<name>/restore` | `{"backup", "name"?, "mcp"?}` | `201` entry + `"restored_from": {"database", "backup"}`, `"replaced": bool`, `"trash"` (when replaced), `"mcp_exposed"` |
 | GET | `/api/v1/admin/databases/<name>/export?models=true\|false&materialize=true\|false` | | `200` the `.gsnap` file as a download |
-| POST | `/api/v1/admin/import?name=<n>&base=<b>&format=<f>&description=<d>&role=<normal\|base>&mcp=<true\|false>&rebaseJobs=<true\|false>` | the file itself (`Content-Type: application/octet-stream`, or anything but JSON) | `201` entry + `"import"`, `"mcpExposed"` |
-| POST | `/api/v1/admin/import` | JSON `{"path" \| "inbox", "name", "base"?, "format"?, "description"?, "role"?, "mcp"?, "rebaseJobs"?}` | `201` entry + `"import"`, `"mcpExposed"` |
+| POST | `/api/v1/admin/import?name=<n>&base=<b>&format=<f>&description=<d>&role=<normal\|base>&mcp=<true\|false>&rebaseJobs=<true\|false>` | the file itself (`Content-Type: application/octet-stream`, or anything but JSON) | `201` entry + `"import"`, `"mcp_exposed"` |
+| POST | `/api/v1/admin/import` | JSON `{"path" \| "inbox", "name", "base"?, "format"?, "description"?, "role"?, "mcp"?, "rebase_jobs"?}` | `201` entry + `"import"`, `"mcp_exposed"` |
 | GET | `/api/v1/admin/imports` | | `200 {"dir", "imports": [{"name", "kind", "directory", "bytes", "modified"}...]}`: the import inbox |
 | GET | `/api/v1/admin/models` | | `200 {"models": [model...], "missing": [{"database", "model"}...]}` |
-| POST | `/api/v1/admin/models` | `{"path"?, "repo"?, "license"?}` | `201` (from a path) or `200` (a repository) `{"added": [model...], "resolved": [database...], "stillMissing": [{"database", "model"}...], "notes": [string...]}` |
+| POST | `/api/v1/admin/models` | `{"path"?, "repo"?, "license"?}` | `201` (from a path) or `200` (a repository) `{"added": [model...], "resolved": [database...], "still_missing": [{"database", "model"}...], "notes": [string...]}` |
 | POST | `/api/v1/admin/models?repo=<r>&license=<l>&format=<gsnap\|tar>` | the file itself (anything but JSON): a `.gsnap` carrying model blobs or a `.tar` (or gzip-compressed `.tar.gz`/`.tgz`) of a Model2Vec model directory | `201`, the same answer |
 | DELETE | `/api/v1/admin/models/<repo or blob hash>` | | `200 {"model", "removed": [blob...], "bytes"}` |
-| POST | `/api/v1/admin/models/download` | `{"repo", "modelRevision"?}` | `202 {"download": download}`: the download from Hugging Face runs in the background ([Model download](#model-download)) |
+| POST | `/api/v1/admin/models/download` | `{"repo", "model_revision"?}` | `202 {"download": download}`: the download from Hugging Face runs in the background ([Model download](#model-download)) |
 | GET | `/api/v1/admin/models/download` | | `200 {"download": download \| null}`: the running or last download |
 | POST | `/api/v1/admin/models/download/cancel` | | `200 {"cancelled": bool, "download": download \| null}` |
 | GET | `/api/v1/admin/aliases` | | `200 {"aliases": {alias: database}, "revision"}` (`ETag`: the revision) |
-| PUT | `/api/v1/admin/aliases/<alias>` | `{"target", "mcp"?, "revision"?}` | `200 {"alias", "target", "mcpExposed", "leftoverGrantsRemoved"?}` (new alias or flip; `mcp` applies to a new alias only) |
-| DELETE | `/api/v1/admin/aliases/<alias>` | | `200 {"alias", "removed": true, "grantsRemoved"}` (the grants on the alias go with it) |
-| POST | `/api/v1/admin/aliases/<alias>/rename` | `{"name", "revision"?}` | `200 {"alias", "renamedFrom", "target", "mcpSessionsMoved", "grantsMoved", "leftoverGrantsRemoved"?}` (see Aliases) |
-| GET | `/api/v1/admin/runs` | | `200 {"runs": [run...], "textHeadChars": 200}` (every loaded database) |
-| GET | `/api/v1/admin/databases/<name>/runs` | | `200 {"database", "loaded": bool, "runs": [run...], "textHeadChars": 200}` |
+| PUT | `/api/v1/admin/aliases/<alias>` | `{"target", "mcp"?, "revision"?}` | `200 {"alias", "target", "mcp_exposed", "leftover_grants_removed"?}` (new alias or flip; `mcp` applies to a new alias only) |
+| DELETE | `/api/v1/admin/aliases/<alias>` | | `200 {"alias", "removed": true, "grants_removed"}` (the grants on the alias go with it) |
+| POST | `/api/v1/admin/aliases/<alias>/rename` | `{"name", "revision"?}` | `200 {"alias", "renamed_from", "target", "mcp_sessions_moved", "grants_moved", "leftover_grants_removed"?}` (see Aliases) |
+| GET | `/api/v1/admin/runs` | | `200 {"runs": [run...], "text_head_chars": 200}` (every loaded database) |
+| GET | `/api/v1/admin/databases/<name>/runs` | | `200 {"database", "loaded": bool, "runs": [run...], "text_head_chars": 200}` |
 | POST | `/api/v1/admin/databases/<name>/runs/cancel` | `{"id"}` | `200 {"database", "id", "cancelled": bool}` |
 | GET | `/api/v1/admin/users` | | `200 {"users": [user...], "grants": [grant...], "revision"}` (users by name; every grant, also of `anonymous`; `ETag`: the revision) |
 | POST | `/api/v1/admin/users` | `{"name", "admin"?, "revision"?}` | `201` user + `"token"` (shown once); `everyone` (access control off) `403` |
 | GET | `/api/v1/admin/users/<name>` | | `200` user |
-| DELETE | `/api/v1/admin/users/<name>` | | `200 {"name", "removed": true, "grantsRemoved", "mcpSessionsEnded"}` |
-| POST | `/api/v1/admin/users/<name>/token` | | `200` user + `"token"` (shown once) + `"mcpSessionsEnded"`; `everyone` (access control off) `403` |
-| DELETE | `/api/v1/admin/users/<name>/token` | | `200` user (`hasToken: false`) + `"mcpSessionsEnded"` |
+| DELETE | `/api/v1/admin/users/<name>` | | `200 {"name", "removed": true, "grants_removed", "mcp_sessions_ended"}` |
+| POST | `/api/v1/admin/users/<name>/token` | | `200` user + `"token"` (shown once) + `"mcp_sessions_ended"`; `everyone` (access control off) `403` |
+| DELETE | `/api/v1/admin/users/<name>/token` | | `200` user (`hasToken: false`) + `"mcp_sessions_ended"` |
 | PUT | `/api/v1/admin/users/<name>/admin` | `{"admin": bool, "revision"?}` | `200` user |
 | PUT | `/api/v1/admin/users/<name>/roles` | `{"roles": [string...], "revision"?}` | `200` user |
 | GET | `/api/v1/admin/grants` | | `200 {"grants": [grant...], "revision"}` (`ETag`: the revision) |
 | POST | `/api/v1/admin/grants` | `{"subject", "database", "level", "revision"?}` | `200` grant (new, or its level replaced) |
 | DELETE | `/api/v1/admin/grants/<subject>/<database>` | | `200 {"subject", "database", "revoked": bool}` |
 | GET | `/api/v1/admin/mcp` | | `200` the MCP state (see MCP; `ETag`: its revision) |
-| PUT | `/api/v1/admin/mcp` | `{"enabled"?: bool, "exposeNew"?: bool, "revision"?}` (at least one) | `200` the MCP state |
-| PUT | `/api/v1/admin/mcp/databases/<name>` | `{"exposed"?: bool, "readOnly"?: bool, "revision"?}` | `200` the MCP state + `"changed": {"name", "exposed", "readOnly"}` |
+| PUT | `/api/v1/admin/mcp` | `{"enabled"?: bool, "expose_new"?: bool, "revision"?}` (at least one) | `200` the MCP state |
+| PUT | `/api/v1/admin/mcp/databases/<name>` | `{"exposed"?: bool, "read_only"?: bool, "revision"?}` | `200` the MCP state + `"changed": {"name", "exposed", "read_only"}` |
 | POST | `/api/v1/admin/databases/<name>/verify` | | `200` a verify result (see Verify, repair and swap) |
 | POST | `/api/v1/admin/verify` | | `200 {"results": [verify result \| {"database", "ok": false, "error"}...], "ok"}` (every database) |
-| POST | `/api/v1/admin/databases/<name>/repair` | `{"name"?}` (optional body) | `201` entry of the NEW database + `"repairedFrom"`, `"repair"`, `"next"` |
-| POST | `/api/v1/admin/databases/<name>/swap` | `{"with", "confirm": true}` | `200` entry + `"swappedWith"`, `"trash"`, `"reloaded"`, `"grantsRemoved"` |
-| GET | `/api/v1/admin/recovery` | | `200 {"uncleanShutdown": report \| null}` (the last unclean shutdown, see Server) |
+| POST | `/api/v1/admin/databases/<name>/repair` | `{"name"?}` (optional body) | `201` entry of the NEW database + `"repaired_from"`, `"repair"`, `"next"` |
+| POST | `/api/v1/admin/databases/<name>/swap` | `{"with", "confirm": true}` | `200` entry + `"swapped_with"`, `"trash"`, `"reloaded"`, `"grants_removed"` |
+| GET | `/api/v1/admin/recovery` | | `200 {"unclean_shutdown": report \| null}` (the last unclean shutdown, see Server) |
 | GET | `/api/v1/admin/config` | | `200` the server settings: every key of `server.toml` (see Server settings; `ETag`: the file's revision) |
 | PUT | `/api/v1/admin/config` | `{"set": {key: value \| null}, "revision"?}` | `200` the server settings + `"changed"`, `"applied"`, `"rewritten"` |
-| GET | `/api/v1/admin/server` | | `200 {"server", "version", "allocator", "libc", "pid", "address", "url", "directory", "startedAtMs", "uptimeSecs", "databases": {"total", "loaded": [name...], "loading": [name...], "maintenance": [name...]}, "aliases", "uncleanShutdown": report \| null, "restartPending": [key...], "readers", "memory": {"processBytes", "liveBytes", "databasesBytes", "modelsBytes", "models": [{"model", "bytes", "exact"}...], "machineTotalBytes", "machineAvailableBytes", "limitBytes", "limitSource", "configuredLimit", "headroomBytes", "availableBytes", "freeBytes", "freeBasis"}}` (see Server) |
+| GET | `/api/v1/admin/server` | | `200 {"server", "version", "allocator", "libc", "pid", "address", "url", "directory", "started_at", "uptime_ms", "databases": {"total", "loaded": [name...], "loading": [name...], "maintenance": [name...]}, "aliases", "unclean_shutdown": report \| null, "restart_pending": [key...], "readers", "memory": {"process_bytes", "live_bytes", "databases_bytes", "models_bytes", "models": [{"model", "bytes", "exact"}...], "machine_total_bytes", "machine_available_bytes", "limit_bytes", "limit_source", "configured_limit", "headroom_bytes", "available_bytes", "free_bytes", "free_basis"}}` (see Server) |
 | POST | `/api/v1/admin/shutdown` | | `202 {"stopping": true, "pid"}`, then the server stops (see Server) |
-| GET | `/api/v1/admin/server-backup?withDatabases=1` | | `200` the server backup (a ZIP) as a download; the operator and admin users only (`everyone` `403`); see Server backup |
+| GET | `/api/v1/admin/server-backup?with_databases=1` | | `200` the server backup (a ZIP) as a download; the operator and admin users only (`everyone` `403`); see Server backup |
 
 ### Revisions (concurrent changes)
 
@@ -267,7 +270,7 @@ the object meanwhile) is refused instead of silently overwriting the other chang
 | Object | File | Its revision | Changes that check it |
 |---|---|---|---|
 | users and grants | `access.toml` | `revision` of `GET users` and `GET grants` (and their `ETag`) | `POST users`, `DELETE users/<n>`, `POST`/`DELETE users/<n>/token`, `PUT users/<n>/admin`, `PUT users/<n>/roles`, `POST grants`, `DELETE grants/<s>/<d>` |
-| aliases | `aliases.toml` | `revision` of `GET aliases` (and its `ETag`), `aliasesRevision` of `GET databases` | `PUT aliases/<a>`, `DELETE aliases/<a>`, `POST aliases/<a>/rename` |
+| aliases | `aliases.toml` | `revision` of `GET aliases` (and its `ETag`), `aliases_revision` of `GET databases` | `PUT aliases/<a>`, `DELETE aliases/<a>`, `POST aliases/<a>/rename` |
 | the server settings | `server.toml` | `revision` of `GET config` (and its `ETag`) | `PUT config` |
 | a database's settings | `databases/<name>/database.toml` | `revision` of its entry (every listing row; `GET databases/<name>` and `GET databases/<name>/settings` also as `ETag`) | `PUT databases/<name>/read-only`, `PUT databases/<name>/auto-load`, `PUT databases/<name>/settings` |
 
@@ -302,7 +305,7 @@ possible on their own).
 - `base`: a layer's base, which must be a `role = "base"` database (`409` otherwise).
 - `schema`: a graphersal schema (JSON object) for the new graph; `400` when it does not parse,
   or when a layer's base data does not fit it.
-- `description` (default `""`), `autoLoad` (default `false`), `readOnly` (default `false`).
+- `description` (default `""`), `auto_load` (default `false`), `read_only` (default `false`).
 
 The database is built in `tmp/` and renamed into `databases/` in one step: a failure leaves no
 database (and a crash leaves only debris in `tmp/`, removed at the next start). The new Store
@@ -315,7 +318,7 @@ Only an UNLOADED database (`409` with help `POST .../unload` otherwise). The dir
 `trash/<name>-<UTC time>/` (recoverable by hand). Refused (`409`) while an alias names the
 database (help: remove or flip the alias) and for a base database that layers name.
 
-Every grant on the database goes with it: `grantsRemoved` in the answer, each audited as a
+Every grant on the database goes with it: `grants_removed` in the answer, each audited as a
 revoked grant. A later database or alias of that name inherits nothing, and a restore of its
 backup does not bring the grants back. If `access.toml` cannot be rewritten after the database
 is gone, the answer is an error (`500`) and the grants stay, listed as `missing`, until revoked
@@ -328,7 +331,7 @@ earlier 0.3.0 build, which kept a deleted database's grants, or left by a failed
 `access.toml`) never reaches what takes the name later. Create, clone, import, a restore into a
 new or a deleted database's name, a new alias (`PUT aliases/<alias>`) and the new name of an
 alias rename remove those grants first, before the name becomes reachable, each audited as a
-revoked grant; the answer then carries `"leftoverGrantsRemoved": N` (absent when there were
+revoked grant; the answer then carries `"leftover_grants_removed": N` (absent when there were
 none), the console prints a warning and the web UI shows a warning notice. When `access.toml`
 cannot be rewritten then, the operation is refused and nothing changes. Until then such a grant
 is listed and can be revoked (`DELETE grants/<subject>/<name>`).
@@ -336,7 +339,7 @@ is listed and can be revoked (`DELETE grants/<subject>/<name>`).
 ### Clone
 
 A fork of the database's latest state into a new database: same `kind`, `role`, `base`,
-`description` and `readOnly`, `autoLoad` off, a new Store identity, independent afterwards.
+`description` and `read_only`, `auto_load` off, a new Store identity, independent afterwards.
 Works on a loaded database (no unload needed) and on an unloaded one. Built in `tmp/` like a
 create.
 
@@ -354,7 +357,7 @@ is not loaded answer `409 {"error", "help": "load it: POST /api/admin/databases/
 ### Promote
 
 `POST /api/v1/admin/databases/<name>/promote` (no body) turns an UNLOADED plain database into a
-base: `role` becomes `base` and `readOnly` `true` in its `database.toml`; its data stays as it
+base: `role` becomes `base` and `read_only` `true` in its `database.toml`; its data stays as it
 is, and layers can be created over it at once (`POST /api/v1/admin/databases {"name", "base":
 "<name>"}`). A layer binds to the base's identity (its graph id and last commit), and nothing
 writes a base's Store after this (a base is never opened for writing: it is served as an
@@ -394,14 +397,14 @@ The answer is the entry plus:
     "modified": {"vertices": 1, "edges": 0},
     "removed": {"vertices": 0, "edges": 1}
   },
-  "schemaReset": false,
-  "definitionsReset": 1,
-  "jobsKept": 1,
-  "inPlace": true
+  "schema_reset": false,
+  "definitions_reset": 1,
+  "jobs_kept": 1,
+  "in_place": true
 }
 ```
 
-`schemaReset`: the layer's own schema was discarded; `definitionsReset`: catalog definitions
+`schema_reset`: the layer's own schema was discarded; `definitions_reset`: catalog definitions
 that differed from the base's (before the layer's jobs were set back).
 
 `400` without `"confirm": true`. `409` for a plain database (help: restore a backup), a base
@@ -433,13 +436,13 @@ already is not imported again (`"attached": false`).
 
 | Status | When |
 |---|---|
-| `200` | the entry + `model`, `attached`, `defaultChanged`, `changed` (`attached` or `defaultChanged`), `defaultModel` (now), `loaded`, `models` (the repositories its Store holds now), `warnings` |
+| `200` | the entry + `model`, `attached`, `default_changed`, `changed` (`attached` or `default_changed`), `default_model` (now), `loaded`, `models` (the repositories its Store holds now), `warnings` |
 | `400` | `repo` missing, empty or not a string; an unknown field |
 | `404` | no such database; a repository the shared models lack (help: the repositories they hold, or how to add one) |
-| `409` | a layer (its base's models serve it), a base (frozen), a read-only database (help: `PUT .../read-only {"readOnly": false}` first), one being loaded or unloaded |
+| `409` | a layer (its base's models serve it), a base (frozen), a read-only database (help: `PUT .../read-only {"read_only": false}` first), one being loaded or unloaded |
 
 The create body (`POST /api/v1/admin/databases`) takes `"models": ["<repo>", ...]` and
-`"defaultModel": "<repo>"` (one of `models`, or a repository the shared models hold: it is added
+`"default_model": "<repo>"` (one of `models`, or a repository the shared models hold: it is added
 to `models`): the models go into the new Store in `tmp/` before the database appears; `400` for a
 layer or base (before anything is built), `404` for a repository the shared models lack; a
 failure leaves no database.
@@ -464,10 +467,10 @@ nothing is committed when it is the default already (`"changed": false`).
 
 | Status | When |
 |---|---|
-| `200` | the entry + `defaultModel` (now), `previousDefaultModel`, `changed`, `loaded`, `models` (the repositories its Store holds) |
+| `200` | the entry + `default_model` (now), `previous_default_model`, `changed`, `loaded`, `models` (the repositories its Store holds) |
 | `400` | `model` missing or neither a string nor `null`; a model its Store does not hold (the error names the ones it holds; help: the settings list them, and `POST .../models` adds one of the shared models) |
 | `404` | no such database |
-| `409` | a layer (its base's models serve it), a base (frozen), a read-only database (help: `PUT .../read-only {"readOnly": false}` first), one being loaded or unloaded |
+| `409` | a layer (its base's models serve it), a base (frozen), a read-only database (help: `PUT .../read-only {"read_only": false}` first), one being loaded or unloaded |
 
 Audited: `database '<n>': default embedding model <repo> (was <repo>)`. The console: `models
 default NAME MODEL` / `models default NAME --none`.
@@ -482,18 +485,18 @@ Settings tab, `graphersal-server db info NAME`); `<name>` may be an alias (then
 |---|---|
 | `name`, `requested`? | the database's real name; the alias asked for (absent otherwise) |
 | `revision` | of its `database.toml` (also the `ETag`): what a change is based on |
-| `database` | its listing row (Entry, plus `sizeBytes`, `memoryBytes`, `sharedMemoryBytes`, `pooled`/`pooledBy`, `linkWarning`): state, kind, role, base, `readOnly`, `autoLoad`, `description`, `created` |
+| `database` | its listing row (Entry, plus `size_bytes`, `memory_bytes`, `shared_memory_bytes`, `pooled`/`pooled_by`, `link_warning`): state, kind, role, base, `read_only`, `auto_load`, `description`, `created` |
 | `aliases` | the aliases naming it |
 | `layers` | a base: the layers over it |
-| `limits` | `loaded`, `reloadNeeded` (loaded, and what its next load reads differs from what it runs under now), `applies` (when a change applies, as text), `serverError` (a `server.toml` that cannot be read, else `null`), `keys`: one row per key of `[limits.query]` in file order: `key`, `override` (the database's own value, `null` when none), `server` (`server.toml`'s or `null`), `effective` (what the next load uses: the override, else the server's), `source` (`database` \| `server` \| `none`), `inEffect` (only while loaded: what its session runs under now) |
-| `durability` | S3: the journal durability ([Journal Durability](../guide/durability.md)): `value` (the mode in its `database.toml`, `every-commit` when unset), `loaded`, `inEffect` (the mode its loaded Store was opened with; `null` when not loaded, and for a base, whose Store is never opened), `reloadNeeded` (loaded and `inEffect` differs from `value`: a change waits for the next load), `applies` (as text), `maxIntervalMs` (`3600000`), `locked` (a base: only `every-commit`), `help` (a base's reason, else `null`) |
-| `mcp` | `enabled`, `endpointBuilt`, `serving`, `revision` of the MCP settings and `names`: the MCP rows of the database and its aliases (the fields of the MCP state's `databases`); or `{"error"}` |
+| `limits` | `loaded`, `reload_needed` (loaded, and what its next load reads differs from what it runs under now), `applies` (when a change applies, as text), `server_error` (a `server.toml` that cannot be read, else `null`), `keys`: one row per key of `[limits.query]` in file order: `key`, `override` (the database's own value, `null` when none), `server` (`server.toml`'s or `null`), `effective` (what the next load uses: the override, else the server's), `source` (`database` \| `server` \| `none`), `in_effect` (only while loaded: what its session runs under now) |
+| `durability` | S3: the journal durability ([Journal Durability](../guide/durability.md)): `value` (the mode in its `database.toml`, `every-commit` when unset), `loaded`, `in_effect` (the mode its loaded Store was opened with; `null` when not loaded, and for a base, whose Store is never opened), `reload_needed` (loaded and `in_effect` differs from `value`: a change waits for the next load), `applies` (as text), `max_interval_ms` (`3600000`), `locked` (a base: only `every-commit`), `help` (a base's reason, else `null`) |
+| `mcp` | `enabled`, `endpoint_built`, `serving`, `revision` of the MCP settings and `names`: the MCP rows of the database and its aliases (the fields of the MCP state's `databases`); or `{"error"}` |
 | `grants` | the grants that reach it: `{"subject", "database", "level", "via": "database" \| "alias" \| "all"}` (on its name, on an alias naming it: only through that alias, on `*`) |
 | `admins` | the users with the admin role: they reach every database |
 | `backups` | `count`, `bytes`, `latest` (the newest backup row, or `null`) |
-| `store`, `storeError` | the Store's creation parameters (fixed for its life) and position, read with the engine's `Store::inspect` (works while it is loaded): `storeId`, `graphId`, `damagePolicy` (`maintenance` \| `continue`), `chunkBytes`, `createdAt` (RFC 3339 UTC), `formatVersion`, `backend` (`directory`), `commitSeq`, `lastCommitAt`, `layerBase` (a layer Store's base identity), `snapshots`, `walBytes`, `clean`, `models` (the repositories of the embedding models its catalog holds; a layer: none), `defaultModel` (the default one's repository, or `null`); read-only. `storeError` instead when the Store cannot be read |
-| `serverDefaults` | round 4: what a NEW database starts with, shown beside the database's own values: `autoLoad`, `readOnly`, `durability`, `chunkBytes`, `damagePolicy` (`server.toml [defaults]`), `mcpExposeNew` (`mcp.toml`); or `{"error"}` |
-| `recovery` | round 3: `maintenance` (bool), `damage` (the damage report of a database in maintenance, else `null`), `needsModel` (the missing model's repository of a `needs-model` database, else `null`), `lastVerify` (`null` = never verified, or the last verify: `version`, `atMs`, `verdict`, `how`, `problemCount`, `problems` (the first 100, as in a verify result), `modelsMissing`, `error` (verdict `failed`), `headline` (in words)), `help` (in maintenance: repair or restore), `uncleanShutdown` (`null`, or `{"detectedAtMs", "previousPid", "check"}` when the last unclean shutdown's check covered this database: `check` is its entry of `uncleanShutdown.databases`, see Server) |
+| `store`, `store_error` | the Store's creation parameters (fixed for its life) and position, read with the engine's `Store::inspect` (works while it is loaded): `store_id`, `graph_id`, `damage_policy` (`maintenance` \| `continue`), `chunk_bytes`, `created_at` (RFC 3339 UTC), `format_version`, `backend` (`directory`), `commit_seq`, `last_commit_at`, `layer_base` (a layer Store's base identity), `snapshots`, `wal_bytes`, `clean`, `models` (the repositories of the embedding models its catalog holds; a layer: none), `default_model` (the default one's repository, or `null`); read-only. `store_error` instead when the Store cannot be read |
+| `server_defaults` | round 4: what a NEW database starts with, shown beside the database's own values: `auto_load`, `read_only`, `durability`, `chunk_bytes`, `damage_policy` (`server.toml [defaults]`), `mcp_expose_new` (`mcp.toml`); or `{"error"}` |
+| `recovery` | round 3: `maintenance` (bool), `damage` (the damage report of a database in maintenance, else `null`), `needs_model` (the missing model's repository of a `needs-model` database, else `null`), `last_verify` (`null` = never verified, or the last verify: `version`, `at`, `verdict`, `how`, `problem_count`, `problems` (the first 100, as in a verify result), `models_missing`, `error` (verdict `failed`), `headline` (in words)), `help` (in maintenance: repair or restore), `unclean_shutdown` (`null`, or `{"detected_at", "previous_pid", "check"}` when the last unclean shutdown's check covered this database: `check` is its entry of `unclean_shutdown.databases`, see Server) |
 
 `PUT /api/v1/admin/databases/<name>/settings` changes what can change at runtime, all given fields
 in ONE atomic write of `database.toml`, based on the `revision` (else `If-Match`; stale: `409`
@@ -502,8 +505,8 @@ with the current one, nothing changed):
 | Field | Rule | Takes effect |
 |---|---|---|
 | `description` | one line, at most 1000 characters (no line breaks, tabs or control characters); `""` clears it | at once |
-| `readOnly` | `bool`; a base refuses `false` (`409`, help: make a layer over it) | at once: a loaded database is flipped (a running request finishes under the old mode) |
-| `autoLoad` | `bool` | at the next server start |
+| `read_only` | `bool`; a base refuses `false` (`409`, help: make a layer over it) | at once: a loaded database is flipped (a running request finishes under the old mode) |
+| `auto_load` | `bool` | at the next server start |
 | `durability` | `"every-commit"`, `"os"` or `"interval-<ms>"` (`<ms>` a whole number from 1 to 3600000); a base refuses any other mode than `"every-commit"` (`409`, help: set it on a layer over it); `"every-commit"` removes the key from the file | at the database's NEXT LOAD (unload + load, or a restart): the engine opens a Store with it and has no switch of an open Store, so a loaded database keeps the mode it was opened with until then (`durability.reloadNeeded` in the answer) |
 | `limits` | `{key: n \| null}`, keys of `[limits.query]` (`timeout_ms`, `max_operations`, `max_string_size`, `max_array_size`, `max_map_size`, `max_traversers`, `max_materialized_bytes`, `max_value_depth`): a whole number `0..=9223372036854775807` sets the override (`0` = no limit; for `max_value_depth` the default 128), `null` clears it (the server's default applies again) | at once: a loaded database's runs that start afterwards use it (a run already going keeps its limits); a database that is not loaded uses it from its next load (`limits.reloadNeeded`: a hand edit of a file not applied yet) |
 
@@ -513,7 +516,7 @@ unknown key (`memory_limit` names `server.toml`), a negative, fractional or non-
 a durability that is not a mode (the error names the modes), a bad description or an unknown
 body field; `404`; `409` (stale revision, a base's read-only or durability, a failed
 database). The answer is the settings (with the new `revision`) plus `"changed"`: the fields
-in body order (`description`, `readOnly`, `autoLoad`, `durability`, `limits.<key>`). Each
+in body order (`description`, `read_only`, `auto_load`, `durability`, `limits.<key>`). Each
 field is audited: `database '<n>' description set to "..."` (or `cleared`), `read-only
 on|off`, `auto-load on|off`, `durability <mode> (applies at its next load)`, `query limit
 <key> = <n> (applies to its new runs)` or `query limit <key> cleared (the server's default
@@ -524,16 +527,16 @@ applies to its new runs)`.
 `PUT aliases/<alias> {"target"}` creates an alias or points it at another database (a flip):
 `/db/<alias>/...` and MCP sessions that selected the alias follow at once, and so do the grants
 on the alias. `DELETE` removes it and the grants on it (`{"alias", "removed": true,
-"grantsRemoved"}`). An alias names a database, never another alias.
+"grants_removed"}`). An alias names a database, never another alias.
 
 A NEW alias never inherits grants left on its name ([Grants left on a name](#grants-left-on-a-name));
 a flip keeps the alias's grants.
 
 `POST aliases/<alias>/rename {"name"}` gives the alias a new name and keeps its database, in one
-atomic rewrite of `aliases.toml`. The answer: `alias` (the new name), `renamedFrom` (the old
-name), `target`, `mcpSessionsMoved` (the open MCP sessions on `/mcp` that had selected the old
+atomic rewrite of `aliases.toml`. The answer: `alias` (the new name), `renamed_from` (the old
+name), `target`, `mcp_sessions_moved` (the open MCP sessions on `/mcp` that had selected the old
 name: they move to the new one, and the next answer of each carries one note, see
-MCP), `grantsMoved` (the grants on the old name, now on the new one in `access.toml`).
+MCP), `grants_moved` (the grants on the old name, now on the new one in `access.toml`).
 Refused: an old name that is no alias (`404`; a database name is `409` with
 the help: databases have no rename, point an alias at it), an invalid new name (`400`), a new
 name a database, another alias or the alias itself holds (`409`, help naming the listing), a
@@ -567,7 +570,7 @@ A backup object:
 | `created` | string | sidecar | UTC, RFC 3339 |
 | `kind`, `role` | string | sidecar | the database's kind and role when it was taken |
 | `base` | string | layers | the base database's name when it was taken |
-| `layerBase` | string | layers | the base's identity (`graph <lineage id> at commit <n> (commit time <micros>)`) |
+| `layer_base` | string | layers | the base's identity (`graph <lineage id> at commit <n> (commit time <micros>)`) |
 
 ### Restore
 
@@ -577,10 +580,10 @@ A backup object:
 - without `name` (or `name` = `<name>`): over the database `<name>` itself, which must be
   UNLOADED (`409`, help `POST .../unload`). The new Store is built in `tmp/`; the old directory
   moves to `trash/<name>-<UTC time>/` (`"trash"` in the answer), then the build is renamed into
-  its place. The database keeps its `autoLoad`, `readOnly` and `description`. When `<name>`
+  its place. The database keeps its `auto_load`, `read_only` and `description`. When `<name>`
   no longer exists (deleted), the backup becomes a new database of that name. A base that
   layers name is not replaced (`409`: restore it into a new name).
-- with another `name`: a new database (`409` when the name is taken), `autoLoad` off, built in
+- with another `name`: a new database (`409` when the name is taken), `auto_load` off, built in
   `tmp/` like a create.
 
 A restore never brings grants back: a deleted database's grants were removed with it, and a
@@ -601,7 +604,7 @@ restore: [Back up the whole server](../guide/backups.md#back-up-the-whole-server
 shared models: repository, identity, licence, blob hash and size, the databases using them) and
 `manifest.json` (the format and its version, the server version, the time, the source
 directory's name, every entry's length and SHA-256, the databases and what was left out and
-why). `?withDatabases=1` adds a fresh verified backup of every database
+why). `?with_databases=1` adds a fresh verified backup of every database
 (`databases/<name>/backup.zip` + `backup.toml`, the same backup as `POST .../backup`, taken
 from the open Store of a loaded database) and every shared model blob (`models/blobs/...`): a
 full backup. A database whose backup fails (damaged, failed) is left out and named in the
@@ -651,7 +654,7 @@ A new database from another one, in three forms:
   `Content-Length`. Query parameters (URL-encoded): `name` (required), `base` (a layer's base
   database), `format` (`snapshot`, `store`, `graphson`, `graphml`; default: detected),
   `description`, `role` (`normal`, the default, or `base`; anything else `400` before the body
-  is read), `mcp` and `rebaseJobs` (`true`/`false`, see below); any other parameter `400`. The body is streamed into `tmp/upload-*.bin`, never
+  is read), `mcp` and `rebase_jobs` (`true`/`false`, see below); any other parameter `400`. The body is streamed into `tmp/upload-*.bin`, never
   held in memory, imported, then removed. Its size limit is `server.toml`'s
   `[limits] upload_bytes` (default 4 GiB), announced as `uploadBytes` by the root
   `GET /api/info`: check the file's size against it before sending. A body over the limit is
@@ -665,7 +668,7 @@ A new database from another one, in three forms:
   itself runs within the request (the answer comes when the database is written).
 - **Path** (the console while a server runs): `POST /api/v1/admin/import` with
   `Content-Type: application/json` and `{"path": "/absolute/path", "name", "base"?, "format"?,
-  "description"?, "role"?, "mcp"?, "rebaseJobs"?}`: the server reads the file or directory on its own machine. A relative path
+  "description"?, "role"?, "mcp"?, "rebase_jobs"?}`: the server reads the file or directory on its own machine. A relative path
   is `400`, a missing one `404`.
 - **Inbox** (the web UI's Import tab, the console's `import DIR --inbox FILE`): the same JSON
   form with `{"inbox": "<entry name>"}` instead of `"path"` (exactly one of the two, else
@@ -691,9 +694,9 @@ Sources, detected from the content (a file name never decides a snapshot):
 
 | Source | Result |
 |---|---|
-| packed snapshot `.gsnap`, full | a plain database; its embedding models come along when it carries them; when it names a model without carrying it, the model is taken from the server's shared `models/` when that holds it (hard-linked like any shared blob, listed in `modelsResolved`), else the database is created in the state `needs-model` (`model` names it; kept across restarts, cleared by `POST /api/v1/admin/models` or the first successful load) |
+| packed snapshot `.gsnap`, full | a plain database; its embedding models come along when it carries them; when it names a model without carrying it, the model is taken from the server's shared `models/` when that holds it (hard-linked like any shared blob, listed in `models_resolved`), else the database is created in the state `needs-model` (`model` names it; kept across restarts, cleared by `POST /api/v1/admin/models` or the first successful load) |
 | packed snapshot, layer (`.layer.gsnap`) | a layer database over the `role = "base"` database with the snapshot's base identity: `base` names it, else the only base database with it; none (or the named one does not match): `409` naming the identity |
-| Store directory or single-file `.gstore` | copied file by file into a directory Store (verified; its creation parameters come along); a layer Store is matched with its base like a layer snapshot. A model blob the Store lacks is filled into the copy from the server's shared `models/` (checked by its SHA-256, then hard-linked to `models/`; its model listed in `modelsResolved`, a note says it was filled). A blob `models/` lacks too is left out of the copy, and the database is created in the state `needs-model` like a snapshot naming a model it does not carry (`model` and `modelsMissing` name it; `POST /api/v1/admin/models` with the model resolves it; a load before that answers `needs-model` again). A blob `models/` holds damaged (its bytes do not match its name) is `500`, the error naming the file `models/blobs/<2 hex>/<hash>`, with help; a damaged blob in the source Store itself fails the copy's verification (`500`) |
+| Store directory or single-file `.gstore` | copied file by file into a directory Store (verified; its creation parameters come along); a layer Store is matched with its base like a layer snapshot. A model blob the Store lacks is filled into the copy from the server's shared `models/` (checked by its SHA-256, then hard-linked to `models/`; its model listed in `models_resolved`, a note says it was filled). A blob `models/` lacks too is left out of the copy, and the database is created in the state `needs-model` like a snapshot naming a model it does not carry (`model` and `models_missing` name it; `POST /api/v1/admin/models` with the model resolves it; a load before that answers `needs-model` again). A blob `models/` holds damaged (its bytes do not match its name) is `500`, the error naming the file `models/blobs/<2 hex>/<hash>`, with help; a damaged blob in the source Store itself fails the copy's verification (`500`) |
 | GraphSON (`.json`, `.jsonl`, `.graphson`) or GraphML (`.xml`, `.graphml`) | a plain database holding the file's graph (the Store gets `server.toml`'s `[defaults]`); data GraphSON cannot hold is skipped and noted |
 
 Without an extension (an upload) a file that is neither a snapshot nor a Store is GraphSON when
@@ -713,17 +716,17 @@ The answer is the new entry (state `unloaded`, or `needs-model`) with `"import"`
 | Field | Type | When | Meaning |
 |---|---|---|---|
 | `format` | string | always | `snapshot`, `store`, `graphson`, `graphml` |
-| `layerBase` | string | layers | the base identity the layer was built over |
-| `modelsMissing` | [string] | always | the models (repositories) named but not carried, and `models/` lacks them (the database is `needs-model`) |
-| `modelsResolved` | [string] | always | the models taken from `models/` at the import: named but not carried (a snapshot), or whose blob a Store lacked (filled into the copy) |
+| `layer_base` | string | layers | the base identity the layer was built over |
+| `models_missing` | [string] | always | the models (repositories) named but not carried, and `models/` lacks them (the database is `needs-model`) |
+| `models_resolved` | [string] | always | the models taken from `models/` at the import: named but not carried (a snapshot), or whose blob a Store lacked (filled into the copy) |
 | `skipped` | number | always | values, entries or elements the import skipped (GraphSON) |
 | `notes` | [string] | always | what was skipped or converted, missing models, the jobs below in words |
-| `jobsOutside` | [object] | always | the stored jobs writing outside the backup root (`server.toml [jobs] backup_root`): `job`, `path` (as stored), `reason`, `rebasedTo` (the path under the root it was rewritten to, or `null`), `willRun` (`false`: dropped at the database's first load, never run) |
+| `jobs_outside` | [object] | always | the stored jobs writing outside the backup root (`server.toml [jobs] backup_root`): `job`, `path` (as stored), `reason`, `rebased_to` (the path under the root it was rewritten to, or `null`), `will_run` (`false`: dropped at the database's first load, never run) |
 
 **Stored jobs.** A Store or snapshot made elsewhere may carry scheduled jobs writing outside this
 server's backup root (an absolute path of another machine, typically). The server never runs
-them: every load drops them before the database serves. The import lists them in `jobsOutside`.
-With `rebaseJobs` (`true`) each such BACKUP job is rewritten in the new Store before the database
+them: every load drops them before the database serves. The import lists them in `jobs_outside`.
+With `rebase_jobs` (`true`) each such BACKUP job is rewritten in the new Store before the database
 appears: its path (and its file effect) becomes `<backup root>/<name>/<job>` (the job name with
 characters other than `A-Z a-z 0-9 . _ -` as `_`), its other fields stay, and it runs there
 (`willRun: true`). A job of another action writing outside the root is not rewritten. The jobs
@@ -745,7 +748,7 @@ import and restore shares the new database's model blobs this way before the dat
 appears, and the server does it at start for every idle database. Where the file system
 refuses hard links (another file system, FAT/exFAT, most SMB shares, FUSE mounts) the blob is
 copied instead, with a warning in the log, in an import's `notes`, in the model row and the
-database row (`linkWarning`). `models/models.toml` is a derived index (rebuilt at every
+database row (`link_warning`). `models/models.toml` is a derived index (rebuilt at every
 listing and model change; edits are lost). Back up a server directory with `rsync -H` to keep
 the links (`cp -r` or a zip duplicates them: bigger, still correct).
 
@@ -761,8 +764,8 @@ A model (one blob):
 | `users` | [string] | always | the databases whose Store holds it |
 | `waiting` | [string] | always | the `needs-model` databases waiting for its repository |
 | `copied` | bool | always | some user holds a copy, not a link |
-| `copiedIn` | [string] | always | those users |
-| `linkWarning` | string | when copied | the warning text |
+| `copied_in` | [string] | always | those users |
+| `link_warning` | string | when copied | the warning text |
 | `links` | number | unix | the hard links of the file in `models/blobs/` (`1`: no database links it) |
 
 `POST /api/v1/admin/models` adds models: `{"path": "/absolute/path"}` names a Model2Vec model
@@ -772,7 +775,7 @@ that holds no model `400`); `{"repo"}` alone names a model `models/` already hol
 help when it does not). Then every plain `needs-model` database whose repository `models/` now
 holds gets it (the blob its catalog references restored from `models/`, or, when its catalog
 has no definition of the model, the model imported from the blob's files) and becomes
-`unloaded` (`resolved`); the others stay (`stillMissing`). A base is never resolved (it is
+`unloaded` (`resolved`); the others stay (`still_missing`). A base is never resolved (it is
 frozen; only a hand-edited `database.toml` could mark one). An import of a snapshot that names
 a model it does not carry takes it from `models/` right away when `models/` holds it (see
 Import), so only a model `models/` lacks leaves a database `needs-model`.
@@ -805,7 +808,7 @@ names it in its Store's catalog.
 
 ### Model download
 
-`POST /api/v1/admin/models/download` with `{"repo": "owner/name", "modelRevision"?: "main"}`
+`POST /api/v1/admin/models/download` with `{"repo": "owner/name", "model_revision"?: "main"}`
 downloads a Model2Vec model from Hugging Face on the server itself (the engine's download: the
 three model files, the card, the licence files and the repository's metadata; each hash the
 hub states checked; the model loaded once as a check), imports it into a scratch Store in
@@ -831,14 +834,14 @@ chunk (`cancelled: true`; nothing is kept; `false` when none runs; offline `409`
 | `state` | string | `running`, `done`, `failed`, `cancelled` |
 | `phase` | string | `download` (fetching and checking), `install` (adding to `models/`) |
 | `actor` | string | who started it (`operator`, `user:<name>`) |
-| `startedAtMs`, `finishedAtMs` | number, number or null | Unix milliseconds |
+| `started_at`, `finished_at` | string, string or null | RFC 3339 UTC with milliseconds (`Z`) |
 | `file` | object or null | the file being fetched: `name`, `bytes`, `total` (the size the hub states, or null) |
-| `filesDone` | [object] | the files fetched completely: `name`, `bytes` |
-| `receivedBytes` | number | every file together |
-| `cancelRequested` | bool | a cancel was asked for |
-| `report` | object or null | once downloaded: `identity`, `commit`, `dimension`, `license` (SPDX id or `unknown`), `licenseFile`, `gated`, `baseModels` (`[{"repo", "license"}]`), `warnings` (an unknown or non-commercial licence, custom terms, a gated repository), `files` |
-| `added` | object or null | when `done`: as the answer of `POST models` (`added`, `resolved`, `stillMissing`, `notes`) |
-| `error`, `errorKind` | string or null | when `failed`/`cancelled`: the text, and `invalid-request`, `refused` (401/403: private or gated, a token needed), `not-found`, `transfer`, `integrity`, `not-a-model`, `io`, `cancelled`, `install` |
+| `files_done` | [object] | the files fetched completely: `name`, `bytes` |
+| `received_bytes` | number | every file together |
+| `cancel_requested` | bool | a cancel was asked for |
+| `report` | object or null | once downloaded: `identity`, `commit`, `dimension`, `license` (SPDX id or `unknown`), `license_file`, `gated`, `base_models` (`[{"repo", "license"}]`), `warnings` (an unknown or non-commercial licence, custom terms, a gated repository), `files` |
+| `added` | object or null | when `done`: as the answer of `POST models` (`added`, `resolved`, `still_missing`, `notes`) |
+| `error`, `error_kind` | string or null | when `failed`/`cancelled`: the text, and `invalid-request`, `refused` (401/403: private or gated, a token needed), `not-found`, `transfer`, `integrity`, `not-a-model`, `io`, `cancelled`, `install` |
 | `notes` | [string] | e.g. the repository's metadata could not be read (licence unknown) |
 
 Audited: `model download of R (REV) started`, `model R (REV) downloaded into models/: <identity>,
@@ -869,9 +872,9 @@ runs when it is not loaded; `404` for an unknown name, `409` offline). A run:
 | `kind` | string | `query`, `layout`, `tool` (an MCP tool call), `other` |
 | `state` | string | `queued` (its job waits for the database's session) or `running` |
 | `cancelled` | bool | stopped: it ends at its next check (or when it starts) |
-| `startedAtMs` | number | when it was registered (Unix milliseconds) |
-| `durationMs` | number | the time since then, waiting included |
-| `text` | string or null | the first `textHeadChars` (200) characters of its query text |
+| `started_at` | string | when it was registered (RFC 3339 UTC with milliseconds) |
+| `duration_ms` | number | the time since then, waiting included |
+| `text` | string or null | the first `text_head_chars` (200) characters of its query text |
 
 `POST /api/v1/admin/databases/<name>/runs/cancel` with `{"id": <n>}` stops that run of the
 database, whatever its client: a waiting run stops when it starts, a running one at its next
@@ -889,8 +892,8 @@ The users and grants of `access.toml` (format: [The Server Directory](server_dir
 | `name` | string | its name (the database name rule; `anonymous` and `operator` are reserved) |
 | `roles` | [string] | its roles; `admin` = every database (write) and the admin API |
 | `admin` | bool | it has the `admin` role |
-| `hasToken` | bool | it can authenticate (`false` after a revoke) |
-| `tokenLast4` | string or null | the last four characters of its token (to tell tokens apart: the server keeps only a SHA-256 of the token) |
+| `has_token` | bool | it can authenticate (`false` after a revoke) |
+| `token_last4` | string or null | the last four characters of its token (to tell tokens apart: the server keeps only a SHA-256 of the token) |
 | `grants` | [{`database`, `level`, `kind`, `target`}] | its own `user:<name>` grants (`kind`, `target` as for a grant below) |
 
 A grant: `subject` (`user:<name>`, `anonymous` = everyone, also a request without
@@ -908,7 +911,7 @@ without a grant of its own ([Grants on aliases](../guide/access.md#grants-on-ali
 - `POST users/<name>/token` replaces the token (the old one stops working at once);
   `DELETE users/<name>/token` takes it away without a new one. Either change, and `DELETE
   users/<name>`, ends the user's browser sessions and MCP sessions at once
-  (`mcpSessionsEnded`: how many MCP sessions ended). Removing a user removes its grants.
+  (`mcp_sessions_ended`: how many MCP sessions ended). Removing a user removes its grants.
 - `PUT users/<name>/admin {"admin": bool}` gives or takes the `admin` role and keeps the
   other roles; `PUT users/<name>/roles {"roles"}` sets them all.
 - `POST grants`: `subject` may also be a bare user name (`bob` = `user:bob`); a user subject
@@ -933,21 +936,21 @@ routes. A change takes effect at once (no restart) and may be based on the state
 | Field | Meaning |
 |---|---|
 | `enabled` | the runtime switch (`mcp.toml` `enabled`; `init` writes `false`); `false`: `/mcp` and `/db/<name>/mcp` answer `503`, open sessions are kept |
-| `exposeNew` | whether a new database or alias is offered to MCP when its creator does not say (`mcp.toml` `expose_new`, default `false`) |
-| `endpointBuilt` | `server.toml [mcp] enabled`: `false` = the server built no MCP endpoint (restart with it on); offline what `server.toml` says |
-| `serving` | `enabled` and `endpointBuilt` |
+| `expose_new` | whether a new database or alias is offered to MCP when its creator does not say (`mcp.toml` `expose_new`, default `false`) |
+| `endpoint_built` | `server.toml [mcp] enabled`: `false` = the server built no MCP endpoint (restart with it on); offline what `server.toml` says |
+| `serving` | `enabled` and `endpoint_built` |
 | `online` | a running server answered (offline the console read `mcp.toml`; `usage` is `null`) |
-| `endpoint`, `maxSessions` | `/mcp`; `server.toml [mcp] max_sessions` |
+| `endpoint`, `max_sessions` | `/mcp`; `server.toml [mcp] max_sessions` |
 | `revision` | of the settings |
-| `databases` | every database and alias, and every name with settings that names nothing now: `name`, `kind` (`database` \| `alias` \| `missing`), `target` (an alias's database), `exposed` and `readOnly` (the name's own settings), `effectiveExposed` (the name and its database exposed), `effectiveReadOnly` (read-only for MCP by the name, its database, or the database's own mode: its read-only flag, a base), `readOnlyReason` (`null`, or why it is read-only for MCP whatever its own setting: `base` (a base is always read-only), `flag` (the database's read-only flag), `database` (an alias whose database is read-only for MCP)), `sessions` (open MCP sessions working on it), `calls`, `errors` (tool calls since the start) |
-| `usage` | since the server started, in memory: `startedAtMs`, `sessions {open, byUser: [{user, sessions}], byDatabase: [{database, sessions}], withoutDatabase}`, `calls {total, errors, refused}` (`refused`: requests refused while MCP was off or the database hidden), `tools: [{tool, calls, errors}]`, `users: [{user, calls, errors}]`, `databases: [{database, calls, errors}]` (most calls first), `recentErrors: [{atMs, tool, user, database, message}]` (the last `recentErrorsMax` = 50, newest first); `null` offline |
+| `databases` | every database and alias, and every name with settings that names nothing now: `name`, `kind` (`database` \| `alias` \| `missing`), `target` (an alias's database), `exposed` and `read_only` (the name's own settings), `effective_exposed` (the name and its database exposed), `effective_read_only` (read-only for MCP by the name, its database, or the database's own mode: its read-only flag, a base), `read_only_reason` (`null`, or why it is read-only for MCP whatever its own setting: `base` (a base is always read-only), `flag` (the database's read-only flag), `database` (an alias whose database is read-only for MCP)), `sessions` (open MCP sessions working on it), `calls`, `errors` (tool calls since the start) |
+| `usage` | since the server started, in memory: `started_at`, `sessions {open, by_user: [{user, sessions}], by_database: [{database, sessions}], without_database}`, `calls {total, errors, refused}` (`refused`: requests refused while MCP was off or the database hidden), `tools: [{tool, calls, errors}]`, `users: [{user, calls, errors}]`, `databases: [{database, calls, errors}]` (most calls first), `recent_errors: [{at, tool, user, database, message}]` (the last `recent_errors_max` = 50, newest first); `null` offline |
 
 **New names** (create, clone, import, a restore into a new name, repair, a new alias): hidden
-from MCP unless the request says `"mcp": true` (an upload import `mcp=true`) or `exposeNew` is
-on; `"mcp": false` hides it whatever `exposeNew` says. The answer's `mcpExposed` is the new
+from MCP unless the request says `"mcp": true` (an upload import `mcp=true`) or `expose_new` is
+on; `"mcp": false` hides it whatever `expose_new` says. The answer's `mcp_exposed` is the new
 name's own setting. A restore over an existing database and an alias flip keep the name's
-setting. `PUT /api/v1/admin/mcp {"exposeNew": bool}` is audited as `MCP exposure of new databases
-and aliases on|off`; with `enabled` in the same body both change, `exposeNew` first.
+setting. `PUT /api/v1/admin/mcp {"expose_new": bool}` is audited as `MCP exposure of new databases
+and aliases on|off`; with `enabled` in the same body both change, `expose_new` first.
 
 `PUT /api/v1/admin/mcp/databases/<name>` takes a database's or alias's name (a name with settings
 that names nothing now too, to reset it); a missing value is kept; neither given is `400`, an
@@ -955,7 +958,7 @@ unknown name `404`. The changes are audited (`MCP on|off`, `MCP for '<name>': ex
 read-only ...`). Users are named without the `user:` prefix; `anonymous` for requests without
 a token, `operator` for the console's token.
 
-The MCP state also carries `defaultProfile` (whether a server default profile is set), and each
+The MCP state also carries `default_profile` (whether a server default profile is set), and each
 `databases` row `profile`: where the name's MCP profile comes from (`own`, `database`,
 `default`, `builtin`; below).
 
@@ -967,7 +970,7 @@ What agents see on the MCP endpoints ([Profiles](../guide/mcp.md#profiles)), kep
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| GET | `mcp/builtin` (UI-internal: `/api/ui/admin/mcp/builtin`) | | `200` the built-in texts: `instructions`, `directoryInstructions` (what `/mcp` puts before them), `tools` (`[{name, title, description, readDescription (null: not offered to a reader), writes, default}]`), `resources` (`[{name, title, description, uri}]`), `serverName`, `serverTitle`, `version`, `answerLimitChars`, `minAnswerChars`, `maxInstructionsChars` |
+| GET | `mcp/builtin` (UI-internal: `/api/ui/admin/mcp/builtin`) | | `200` the built-in texts: `instructions`, `directory_instructions` (what `/mcp` puts before them), `tools` (`[{name, title, description, readDescription (null: not offered to a reader), writes, default}]`), `resources` (`[{name, title, description, uri}]`), `server_name`, `server_title`, `version`, `answer_limit_chars`, `min_answer_chars`, `max_instructions_chars` |
 | GET | `mcp/profile` | | `200` the profile view of the server default (+ `ETag`) |
 | PUT | `mcp/profile` | `{"profile": {...}, "revision"?}` | `200` the profile view + `"changed": true` |
 | DELETE | `mcp/profile` | (`If-Match`) | `200` the profile view + `"changed": true` |
@@ -983,8 +986,8 @@ The profile view:
 | `profile` | the name's own profile, or `null` |
 | `source`, `effective` | where the profile that applies comes from (`own`, `database`: an alias served its database's, `default`, `builtin`) and that profile (`null`: the built-in one) |
 | `endpoint` | `/mcp` or `/db/<name>/mcp` |
-| `readOnly` | MCP serves the name read-only whatever the grant (a base, the read-only flag, MCP read-only) |
-| `loaded`, `savedQueries` | whether the database is loaded; its saved queries `[{name, folder, description, writes}]` (else `null`) |
+| `read_only` | MCP serves the name read-only whatever the grant (a base, the read-only flag, MCP read-only) |
+| `loaded`, `saved_queries` | whether the database is loaded; its saved queries `[{name, folder, description, writes}]` (else `null`) |
 | `warnings` | writing tools the profile names that readers never get; `saved_query_tools` in the server default (no tools of their own on `/mcp`) |
 | `revision` | of `mcp.toml` |
 
@@ -999,8 +1002,8 @@ for `profile` (absent: the name's effective profile; `null`: the built-in one) o
 context when it is loaded (else an empty graph: its saved queries are not listed), as a caller
 at `level` (default `write`; a read-only database is read for everyone), or on `/mcp`
 (`endpoint` `server`, the default without `name`). Answer: `instructions`, `serverInfo`, `tools`
-(the `tools/list` entries), `resources`, `endpoint`, `name`, `level`, `readOnly`, `loaded`,
-`source`, `notes`, `warnings`, `directoryBlock`. With a `name`, `directoryBlock` is the text
+(the `tools/list` entries), `resources`, `endpoint`, `name`, `level`, `read_only`, `loaded`,
+`source`, `notes`, `warnings`, `directory_block`. With a `name`, `directory_block` is the text
 "Instructions for this database" that `/mcp` gives a caller at `level` for that name after
 `use_graph` ([On /mcp](../guide/mcp.md#on-mcp)), with the previewed profile in place of the
 name's own (`endpoint` `database`) or of the server default (`endpoint` `server`: the name's own
@@ -1012,7 +1015,7 @@ profile, when it has one, stays); without a `name` it is `null`.
 version, the build's global allocator `allocator` (`system`, `mimalloc` or `jemalloc`) and C
 library `libc` (`musl`, `glibc`, `macos`, `windows` or `other`; [Allocator
 variants](../guide/docker.md#allocator-variants)), process id, the bound address and its URL, the server directory, the start time
-(Unix milliseconds) and uptime in seconds, the number of databases with the names of the
+`started_at` (RFC 3339 UTC) and the uptime `uptime_ms` (milliseconds), the number of databases with the names of the
 loaded and loading ones, the number of aliases, the reader threads every loaded database gets
 (`readers`: `server.toml [limits] readers` resolved, or `serve --readers`; `0`: none), and the
 memory summary `memory` (the web UI's
@@ -1021,22 +1024,22 @@ Databases tab shows it above the table; `status` prints it). A figure the server
 
 | Field | Meaning |
 |---|---|
-| `processBytes` | the server process's resident memory (RSS): Linux `/proc/self/statm`, macOS `proc_pidinfo`, Windows `GetProcessMemoryInfo` (working set); `null` on other platforms |
-| `liveBytes` | the engine's tracked live heap: `null` in this build, which installs no tracking allocator |
-| `databasesBytes` | the loaded databases' graphs, each once: plain databases, the layers' own changes, and each base in the pool once (however many layers share it) |
-| `modelsBytes`, `models` | the embedding models loaded in the process, not part of `databasesBytes`: the engine loads a model blob once and shares that load between every database using it, so each is counted once; `models` names each by its identity with its `bytes` and `exact` (`true`: counted at the load, `false`: the engine's estimate); `0` and `[]` when no model is loaded (a model loads at the first query that embeds with it, or with the database when its schema needs it) |
-| `machineTotalBytes`, `machineAvailableBytes` | the machine's physical memory and what it can give without swapping: Linux `/proc/meminfo` (`MemTotal`, `MemAvailable`), macOS `hw.memsize` and the VM statistics (free + inactive + purgeable pages, an approximation), Windows `GlobalMemoryStatusEx`; inside a container these are the host's |
-| `limitBytes` | the engine's process memory ceiling in effect (`graphersal::exec::memory_room()`): a query, import or write that would take the process over it is refused; `null`: no ceiling |
-| `limitSource` | where the ceiling comes from: `configured` (a number in `server.toml`), `cgroup` (a container's limit minus the headroom), `physical` (80 % of the machine's memory), `none` (`memory_limit = "none"`), `unknown` |
-| `configuredLimit` | `server.toml [limits] memory_limit` as written: a number of bytes, `"auto"`, `"none"`, or `null` when not set (the engine default, `auto`) |
-| `headroomBytes` | `[limits] memory_headroom` (what `auto` keeps free below a cgroup limit), `null` when not set (a tenth of the cgroup limit, at least 64 MiB) |
-| `availableBytes` | the engine's room below the ceiling (the whole ceiling without a tracking allocator), `null` without one |
-| `freeBytes`, `freeBasis` | "free under the limit": `limitBytes` minus the process's memory (`processBytes`, else `databasesBytes` + `modelsBytes`) with `freeBasis: "limit"` when a ceiling is in effect, but never more than the machine's available memory (`machineAvailableBytes`): when that is smaller, it is the answer with `freeBasis: "machine-below-limit"`; without a ceiling the machine's available memory, `freeBasis: "machine"` |
+| `process_bytes` | the server process's resident memory (RSS): Linux `/proc/self/statm`, macOS `proc_pidinfo`, Windows `GetProcessMemoryInfo` (working set); `null` on other platforms |
+| `live_bytes` | the engine's tracked live heap: `null` in this build, which installs no tracking allocator |
+| `databases_bytes` | the loaded databases' graphs, each once: plain databases, the layers' own changes, and each base in the pool once (however many layers share it) |
+| `models_bytes`, `models` | the embedding models loaded in the process, not part of `databases_bytes`: the engine loads a model blob once and shares that load between every database using it, so each is counted once; `models` names each by its identity with its `bytes` and `exact` (`true`: counted at the load, `false`: the engine's estimate); `0` and `[]` when no model is loaded (a model loads at the first query that embeds with it, or with the database when its schema needs it) |
+| `machine_total_bytes`, `machine_available_bytes` | the machine's physical memory and what it can give without swapping: Linux `/proc/meminfo` (`MemTotal`, `MemAvailable`), macOS `hw.memsize` and the VM statistics (free + inactive + purgeable pages, an approximation), Windows `GlobalMemoryStatusEx`; inside a container these are the host's |
+| `limit_bytes` | the engine's process memory ceiling in effect (`graphersal::exec::memory_room()`): a query, import or write that would take the process over it is refused; `null`: no ceiling |
+| `limit_source` | where the ceiling comes from: `configured` (a number in `server.toml`), `cgroup` (a container's limit minus the headroom), `physical` (80 % of the machine's memory), `none` (`memory_limit = "none"`), `unknown` |
+| `configured_limit` | `server.toml [limits] memory_limit` as written: a number of bytes, `"auto"`, `"none"`, or `null` when not set (the engine default, `auto`) |
+| `headroom_bytes` | `[limits] memory_headroom` (what `auto` keeps free below a cgroup limit), `null` when not set (a tenth of the cgroup limit, at least 64 MiB) |
+| `available_bytes` | the engine's room below the ceiling (the whole ceiling without a tracking allocator), `null` without one |
+| `free_bytes`, `free_basis` | "free under the limit": `limit_bytes` minus the process's memory (`process_bytes`, else `databases_bytes` + `models_bytes`) with `free_basis: "limit"` when a ceiling is in effect, but never more than the machine's available memory (`machine_available_bytes`): when that is smaller, it is the answer with `free_basis: "machine-below-limit"`; without a ceiling the machine's available memory, `free_basis: "machine"` |
 
 `databases.loaded` names every database that is served (also those in `maintenance`, which
-`databases.maintenance` names again). `uncleanShutdown` is the last unclean shutdown
-(`recovery.json`; `null` when there was none): `detectedAtMs` (when this server found it),
-`previousPid`, `previousStartedAtMs`, `runFileLeft`, `databasesKnown` (`false`: the server
+`databases.maintenance` names again). `unclean_shutdown` is the last unclean shutdown
+(`recovery.json`; `null` when there was none): `detected_at` (when this server found it),
+`previous_pid`, `previous_started_at`, `run_file_left`, `databases_known` (`false`: the server
 that crashed left no `server.open`, so the `auto_load` databases were checked), `done` (every
 check ended) and `databases`, one check per database it had open:
 
@@ -1045,11 +1048,11 @@ check ended) and `databases`, one check per database it had open:
 | `name` | the database |
 | `outcome` | `pending`, `checking`, `ok`, `damaged` (served read-only in `maintenance`, or under the damage policy `continue` still writable with the problems), `failed` (it could not be loaded; its files were verified), `needs-model`, `missing` (deleted meanwhile) |
 | `state` | its state after the check |
-| `recovery` | what the open of its Store did (the engine's open report): `cleanClose` (`false` after a kill), `commitsReplayed` (WAL commits replayed onto the snapshot), `snapshotCommitSeq`, `commitSeq` (the position after the replay: the last commit acknowledged before the kill, or a commit in flight), `tornTail` (an interrupted last WAL write that was cut off, in words, or `null`), `intentCompleted`, `tmpRemoved`, `graphFileRepaired`, `marksRebuilt`, `refusedCut`, `warnings`, `maintenance` (opened in maintenance mode); `null` for a base (no Store opened) or a database that did not load |
+| `recovery` | what the open of its Store did (the engine's open report): `clean_close` (`false` after a kill), `commits_replayed` (WAL commits replayed onto the snapshot), `snapshot_commit_seq`, `commit_seq` (the position after the replay: the last commit acknowledged before the kill, or a commit in flight), `torn_tail` (an interrupted last WAL write that was cut off, in words, or `null`), `intent_completed`, `tmp_removed`, `graph_file_repaired`, `marks_rebuilt`, `refused_cut`, `warnings`, `maintenance` (opened in maintenance mode); `null` for a base (no Store opened) or a database that did not load |
 | `verify` | a verify result's facts (see Verify, repair and swap) |
 | `damage` | the damage report (a database in maintenance) |
 | `message` | why it failed, or a note |
-| `checkedAtMs` | when it was checked |
+| `checked_at` | when it was checked |
 
 `POST /api/v1/admin/shutdown` stops the server (`graphersal-server stop`): it answers `202
 {"stopping": true, "pid"}` and the server then stops exactly as on Ctrl+C or SIGTERM (running
@@ -1069,10 +1072,10 @@ and "Server defaults", `graphersal-server config get`):
 |---|---|
 | `path`, `revision` | the file and the revision of its text (also the `ETag`) |
 | `running` | `true` when a running server answered (offline, the console reads the file) |
-| `restartPending` | the keys whose change waits for a restart: the `now` and `restart` keys whose value in the file differs from what the running server applies (a hand edit shows here too) |
-| `keys` | one row per key in file order: `key` (dotted: `listen`, `limits.upload_bytes`, `limits.query.timeout_ms`, ...), `section`, `value` (the file's; `null` = not set), `default`, `set` (the file names it), `kind` (`bool` \| `count` \| `text` \| `memory` \| `readers` \| `hosts`; `readers`: `"auto"` or a whole number), `choices` (a text key's values, else `null`), `applies` (`now` \| `load` \| `create` \| `restart`), `appliesText`, `running` (what the running server applies, for `now` and `restart` keys; `listen`: the address it listens on), `runningSource` (`listen` only: `command line` when the server was started with `--listen` on another address than the file's, `picked port` when the file's port 0 became a real port, else `null`; not a restart pending), `pending`, `help` |
-| `queryLimitKeys` | the keys of `[limits.query]` |
-| `mcpExposeNew` | `mcp.toml`'s `expose_new` (the MCP default of new names; changed with `PUT mcp {"exposeNew"}`), `null` when `mcp.toml` cannot be read |
+| `restart_pending` | the keys whose change waits for a restart: the `now` and `restart` keys whose value in the file differs from what the running server applies (a hand edit shows here too) |
+| `keys` | one row per key in file order: `key` (dotted: `listen`, `limits.upload_bytes`, `limits.query.timeout_ms`, ...), `section`, `value` (the file's; `null` = not set), `default`, `set` (the file names it), `kind` (`bool` \| `count` \| `text` \| `memory` \| `readers` \| `hosts`; `readers`: `"auto"` or a whole number), `choices` (a text key's values, else `null`), `applies` (`now` \| `load` \| `create` \| `restart`), `applies_text`, `running` (what the running server applies, for `now` and `restart` keys; `listen`: the address it listens on), `running_source` (`listen` only: `command line` when the server was started with `--listen` on another address than the file's, `picked port` when the file's port 0 became a real port, else `null`; not a restart pending), `pending`, `help` |
+| `query_limit_keys` | the keys of `[limits.query]` |
+| `mcp_expose_new` | `mcp.toml`'s `expose_new` (the MCP default of new names; changed with `PUT mcp {"expose_new"}`), `null` when `mcp.toml` cannot be read |
 
 `PUT /api/v1/admin/config {"set": {key: value | null}, "revision"?}` sets each key (JSON of its
 kind: `true`/`false`, a whole number, a text, `memory_limit` a number or `"auto"`/`"none"`,
@@ -1099,8 +1102,8 @@ commit continuity, lineage, models and blobs). A loaded plain or layer database:
 server): its files without opening it (a layer's without its base). A verify result:
 `database`, `state` (afterwards), `ok` (no problem at all), `verdict`, `how` (`open store` \|
 `files`), `problems` (`[{"path", "offset", "reason", "kind", ...}]`, paths relative to the
-Store), `modelsMissing`, `notes`, `snapshotsChecked`, `segmentsChecked`, `recordsChecked`,
-`firstCommit`, `lastCommit`, `modelsChecked`, `blobsChecked`, `damage` (in maintenance) and,
+Store), `models_missing`, `notes`, `snapshots_checked`, `segments_checked`, `records_checked`,
+`first_commit`, `last_commit`, `models_checked`, `blobs_checked`, `damage` (in maintenance) and,
 when it is not ok, `help`. Audited (`database 'x' checked: ok|needs-model|damaged (...)`).
 `POST /api/v1/admin/verify` verifies every database (`"ok"`: all of them are; a verify that failed
 is `{"database", "ok": false, "error"}`). The web UI's Verify all calls the per-database route
@@ -1131,7 +1134,7 @@ state.
 
 **The last verify.** Every verify (this route, Verify all, `db verify`, the check after an
 unclean shutdown; also a verify that failed, verdict `failed`) is kept as the database's last
-verify in `databases/<name>/verify.json`: the listing rows' `lastVerify` and the database
+verify in `databases/<name>/verify.json`: the listing rows' `last_verify` and the database
 settings' `recovery.lastVerify` (with its first 100 problems) show it, also after a restart. A
 new database has none (never verified); a swap's directory brings its own.
 
@@ -1143,12 +1146,12 @@ damaged WAL records a later snapshot covers are skipped, otherwise the replay go
 gap and elements whose state differs are reported as diverged; the copy is verified before it is
 registered. The body names the new database (`{"name"}`; default `<name>-repaired`, then
 `-repaired-2`, ...); it gets the damaged one's description and read-only flag, auto-load off.
-The answer is the new entry plus `repairedFrom`, `repair` (`commitSeq`, `lossless` (no data of
+The answer is the new entry plus `repaired_from`, `repair` (`commit_seq`, `lossless` (no data of
 the readable state lost, nothing diverged), `damage` (the scan's report in words),
-`damageItems`, `repaired` (what was rebuilt, one line per range), `lostCommits`
-(`[{"first", "last" | null}]`), `lostRanges`, `lostElements`, `diverged` (at most 100
-`{"element", "commitSeq", "reason"}`), `divergedCount`, `marksNotCarried`, `modelsNotCarried`,
-`blobsNotCarried`, `notCarried` (what a repair never carries: the history before its position,
+`damage_items`, `repaired` (what was rebuilt, one line per range), `lost_commits`
+(`[{"first", "last" | null}]`), `lost_ranges`, `lost_elements`, `diverged` (at most 100
+`{"element", "commit_seq", "reason"}`), `diverged_count`, `marks_not_carried`, `models_not_carried`,
+`blobs_not_carried`, `not_carried` (what a repair never carries: the history before its position,
 the marks, the store id, so its backups start anew)) and `next` (`swap`: the request below;
 `keep`: keeping both needs nothing; `restore`: the backups instead). `409` for a layer or base
 database (help: restore a backup), the new-name refusals of a create otherwise. Audited
@@ -1163,13 +1166,13 @@ is loaded again when it was loaded (`reloaded`). Without `"confirm": true` it is
 for a layer, base or failed database, while an alias names `with`, or while one of them cannot
 be unloaded. Audited (`database 'y' took the name 'x'; the old 'x' moved to ...`).
 
-`GET /api/v1/admin/recovery` answers `{"uncleanShutdown"}`: the last unclean shutdown (see Server;
+`GET /api/v1/admin/recovery` answers `{"unclean_shutdown"}`: the last unclean shutdown (see Server;
 offline, from `recovery.json`).
 
 ### Help on refusals
 
 Besides the cases above, a taken name (create, clone, restore, import, alias, alias rename) answers help naming the
-listing; `PUT .../read-only {"readOnly": false}` on a base names the layer to create instead;
+listing; `PUT .../read-only {"read_only": false}` on a base names the layer to create instead;
 deleting a base that layers name names each layer's `DELETE`; a refused promotion names the
 unload, the materialized export or the model to add (see Promote); unloading a base that loaded
 layers use names each layer's `unload`.
@@ -1227,10 +1230,10 @@ under the server lock).
 time>.zip`; through `FILE.part`, mode `0600`, renamed when complete): offline the admin core
 writes it under the server lock, through a running server the console downloads `GET
 server-backup` (also with `--token`). Its `--json` answer is `{"file", "bytes",
-"withDatabases", "databases", "skipped": [{"name", "reason"}...]}`. `restore` never goes
+"with_databases", "databases", "skipped": [{"name", "reason"}...]}`. `restore` never goes
 through a server: it builds a new directory ([Back up the whole server](../guide/backups.md#back-up-the-whole-server)); its `--json`
-answer is `{"dir", "sourceDir", "serverVersion", "createdAt", "withDatabases", "files",
-"databases", "skipped": [{"name", "reason"}...], "modelBlobs", "notes"}`.
+answer is `{"dir", "source_dir", "server_version", "created_at", "with_databases", "files",
+"databases", "skipped": [{"name", "reason"}...], "model_blobs", "notes"}`.
 
 `db export` writes `FILE` (through `FILE.part`, renamed when complete): offline the admin core
 writes it, through a server the console streams the download. Its `--json` answer is
@@ -1241,11 +1244,11 @@ admin core imports `SOURCE` itself; through a running server the console sends t
 with `SOURCE` made absolute (the server reads it; no upload). Its answer is the import answer
 above; the text names the format, the kind and the state, lists the notes and, under `jobs:`,
 each stored job writing outside the backup root with whether it runs; `--rebase-jobs` sends
-`"rebaseJobs": true` (when a job will not run, the text prints the `db delete` and `import
+`"rebase_jobs": true` (when a job will not run, the text prints the `db delete` and `import
 ... --rebase-jobs` commands that keep it). `models default NAME MODEL|--none` is `PUT
 databases/NAME/default-model` (`{"model": MODEL|null}`); `models attach NAME REPO [--default]`
 is `POST databases/NAME/models` (`{"repo": REPO, "default": bool}`); `db create ... --model REPO
---default-model REPO` adds `models`/`defaultModel` to the create body.
+--default-model REPO` adds `models`/`default_model` to the create body.
 `import DIR --inbox FILE` sends the inbox form (`{"inbox": FILE}`), `import DIR --list` is
 `GET /api/v1/admin/imports` (a table of name, size, kind, modified).
 

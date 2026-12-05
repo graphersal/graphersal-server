@@ -287,7 +287,7 @@ AUTH= req GET /api/admin/databases -H "Cookie: $COOKIE"
 expect_status 200
 AUTH= req POST /api/logout -H "Cookie: $COOKIE"
 expect_status 200
-expect_json loggedOut true
+expect_json logged_out true
 AUTH= req GET /api/admin/databases -H "Cookie: $COOKIE"
 expect_status 401
 ok
@@ -306,7 +306,7 @@ esac
 req GET /api/v1/info
 expect_status 200
 expect_json apiPaths.v1 /api/v1
-expect_json openapiFiles.ui /openapi-ui.json
+expect_json openapi_files.ui /openapi-ui.json
 [ -z "$(header Deprecation)" ] || fail "/api/v1/info is deprecated"
 AUTH= req GET /api/ui/admin/databases
 expect_status 404
@@ -381,7 +381,7 @@ expect_json kind plain
 jreq POST /api/admin/databases '{"name": "product", "role": "base"}'
 expect_status 201
 expect_json role base
-expect_json readOnly true
+expect_json read_only true
 jreq POST /api/admin/databases '{"name": "acme-l", "base": "product"}'
 expect_status 201
 expect_json kind layer
@@ -438,7 +438,7 @@ for spec in openapi.json openapi-admin.json openapi-ui.json; do
   expect_json info.x-graphersal-database acme
 done
 req GET /api/v1/info
-expect_json databaseOpenapiFiles.admin "/db/{name}/openapi-admin.json"
+expect_json database_openapi_files.admin "/db/{name}/openapi-admin.json"
 ok
 
 STEP="console through the running server"
@@ -488,7 +488,7 @@ AUTH=$USER_TOKEN req GET /api/admin/users
 expect_status 404
 req GET /api/admin/users/smokey
 expect_status 200
-expect_json tokenLast4 "${USER_TOKEN:60:4}"
+expect_json token_last4 "${USER_TOKEN:60:4}"
 "$BIN" user list --dir "$DIR" >"$WORK/users.out" 2>"$WORK/users.err" ||
   fail "user list: $(cat "$WORK/users.err")"
 grep -q "…${USER_TOKEN:60:4}" "$WORK/users.out" || fail "user list: $(cat "$WORK/users.out")"
@@ -566,17 +566,17 @@ expect_status 200
 ok
 
 STEP="read-only refuses a write"
-jreq PUT /api/admin/databases/acme/read-only '{"readOnly": true}'
+jreq PUT /api/admin/databases/acme/read-only '{"read_only": true}'
 expect_status 200
-expect_json readOnly true
+expect_json read_only true
 jreq POST /db/acme/api/execute '{"script": "g.add_v(\"person\").iterate()"}'
 if [ "$STATUS" = 200 ] && [ "$(jget ok)" = true ]; then
   fail "a write on a read-only database succeeded"
 fi
 expect_body_contains "read-only"
-jreq PUT /api/admin/databases/acme/read-only '{"readOnly": false}'
+jreq PUT /api/admin/databases/acme/read-only '{"read_only": false}'
 expect_status 200
-expect_json readOnly false
+expect_json read_only false
 execute acme 'g.v().has_label("person").count().next()'
 [ "$RESULT" = 1 ] || fail "acme counts $RESULT after the refused write"
 ok
@@ -586,14 +586,14 @@ req GET /api/admin/databases/acme/settings
 expect_status 200
 expect_json name acme
 expect_json database.state loaded
-expect_json store.damagePolicy maintenance
+expect_json store.damage_policy maintenance
 expect_json limits.loaded true
 REV=$(jget revision)
 [ "$(header ETag)" = "\"$REV\"" ] || fail "ETag $(header ETag), revision $REV"
 jreq PUT /api/admin/databases/acme/settings "{\"description\": \"smoke settings\", \"revision\": \"$REV\"}"
 expect_status 200
 expect_json database.description "smoke settings"
-jreq PUT /api/admin/databases/acme/settings "{\"autoLoad\": true, \"revision\": \"$REV\"}"
+jreq PUT /api/admin/databases/acme/settings "{\"auto_load\": true, \"revision\": \"$REV\"}"
 expect_status 409
 expect_json help "changed by someone else: reload"
 jreq PUT /api/admin/databases/acme/settings '{"limits": {"max_operations": -1}}'
@@ -691,7 +691,7 @@ execute acme-restored 'g.v().has_label("person").count().next()'
 ok
 
 STEP="server backup (API download) restored into a new directory"
-OUT="$WORK/server-backup.zip" req GET "/api/admin/server-backup?withDatabases=1"
+OUT="$WORK/server-backup.zip" req GET "/api/admin/server-backup?with_databases=1"
 expect_status 200
 [ "$(header X-Graphersal-Server-Backup)" = with-databases ] || fail "X-Graphersal-Server-Backup: $(header X-Graphersal-Server-Backup)"
 [ -s "$WORK/server-backup.zip" ] || fail "empty server backup"
@@ -744,7 +744,7 @@ expect_status 200
 req POST /api/admin/databases/acme-restored/promote
 expect_status 200
 expect_json role base
-expect_json readOnly true
+expect_json read_only true
 jreq POST /api/admin/databases '{"name": "restored-l", "base": "acme-restored"}'
 expect_status 201
 load restored-l
@@ -757,7 +757,7 @@ req POST "/api/admin/import?name=acme-base&role=base" \
   -H 'Content-Type: application/octet-stream' --data-binary "@$WORK/acme.gsnap"
 expect_status 201
 expect_json role base
-expect_json readOnly true
+expect_json read_only true
 ok
 
 STEP="models list"
@@ -803,20 +803,20 @@ expect_json added.0.repo smoke/tiny
 ok
 
 STEP="a database created with a shared model, a model attached as the default"
-jreq POST /api/admin/databases '{"name": "kb-model", "models": ["smoke/tiny"], "defaultModel": "smoke/tiny"}'
+jreq POST /api/admin/databases '{"name": "kb-model", "models": ["smoke/tiny"], "default_model": "smoke/tiny"}'
 expect_status 201
 req GET /api/admin/databases/kb-model/settings
-expect_json store.defaultModel smoke/tiny
+expect_json store.default_model smoke/tiny
 jreq POST /api/admin/databases '{"name": "kb-attach"}'
 expect_status 201
 jreq POST /api/admin/databases/kb-attach/models '{"repo": "smoke/tiny", "default": true}'
 expect_status 200
 expect_json attached true
-expect_json defaultModel smoke/tiny
+expect_json default_model smoke/tiny
 jreq POST /api/admin/databases/kb-attach/models '{"repo": "smoke/none"}'
 expect_status 404
 req GET /api/admin/databases/kb-attach/settings
-expect_json store.defaultModel smoke/tiny
+expect_json store.default_model smoke/tiny
 ok
 
 STEP="a local stand-in for Hugging Face (the restarted server downloads from it)"
@@ -1081,12 +1081,12 @@ grep -q 'UNCLEAN SHUTDOWN' "$WORK/start3.err" || fail "no unclean-shutdown notic
 DONE=""
 for _ in $(seq 1 300); do
   "$BIN" status --dir "$DIR" --json >"$WORK/status.json" 2>/dev/null || true
-  DONE=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); u=(d.get("server") or {}).get("uncleanShutdown") or {}; print("yes" if u.get("done") else "")' "$WORK/status.json")
+  DONE=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); u=(d.get("server") or {}).get("unclean_shutdown") or {}; print("yes" if u.get("done") else "")' "$WORK/status.json")
   [ -n "$DONE" ] && break
   sleep 0.2
 done
 [ -n "$DONE" ] || fail "the unclean-shutdown check did not end: $(cat "$WORK/status.json")"
-OUTCOME=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["server"]["uncleanShutdown"]["databases"][0]["outcome"])' "$WORK/status.json")
+OUTCOME=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["server"]["unclean_shutdown"]["databases"][0]["outcome"])' "$WORK/status.json")
 [ "$OUTCOME" = ok ] || fail "crashy was not checked ok: $(cat "$WORK/status.json")"
 "$BIN" db verify --all --dir "$DIR" >"$WORK/verify.out" 2>&1 || fail "db verify --all: $(cat "$WORK/verify.out")"
 "$BIN" stop --dir "$DIR" >/dev/null 2>&1 || fail "stop"

@@ -672,10 +672,17 @@ fn admin_request(
     }
 }
 
+/// The answer of `GET /api/v1/admin/server` in this console's form: a server older than 0.5
+/// (by the answer's own `version`) answers camelCase ([`crate::console::remote_json`]).
+fn own_form(json: Value) -> Value {
+    let version = json["version"].as_str().unwrap_or_default().to_string();
+    crate::console::remote_json(&version, json)
+}
+
 /// `GET /api/v1/admin/server` of `run`'s server with `token`: the answer, or why there is none.
 fn server_answer(run: &RunInfo, token: Option<&str>) -> (Option<Value>, Option<String>) {
     match admin_request(connectable(run.address), token, "GET", "server") {
-        Ok((200, json)) => (Some(json), None),
+        Ok((200, json)) => (Some(own_form(json)), None),
         Ok((status, json)) => (
             None,
             Some(crate::console::answer_of(status, json).err().map_or_else(
@@ -712,7 +719,7 @@ pub fn status_with_token(
             running: true,
             run: Some(run),
             stale: false,
-            server: Some(json),
+            server: Some(own_form(json)),
             unanswered: None,
             log: None,
         }),

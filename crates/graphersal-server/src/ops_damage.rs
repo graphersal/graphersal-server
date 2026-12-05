@@ -439,15 +439,15 @@ pub(crate) fn repair_json(report: &RepairReport) -> Value {
         .diverged
         .iter()
         .take(DIVERGED_SHOWN)
-        .map(|d| json!({ "element": element(&d.element), "commitSeq": d.commit_seq, "reason": d.reason }))
+        .map(|d| json!({ "element": element(&d.element), "commit_seq": d.commit_seq, "reason": d.reason }))
         .collect();
     json!({
-        "commitSeq": report.commit_seq,
+        "commit_seq": report.commit_seq,
         "lossless": report.is_lossless(),
         "damage": report.damage.to_string().trim_end(),
-        "damageItems": report.damage.damage.len(),
+        "damage_items": report.damage.damage.len(),
         "repaired": report.repaired,
-        "lostCommits": report
+        "lost_commits": report
             .lost_commits
             .iter()
             .map(|(first, last)| if *last == u64::MAX {
@@ -456,13 +456,13 @@ pub(crate) fn repair_json(report: &RepairReport) -> Value {
                 json!({ "first": first, "last": last })
             })
             .collect::<Vec<_>>(),
-        "lostRanges": report.lost_ranges.iter().map(ToString::to_string).collect::<Vec<_>>(),
-        "lostElements": report.lost_elements.iter().map(element).collect::<Vec<_>>(),
+        "lost_ranges": report.lost_ranges.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        "lost_elements": report.lost_elements.iter().map(element).collect::<Vec<_>>(),
         "diverged": diverged,
-        "divergedCount": report.diverged.len(),
-        "marksNotCarried": report.marks_not_carried.len(),
-        "modelsNotCarried": report.models_not_carried,
-        "blobsNotCarried": report.blobs_not_carried,
-        "notCarried": report.not_carried(),
+        "diverged_count": report.diverged.len(),
+        "marks_not_carried": report.marks_not_carried.len(),
+        "models_not_carried": report.models_not_carried,
+        "blobs_not_carried": report.blobs_not_carried,
+        "not_carried": report.not_carried(),
     })
 }

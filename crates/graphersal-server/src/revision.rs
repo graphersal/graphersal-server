@@ -8,7 +8,7 @@
 //! | Object | File | Revision in | Checked by |
 //! |---|---|---|---|
 //! | users and grants | `access.toml` | `GET users`, `GET grants` (`revision`, `ETag`) | every `users...` and `grants...` change |
-//! | aliases | `aliases.toml` | `GET aliases` (`revision`, `ETag`), `GET databases` (`aliasesRevision`) | `PUT`/`DELETE aliases/<a>`, `POST aliases/<a>/rename` |
+//! | aliases | `aliases.toml` | `GET aliases` (`revision`, `ETag`), `GET databases` (`aliases_revision`) | `PUT`/`DELETE aliases/<a>`, `POST aliases/<a>/rename` |
 //! | a database's settings | `databases/<name>/database.toml` | every entry (`revision`; `GET databases/<name>` also `ETag`) | `PUT databases/<name>/read-only`, `PUT databases/<name>/auto-load` |
 //! | the server settings | `server.toml` | `GET config` (`revision`, `ETag`) | `PUT config` (round 4 B-SETTINGS, [`crate::server_settings`]) |
 //!

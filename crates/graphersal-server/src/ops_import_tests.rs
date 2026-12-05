@@ -943,7 +943,7 @@ fn an_import_reports_jobs_outside_the_backup_root_and_rebases_them_when_asked() 
     assert_eq!(evil.description(), "old machine");
     assert!(graphersal_serve::jobs_outside_file_root(&jobs, &root).is_empty());
 
-    // A packed snapshot carries the jobs too; over HTTP with "rebaseJobs".
+    // A packed snapshot carries the jobs too; over HTTP with "rebase_jobs".
     let snapshot = temp.path().join("kb.gsnap");
     write_graph_snapshot(
         &Graph::new(graph_with_jobs(&outside, &root)),
@@ -954,14 +954,14 @@ fn an_import_reports_jobs_outside_the_backup_root_and_rebases_them_when_asked() 
     .unwrap();
     let answer = import_route(
         &admin,
-        json!({"path": snapshot.display().to_string(), "name": "kb3", "rebaseJobs": true}),
+        json!({"path": snapshot.display().to_string(), "name": "kb3", "rebase_jobs": true}),
     );
-    let jobs = &answer["import"]["jobsOutside"];
+    let jobs = &answer["import"]["jobs_outside"];
     assert_eq!(jobs.as_array().unwrap().len(), 1, "{answer}");
     assert_eq!(jobs[0]["job"], "evil");
-    assert_eq!(jobs[0]["willRun"], true);
+    assert_eq!(jobs[0]["will_run"], true);
     assert_eq!(
-        jobs[0]["rebasedTo"],
+        jobs[0]["rebased_to"],
         root.join("kb3").join("evil").display().to_string()
     );
     let answer = import_route(
@@ -969,10 +969,13 @@ fn an_import_reports_jobs_outside_the_backup_root_and_rebases_them_when_asked() 
         json!({"path": snapshot.display().to_string(), "name": "kb4"}),
     );
     assert_eq!(
-        answer["import"]["jobsOutside"][0]["willRun"], false,
+        answer["import"]["jobs_outside"][0]["will_run"], false,
         "{answer}"
     );
-    assert_eq!(answer["import"]["jobsOutside"][0]["rebasedTo"], Value::Null);
+    assert_eq!(
+        answer["import"]["jobs_outside"][0]["rebased_to"],
+        Value::Null
+    );
     // A load drops the job that was not rebased, keeps the rebased one: the runner never
     // writes outside the root.
     let loader = Loader::with_backup_root(

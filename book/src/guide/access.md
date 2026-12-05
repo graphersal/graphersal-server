@@ -113,13 +113,13 @@ A grant may name an alias (`graphersal-server user grant bob prod read` with `pr
 - keeps the real name hidden: `/db/prod-2026-11/...` answers like an unknown name (`404`, or `401`
   for anonymous), and `prod-2026-11` is not listed as a database of its own, unless the
   principal holds a grant on it too. The alias's row still shows the database it points at
-  (`aliasOf`), as every alias row does;
+  (`alias_of`), as every alias row does;
 - **moves with the alias**: a flip (`db alias set prod prod-2026-12`) moves the access at once, for
   new requests and for open MCP sessions that selected `prod`;
 - **follows a rename**: `db alias rename prod live` moves the alias's grants to `live` in
-  `access.toml` (the answer says how many: `grantsMoved`);
+  `access.toml` (the answer says how many: `grants_moved`);
 - **goes with the alias**: `db alias remove prod` removes the grants on `prod` too
-  (`grantsRemoved`), so a later alias or database named `prod` inherits nothing
+  (`grants_removed`), so a later alias or database named `prod` inherits nothing
   ([Grants never outlive their name](#grants-never-outlive-their-name)).
 
 Through an alias the granted level is the higher of the grants on the alias and on its target;
@@ -133,7 +133,7 @@ name later (a new database, an alias, a rename onto it) would inherit it.
 
 - **Deleting a database removes every grant on it** (`graphersal-server db delete`, `DELETE
   /api/v1/admin/databases/<name>`, the Databases tab): each is audited as a revoked grant, the
-  answer says how many (`grantsRemoved`), the console prints `grants removed: N` and the web UI
+  answer says how many (`grants_removed`), the console prints `grants removed: N` and the web UI
   names them in its notice. Removing an alias does the same for the alias's grants.
 - **A restore does not bring grants back.** Restoring the backup of a deleted database (under
   its own name or a new one) gives a database without grants: grant access again with
@@ -213,7 +213,7 @@ A user token is 256 random bits from the OS, written as 64 lower-case hex digits
 keeps only its SHA-256 (`token_sha256`) and its last four characters (`token_last4`), and
 compares tokens in constant time. The token is shown once, in the answer that made it:
 `user add`, `user token`, or the Users tab. After that, listings show only `…a1b2` (console
-`user list`, the Users tab, `tokenLast4` in the admin API), which is enough to tell which token
+`user list`, the Users tab, `token_last4` in the admin API), which is enough to tell which token
 a user holds.
 
 ```bash

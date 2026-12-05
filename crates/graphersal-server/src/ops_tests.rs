@@ -468,7 +468,7 @@ fn every_admin_action_over_http() {
     assert_eq!(entry["description"], "Acme");
     let (status, entry) = post_create(address, json!({"name": "base", "role": "base"}));
     assert_eq!(status, 201, "{entry}");
-    assert_eq!(entry["readOnly"], true);
+    assert_eq!(entry["read_only"], true);
     let (status, entry) = post_create(address, json!({"name": "l1", "base": "base"}));
     assert_eq!(status, 201, "{entry}");
     assert_eq!(entry["kind"], "layer");
@@ -513,10 +513,10 @@ fn every_admin_action_over_http() {
         address,
         "PUT",
         "/api/admin/databases/acme/read-only",
-        Some(json!({"readOnly": true})),
+        Some(json!({"read_only": true})),
     );
     assert_eq!(status, 200, "{entry}");
-    assert_eq!(entry["readOnly"], true);
+    assert_eq!(entry["read_only"], true);
     let (status, answer) = call(address, "POST", "/db/acme/api/execute", Some(write.clone()));
     let refused = status >= 400 || answer["ok"] == false;
     assert!(refused, "a write under read-only: {status} {answer}");
@@ -525,7 +525,7 @@ fn every_admin_action_over_http() {
         address,
         "PUT",
         "/api/admin/databases/acme/read-only",
-        Some(json!({"readOnly": false})),
+        Some(json!({"read_only": false})),
     );
     assert_eq!(status, 200);
     let (_, answer) = call(address, "POST", "/db/acme/api/execute", Some(write));
@@ -534,14 +534,14 @@ fn every_admin_action_over_http() {
         address,
         "PUT",
         "/api/admin/databases/base/read-only",
-        Some(json!({"readOnly": false})),
+        Some(json!({"read_only": false})),
     );
     assert_eq!(status, 409, "{answer}");
     let (status, _) = call(
         address,
         "PUT",
         "/api/admin/databases/acme/read-only",
-        Some(json!({"readOnly": "yes"})),
+        Some(json!({"read_only": "yes"})),
     );
     assert_eq!(status, 400);
 
@@ -567,10 +567,10 @@ fn every_admin_action_over_http() {
         address,
         "PUT",
         "/api/admin/databases/acme-copy/auto-load",
-        Some(json!({"autoLoad": true})),
+        Some(json!({"auto_load": true})),
     );
     assert_eq!(status, 200, "{entry}");
-    assert_eq!(entry["autoLoad"], true);
+    assert_eq!(entry["auto_load"], true);
     let (status, answer) = call(
         address,
         "PUT",
@@ -580,7 +580,7 @@ fn every_admin_action_over_http() {
     assert_eq!(status, 200, "{answer}");
     assert_eq!(
         answer,
-        json!({"alias": "current", "target": "acme-copy", "mcpExposed": false})
+        json!({"alias": "current", "target": "acme-copy", "mcp_exposed": false})
     );
     let (_, aliases) = call(address, "GET", "/api/admin/aliases", None);
     assert_eq!(aliases["aliases"], json!({"current": "acme-copy"}));
@@ -670,8 +670,8 @@ fn an_alias_is_renamed_over_http() {
     assert_eq!(status, 200, "{answer}");
     assert_eq!(
         answer,
-        json!({"alias": "live", "renamedFrom": "current", "target": "acme", "mcpSessionsMoved": 0,
-               "grantsMoved": 0})
+        json!({"alias": "live", "renamed_from": "current", "target": "acme", "mcp_sessions_moved": 0,
+               "grants_moved": 0})
     );
     let (_, aliases) = call(address, "GET", "/api/admin/aliases", None);
     assert_eq!(aliases["aliases"], json!({"live": "acme"}));
@@ -758,7 +758,7 @@ fn the_run_administration_lists_and_cancels_a_databases_runs_over_http() {
     assert_eq!(answer["database"], "acme");
     assert_eq!(answer["loaded"], false);
     assert_eq!(answer["runs"], json!([]));
-    assert_eq!(answer["textHeadChars"], 200);
+    assert_eq!(answer["text_head_chars"], 200);
     let (status, answer) = call(address, "GET", "/api/admin/databases/none/runs", None);
     assert_eq!(status, 404, "{answer}");
     let (status, answer) = call(
@@ -838,8 +838,13 @@ fn the_run_administration_lists_and_cancels_a_databases_runs_over_http() {
     // `<length>:<identity>/page:<id>`: graphersal-serve keys a run by the identity too.
     let client = run["client"].as_str().unwrap();
     assert!(client.starts_with("8:operator/page"), "{run}");
-    assert!(run["startedAtMs"].as_u64().unwrap() > 0, "{run}");
-    assert!(run["durationMs"].is_u64(), "{run}");
+    assert!(
+        run["started_at"]
+            .as_str()
+            .is_some_and(|at| at.ends_with('Z')),
+        "{run}"
+    );
+    assert!(run["duration_ms"].is_u64(), "{run}");
     let (_, all) = call(address, "GET", "/api/admin/runs", None);
     let rows = all["runs"].as_array().unwrap();
     assert!(

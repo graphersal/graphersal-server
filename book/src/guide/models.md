@@ -151,7 +151,7 @@ graphersal-server db create kb --model org/model --default-model org/model --dir
   database's Store does not hold yet, with "Make it the default model"); the "New database"
   form's "Embedding models" picks models and a default for a new plain database.
 - The admin API: `POST /api/v1/admin/databases/<name>/models` with `{"repo": "org/model",
-  "default": true}`, and `models`/`defaultModel` in the body of `POST /api/v1/admin/databases`
+  "default": true}`, and `models`/`default_model` in the body of `POST /api/v1/admin/databases`
   ([Admin API](../reference/admin_api.md#give-a-database-a-model)).
 
 ## The default model

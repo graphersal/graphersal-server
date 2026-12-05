@@ -272,7 +272,7 @@ fn the_admin_api_and_runs_are_for_admins_only() {
         (
             Method::Put,
             "/api/admin/databases/w/auto-load",
-            Some(json!({"autoLoad": true})),
+            Some(json!({"auto_load": true})),
         ),
     ] {
         let answer = send(
@@ -300,7 +300,7 @@ fn the_admin_api_and_runs_are_for_admins_only() {
         Who::Bearer(alice),
         Method::Put,
         "/api/admin/databases/w/auto-load",
-        Some(json!({"autoLoad": true})),
+        Some(json!({"auto_load": true})),
         &[],
     );
     assert_eq!(
@@ -689,7 +689,7 @@ fn browser_login_and_logout() {
         &[],
     );
     assert_eq!(out.status(), 200);
-    assert_eq!(json_of(&out)["loggedOut"], true);
+    assert_eq!(json_of(&out)["logged_out"], true);
     let cleared = header(&out, "Set-Cookie").unwrap();
     assert!(
         cleared.starts_with("gs_session=;") && cleared.contains("Max-Age=0"),
@@ -718,7 +718,7 @@ fn browser_login_and_logout() {
         None,
         &[],
     );
-    assert_eq!(json_of(&out)["loggedOut"], false);
+    assert_eq!(json_of(&out)["logged_out"], false);
     assert_eq!(get(&fx, Who::Anonymous, "/api/logout").status(), 405);
     // The login events are audited.
     let lines = fx.audit.lines();
@@ -745,9 +745,11 @@ fn the_root_info_is_minimal_for_anonymous_and_names_the_principal() {
         anonymous["principal"],
         json!({"id": "anonymous", "kind": "anonymous", "admin": false})
     );
-    for key in ["uploadBytes", "mcp", "version"] {
+    for key in ["uploadBytes", "mcp", "experimental"] {
         assert!(anonymous.get(key).is_none(), "{key}: {anonymous}");
     }
+    // 0.5.0: the versions are shown to anonymous too (unless `show_version_to_anonymous`).
+    assert_eq!(anonymous["version"], env!("CARGO_PKG_VERSION"));
     let bob = json_of(&get(&fx, Who::Bearer(&fx.bob), "/api/info"));
     assert_eq!(
         bob["principal"],
@@ -851,8 +853,8 @@ fn the_users_api_is_for_admins_and_manages_users_and_grants() {
     };
     let alice_row = row(&list, "alice");
     assert_eq!(alice_row["admin"], true);
-    assert_eq!(alice_row["tokenLast4"], alice[alice.len() - 4..]);
-    assert_eq!(alice_row["hasToken"], true);
+    assert_eq!(alice_row["token_last4"], alice[alice.len() - 4..]);
+    assert_eq!(alice_row["has_token"], true);
     let bob_row = row(&list, "bob");
     assert_eq!(bob_row["roles"], json!([]));
     assert_eq!(
@@ -878,7 +880,7 @@ fn the_users_api_is_for_admins_and_manages_users_and_grants() {
     assert_eq!(dave["name"], "dave");
     let token = dave["token"].as_str().unwrap().to_string();
     assert_eq!(token.len(), 64);
-    assert_eq!(dave["tokenLast4"], token[60..]);
+    assert_eq!(dave["token_last4"], token[60..]);
     let info = expect(get(&fx, Who::Bearer(&token), "/api/info"), 200);
     assert_eq!(info["principal"]["id"], "dave");
     assert_eq!(
@@ -1084,10 +1086,10 @@ fn a_token_change_or_removal_ends_browser_and_mcp_sessions() {
         ),
         200,
     );
-    assert_eq!(answer["mcpSessionsEnded"], 1, "{answer}");
+    assert_eq!(answer["mcp_sessions_ended"], 1, "{answer}");
     let new_token = answer["token"].as_str().unwrap().to_string();
     assert_ne!(new_token, bob);
-    assert_eq!(answer["tokenLast4"], new_token[60..]);
+    assert_eq!(answer["token_last4"], new_token[60..]);
     assert_unauthorized(&get(&fx, Who::Bearer(bob), "/api/info"), "old token");
     assert_eq!(
         get(&fx, Who::Cookie(&cookie), "/db/w/api/info").status(),
@@ -1116,9 +1118,9 @@ fn a_token_change_or_removal_ends_browser_and_mcp_sessions() {
         delete(&fx, Who::Bearer(alice), "/api/admin/users/bob/token"),
         200,
     );
-    assert_eq!(answer["hasToken"], false);
-    assert_eq!(answer["tokenLast4"], Value::Null);
-    assert_eq!(answer["mcpSessionsEnded"], 1);
+    assert_eq!(answer["has_token"], false);
+    assert_eq!(answer["token_last4"], Value::Null);
+    assert_eq!(answer["mcp_sessions_ended"], 1);
     assert_unauthorized(&get(&fx, Who::Bearer(&new_token), "/api/info"), "revoked");
     assert_eq!(get(&fx, Who::Cookie(&cookie), "/api/info").status(), 401);
     assert_eq!(
@@ -1148,7 +1150,7 @@ fn a_token_change_or_removal_ends_browser_and_mcp_sessions() {
     let removed = expect(delete(&fx, Who::Bearer(alice), "/api/admin/users/bob"), 200);
     assert_eq!(
         removed,
-        json!({"name": "bob", "removed": true, "grantsRemoved": 2, "mcpSessionsEnded": 1})
+        json!({"name": "bob", "removed": true, "grants_removed": 2, "mcp_sessions_ended": 1})
     );
     assert_eq!(get(&fx, Who::Cookie(&cookie), "/api/info").status(), 401);
     assert!(fx.access.file().grants().is_empty());
@@ -1239,7 +1241,7 @@ fn the_last_admin_is_never_removed_demoted_or_locked_out() {
 // "My databases" (B4): `GET /api/databases` and the profile per principal
 // ---------------------------------------------------------------------------------------------
 
-/// The `(name, level, aliasOf)` of each row of `GET /api/databases` as `who`.
+/// The `(name, level, alias_of)` of each row of `GET /api/databases` as `who`.
 fn listed(fx: &Fixture, who: Who<'_>) -> Vec<(String, String, Option<String>)> {
     let answer = expect(get(fx, who, "/api/databases"), 200);
     answer["databases"]
@@ -1250,13 +1252,19 @@ fn listed(fx: &Fixture, who: Who<'_>) -> Vec<(String, String, Option<String>)> {
             let name = row["name"].as_str().unwrap().to_string();
             assert_eq!(row["playground"], format!("/db/{name}/"), "{row}");
             assert_eq!(row["state"], "loaded", "{row}");
-            assert_eq!(row["readOnly"], row["level"] == "read", "{row}");
+            // 0.5.0: `read_only` is the database's own mode, not `level == "read"`: a
+            // read-only database caps every level at `read`, so `write` means not read-only
+            // (`databases_row_level_and_read_only_differ` checks both directions).
+            assert!(row["read_only"].is_boolean(), "{row}");
+            if row["level"] == "write" {
+                assert_eq!(row["read_only"], false, "{row}");
+            }
             assert!(row["description"].is_string(), "{row}");
             assert!(row.get("reason").is_none(), "no admin detail: {row}");
             (
                 name,
                 row["level"].as_str().unwrap().to_string(),
-                row["aliasOf"].as_str().map(str::to_string),
+                row["alias_of"].as_str().map(str::to_string),
             )
         })
         .collect()
@@ -1426,7 +1434,7 @@ fn access_off_makes_every_request_an_admin() {
         Who::Anonymous,
         Method::Put,
         "/api/admin/databases/w/auto-load",
-        Some(json!({"autoLoad": true})),
+        Some(json!({"auto_load": true})),
         &[],
     );
     assert_eq!(answer.status(), 200);
@@ -1496,7 +1504,7 @@ fn login_and_logout_cookies(fx: &Fixture, token: &str) -> (String, String) {
         .to_string();
     let answer = post(fx, Who::Cookie(&id), "/api/logout", json!({}));
     assert_eq!(answer.status(), 200);
-    assert_eq!(json_of(&answer)["loggedOut"], true);
+    assert_eq!(json_of(&answer)["logged_out"], true);
     (set, header(&answer, "Set-Cookie").unwrap().to_string())
 }
 
@@ -1959,7 +1967,7 @@ fn a_grant_on_an_alias_reaches_its_current_target_only_through_the_alias() {
         ),
         200,
     );
-    assert_eq!(renamed["grantsMoved"], 1, "{renamed}");
+    assert_eq!(renamed["grants_moved"], 1, "{renamed}");
     assert_eq!(person_count_as(&fx, Who::Bearer(carol), "seen"), in_w);
     assert_eq!(
         get(&fx, Who::Bearer(carol), "/db/hid/api/info").status(),
@@ -1974,7 +1982,7 @@ fn a_grant_on_an_alias_reaches_its_current_target_only_through_the_alias() {
         delete(&fx, Who::Bearer(alice), "/api/admin/aliases/seen"),
         200,
     );
-    assert_eq!(removed["grantsRemoved"], 1, "{removed}");
+    assert_eq!(removed["grants_removed"], 1, "{removed}");
     assert_eq!(fx.access.file().grants_on("seen"), 0);
     expect(
         put(
@@ -2118,7 +2126,7 @@ fn deleting_a_database_drops_its_grants_and_neither_a_new_one_nor_a_restore_revi
         delete(&fx, Who::Bearer(&alice), "/api/admin/databases/h"),
         200,
     );
-    assert_eq!(deleted["grantsRemoved"], 1, "{deleted}");
+    assert_eq!(deleted["grants_removed"], 1, "{deleted}");
     assert_eq!(fx.access.file().grants_on("h"), 0);
     let lines = fx.audit.lines();
     assert!(
@@ -2138,7 +2146,10 @@ fn deleting_a_database_drops_its_grants_and_neither_a_new_one_nor_a_restore_revi
         ),
         201,
     );
-    assert!(created.get("leftoverGrantsRemoved").is_none(), "{created}");
+    assert!(
+        created.get("leftover_grants_removed").is_none(),
+        "{created}"
+    );
     load_as_admin(&fx, "h");
     assert_eq!(
         get(&fx, Who::Bearer(&carol), "/db/h/api/info").status(),
@@ -2152,7 +2163,7 @@ fn deleting_a_database_drops_its_grants_and_neither_a_new_one_nor_a_restore_revi
         delete(&fx, Who::Bearer(&alice), "/api/admin/databases/h"),
         200,
     );
-    assert_eq!(deleted["grantsRemoved"], 0, "{deleted}");
+    assert_eq!(deleted["grants_removed"], 0, "{deleted}");
     let restored = expect(
         post(
             &fx,
@@ -2163,7 +2174,7 @@ fn deleting_a_database_drops_its_grants_and_neither_a_new_one_nor_a_restore_revi
         201,
     );
     assert!(
-        restored.get("leftoverGrantsRemoved").is_none(),
+        restored.get("leftover_grants_removed").is_none(),
         "{restored}"
     );
     assert_eq!(fx.access.file().grants_on("h"), 0);
@@ -2217,7 +2228,7 @@ fn grants_left_on_a_name_are_listed_revocable_and_removed_when_the_name_is_taken
         ),
         201,
     );
-    assert_eq!(created["leftoverGrantsRemoved"], 1, "{created}");
+    assert_eq!(created["leftover_grants_removed"], 1, "{created}");
     assert_eq!(fx.access.file().grants_on("gone"), 0);
     load_as_admin(&fx, "gone");
     assert_eq!(
@@ -2236,7 +2247,7 @@ fn grants_left_on_a_name_are_listed_revocable_and_removed_when_the_name_is_taken
         ),
         200,
     );
-    assert_eq!(set["leftoverGrantsRemoved"], 1, "{set}");
+    assert_eq!(set["leftover_grants_removed"], 1, "{set}");
     assert_eq!(
         get(&fx, Who::Bearer(&carol), "/db/gone-alias/api/info").status(),
         404
@@ -2251,7 +2262,10 @@ fn grants_left_on_a_name_are_listed_revocable_and_removed_when_the_name_is_taken
         ),
         200,
     );
-    assert!(flipped.get("leftoverGrantsRemoved").is_none(), "{flipped}");
+    assert!(
+        flipped.get("leftover_grants_removed").is_none(),
+        "{flipped}"
+    );
 
     // A rename onto `gone-rename`: the leftover goes, the alias's own grants (none) move.
     let renamed = expect(
@@ -2263,8 +2277,8 @@ fn grants_left_on_a_name_are_listed_revocable_and_removed_when_the_name_is_taken
         ),
         200,
     );
-    assert_eq!(renamed["leftoverGrantsRemoved"], 1, "{renamed}");
-    assert_eq!(renamed["grantsMoved"], 0, "{renamed}");
+    assert_eq!(renamed["leftover_grants_removed"], 1, "{renamed}");
+    assert_eq!(renamed["grants_moved"], 0, "{renamed}");
     assert_eq!(
         get(&fx, Who::Bearer(&carol), "/db/gone-rename/api/info").status(),
         404
@@ -2384,7 +2398,7 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
     let state = expect(get(&fx, alice, "/api/admin/mcp"), 200);
     assert_eq!(state["enabled"], true);
     assert_eq!(state["serving"], true);
-    assert_eq!(state["endpointBuilt"], true);
+    assert_eq!(state["endpoint_built"], true);
     assert_eq!(state["online"], true);
     let names: Vec<&str> = state["databases"]
         .as_array()
@@ -2456,7 +2470,7 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
     );
     assert_eq!(
         hidden["changed"],
-        json!({"name": "w", "exposed": false, "readOnly": false})
+        json!({"name": "w", "exposed": false, "read_only": false})
     );
     let (listing, _) = mcp_tool(&fx, bob, "/mcp", &session, "list_graphs", json!({}));
     assert!(!listing.contains("\"w\""), "{listing}");
@@ -2508,7 +2522,7 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
             &fx,
             alice,
             "/api/admin/mcp/databases/w",
-            json!({"exposed": true, "readOnly": true}),
+            json!({"exposed": true, "read_only": true}),
         ),
         200,
     );
@@ -2519,8 +2533,8 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
         .find(|r| r["name"] == "w")
         .unwrap()
         .clone();
-    assert_eq!(row["effectiveExposed"], true);
-    assert_eq!(row["effectiveReadOnly"], true);
+    assert_eq!(row["effective_exposed"], true);
+    assert_eq!(row["effective_read_only"], true);
     let (listing, _) = mcp_tool(&fx, bob, "/mcp", &session, "list_graphs", json!({}));
     let graphs: Value = serde_json::from_str(&listing).unwrap();
     let w = graphs["graphs"]
@@ -2564,7 +2578,7 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
             &fx,
             alice,
             "/api/admin/mcp/databases/w",
-            json!({"readOnly": false}),
+            json!({"read_only": false}),
         ),
         200,
     );
@@ -2583,7 +2597,7 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
             &fx,
             alice,
             "/api/admin/mcp/databases/ww",
-            json!({"readOnly": true}),
+            json!({"read_only": true}),
         ),
         200,
     );
@@ -2636,7 +2650,7 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
             .find(|r| r["name"] == name)
             .cloned()
     };
-    assert_eq!(find("wv").unwrap()["readOnly"], true);
+    assert_eq!(find("wv").unwrap()["read_only"], true);
     assert!(find("ww").is_none());
     expect(delete(&fx, alice, "/api/admin/aliases/wv"), 200);
     let state = expect(get(&fx, alice, "/api/admin/mcp"), 200);
@@ -2727,11 +2741,11 @@ fn mcp_usage_statistics_count_sessions_calls_and_errors() {
     );
     assert_eq!(usage["sessions"]["open"], 2);
     assert_eq!(
-        usage["sessions"]["byDatabase"],
+        usage["sessions"]["by_database"],
         json!([{"database": "w", "sessions": 2}])
     );
     assert_eq!(
-        usage["sessions"]["byUser"],
+        usage["sessions"]["by_user"],
         json!([{"user": "alice", "sessions": 1}, {"user": "bob", "sessions": 1}])
     );
     assert_eq!(
@@ -2755,7 +2769,7 @@ fn mcp_usage_statistics_count_sessions_calls_and_errors() {
             {"database": "zz", "calls": 1, "errors": 1},
         ])
     );
-    let recent = usage["recentErrors"].as_array().unwrap();
+    let recent = usage["recent_errors"].as_array().unwrap();
     assert_eq!(recent.len(), 1);
     assert_eq!(recent[0]["tool"], "use_graph");
     assert_eq!(recent[0]["user"], "bob");
@@ -2764,7 +2778,10 @@ fn mcp_usage_statistics_count_sessions_calls_and_errors() {
         recent[0]["message"].as_str().unwrap().contains("zz"),
         "{recent:?}"
     );
-    assert!(recent[0]["atMs"].as_u64().unwrap() > 0);
+    assert!(
+        recent[0]["at"].as_str().is_some_and(is_utc_instant),
+        "{recent:?}"
+    );
     let w = state["databases"]
         .as_array()
         .unwrap()
@@ -2837,14 +2854,14 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
     assert_eq!(db["state"], "loaded");
     assert_eq!(db["kind"], "plain");
     assert_eq!(db["role"], "normal");
-    assert_eq!(db["readOnly"], false);
-    assert!(db["sizeBytes"].as_u64().unwrap() > 0, "{db}");
+    assert_eq!(db["read_only"], false);
+    assert!(db["size_bytes"].as_u64().unwrap() > 0, "{db}");
     assert!(
-        db["memoryBytes"].is_u64() || db["memoryBytes"].is_null(),
+        db["memory_bytes"].is_u64() || db["memory_bytes"].is_null(),
         "{db}"
     );
     assert_eq!(view["limits"]["loaded"], true);
-    assert_eq!(view["limits"]["reloadNeeded"], false);
+    assert_eq!(view["limits"]["reload_needed"], false);
     assert!(
         view["limits"]["applies"]
             .as_str()
@@ -2862,7 +2879,7 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
     let row = limit_row(&view, "max_operations");
     assert_eq!(row["source"], "none");
     assert_eq!(row["override"], Value::Null);
-    assert_eq!(row["inEffect"], Value::Null);
+    assert_eq!(row["in_effect"], Value::Null);
     let mcp_names: Vec<&str> = view["mcp"]["names"]
         .as_array()
         .unwrap()
@@ -2882,16 +2899,16 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
     assert_eq!(view["backups"]["count"], 0);
     assert_eq!(view["backups"]["latest"], Value::Null);
     let store = &view["store"];
-    assert_eq!(store["storeId"].as_str().unwrap().len(), 32, "{store}");
-    assert_eq!(store["damagePolicy"], "maintenance");
+    assert_eq!(store["store_id"].as_str().unwrap().len(), 32, "{store}");
+    assert_eq!(store["damage_policy"], "maintenance");
     assert_eq!(store["backend"], "directory");
-    assert!(store["chunkBytes"].as_u64().unwrap() > 0, "{store}");
-    assert!(store["formatVersion"].as_u64().unwrap() > 0, "{store}");
+    assert!(store["chunk_bytes"].as_u64().unwrap() > 0, "{store}");
+    assert!(store["format_version"].as_u64().unwrap() > 0, "{store}");
     assert!(
-        store["createdAt"].as_str().unwrap().ends_with('Z'),
+        store["created_at"].as_str().unwrap().ends_with('Z'),
         "{store}"
     );
-    assert_eq!(store["layerBase"], Value::Null);
+    assert_eq!(store["layer_base"], Value::Null);
 
     // Through the alias; a grant on the alias shows as one; a backup is counted.
     expect(
@@ -2964,13 +2981,13 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
         alice,
         Method::Put,
         url,
-        Some(json!({"autoLoad": true})),
+        Some(json!({"auto_load": true})),
         &[("If-Match", &crate::revision::etag(&revision))],
     );
     assert_eq!(stale.status(), 409);
     let now = expect(get(&fx, alice, url), 200);
     assert_eq!(now["database"]["description"], "Acme's graph");
-    assert_eq!(now["database"]["autoLoad"], false);
+    assert_eq!(now["database"]["auto_load"], false);
 
     // Read-only and auto-load in one change: the loaded database is flipped at once.
     let before = person_count(&fx, "w");
@@ -2979,17 +2996,17 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
             &fx,
             alice,
             url,
-            json!({"readOnly": true, "autoLoad": true, "revision": new_revision}),
+            json!({"read_only": true, "auto_load": true, "revision": new_revision}),
         ),
         200,
     );
-    assert_eq!(changed["changed"], json!(["readOnly", "autoLoad"]));
-    assert_eq!(changed["database"]["readOnly"], true);
-    assert_eq!(changed["database"]["autoLoad"], true);
+    assert_eq!(changed["changed"], json!(["read_only", "auto_load"]));
+    assert_eq!(changed["database"]["read_only"], true);
+    assert_eq!(changed["database"]["auto_load"], true);
     let _ = run_as_operator(&fx, "w", WRITE);
     assert_eq!(person_count(&fx, "w"), before, "read-only at once");
-    let changed = expect(put(&fx, alice, url, json!({"readOnly": false})), 200);
-    assert_eq!(changed["database"]["readOnly"], false);
+    let changed = expect(put(&fx, alice, url, json!({"read_only": false})), 200);
+    assert_eq!(changed["database"]["read_only"], false);
     let _ = run_as_operator(&fx, "w", WRITE);
     assert_eq!(person_count(&fx, "w"), before + 1, "writable again");
 
@@ -3004,8 +3021,8 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
     assert_eq!(row["override"], 1000);
     assert_eq!(row["effective"], 1000);
     assert_eq!(row["source"], "database");
-    assert_eq!(row["inEffect"], 1000, "applied to the loaded database");
-    assert_eq!(changed["limits"]["reloadNeeded"], false);
+    assert_eq!(row["in_effect"], 1000, "applied to the loaded database");
+    assert_eq!(changed["limits"]["reload_needed"], false);
     let file = fx
         .loader
         .registry()
@@ -3029,15 +3046,15 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
     assert_eq!(unloaded["limits"]["loaded"], false);
     assert!(
         limit_row(&unloaded, "max_operations")
-            .get("inEffect")
+            .get("in_effect")
             .is_none()
     );
     load_as_admin(&fx, "w");
     let answer = run_as_operator(&fx, "w", HEAVY);
     assert!(refused_with(&answer, "operations"), "{answer}");
     let loaded = expect(get(&fx, alice, url), 200);
-    assert_eq!(loaded["limits"]["reloadNeeded"], false);
-    assert_eq!(limit_row(&loaded, "max_operations")["inEffect"], 1000);
+    assert_eq!(loaded["limits"]["reload_needed"], false);
+    assert_eq!(limit_row(&loaded, "max_operations")["in_effect"], 1000);
     // Cleared: the server's default (none) applies at once.
     let changed = expect(
         put(&fx, alice, url, json!({"limits": {"max_operations": null}})),
@@ -3046,8 +3063,8 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
     let row = limit_row(&changed, "max_operations");
     assert_eq!(row["override"], Value::Null);
     assert_eq!(row["source"], "none");
-    assert_eq!(row["inEffect"], Value::Null);
-    assert_eq!(changed["limits"]["reloadNeeded"], false);
+    assert_eq!(row["in_effect"], Value::Null);
+    assert_eq!(changed["limits"]["reload_needed"], false);
     assert_eq!(
         run_as_operator(&fx, "w", HEAVY)["ok"],
         true,
@@ -3152,7 +3169,7 @@ fn a_base_keeps_read_only_and_shows_its_layers_in_the_settings() {
             &fx,
             alice,
             "/api/admin/databases/h/settings",
-            json!({"readOnly": false, "description": "not written"}),
+            json!({"read_only": false, "description": "not written"}),
         ),
         409,
     );
@@ -3175,11 +3192,11 @@ fn a_base_keeps_read_only_and_shows_its_layers_in_the_settings() {
     let layer = expect(get(&fx, alice, "/api/admin/databases/l1/settings"), 200);
     assert_eq!(layer["database"]["kind"], "layer");
     assert_eq!(layer["database"]["base"], "h");
-    assert!(layer["store"]["layerBase"].is_string(), "{layer}");
+    assert!(layer["store"]["layer_base"].is_string(), "{layer}");
 }
 
 /// S3: a database's journal durability through the settings route: written at once, in
-/// effect at the next load (`reloadNeeded` meanwhile), checked, audited; a base refuses any
+/// effect at the next load (`reload_needed` meanwhile), checked, audited; a base refuses any
 /// mode but the default; the server's default for new databases shows.
 #[test]
 fn database_durability_is_written_at_once_and_applies_at_the_next_load() {
@@ -3192,15 +3209,15 @@ fn database_durability_is_written_at_once_and_applies_at_the_next_load() {
         json!({
             "value": "every-commit",
             "loaded": true,
-            "inEffect": "every-commit",
-            "reloadNeeded": false,
+            "in_effect": "every-commit",
+            "reload_needed": false,
             "applies": crate::durability::DURABILITY_APPLY_TEXT,
-            "maxIntervalMs": 3_600_000,
+            "max_interval_ms": 3_600_000,
             "locked": false,
             "help": null,
         })
     );
-    assert_eq!(view["serverDefaults"]["durability"], "every-commit");
+    assert_eq!(view["server_defaults"]["durability"], "every-commit");
     // Not an admin: the route is unknown.
     assert_eq!(
         put(&fx, Who::Bearer(&fx.bob), url, json!({"durability": "os"})).status(),
@@ -3235,8 +3252,8 @@ fn database_durability_is_written_at_once_and_applies_at_the_next_load() {
     );
     assert_eq!(changed["changed"], json!(["durability"]));
     assert_eq!(changed["durability"]["value"], "interval-250");
-    assert_eq!(changed["durability"]["inEffect"], "every-commit");
-    assert_eq!(changed["durability"]["reloadNeeded"], true);
+    assert_eq!(changed["durability"]["in_effect"], "every-commit");
+    assert_eq!(changed["durability"]["reload_needed"], true);
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.contains("durability = \"interval-250\""), "{text}");
     assert!(
@@ -3250,12 +3267,12 @@ fn database_durability_is_written_at_once_and_applies_at_the_next_load() {
     unload_as_admin(&fx, "w");
     let view = expect(get(&fx, alice, url), 200);
     assert_eq!(view["durability"]["loaded"], false);
-    assert_eq!(view["durability"]["inEffect"], Value::Null);
-    assert_eq!(view["durability"]["reloadNeeded"], false);
+    assert_eq!(view["durability"]["in_effect"], Value::Null);
+    assert_eq!(view["durability"]["reload_needed"], false);
     load_as_admin(&fx, "w");
     let view = expect(get(&fx, alice, url), 200);
-    assert_eq!(view["durability"]["inEffect"], "interval-250");
-    assert_eq!(view["durability"]["reloadNeeded"], false);
+    assert_eq!(view["durability"]["in_effect"], "interval-250");
+    assert_eq!(view["durability"]["reload_needed"], false);
     // Back to the default: the key leaves the file.
     expect(
         put(&fx, alice, url, json!({"durability": "every-commit"})),
@@ -3296,7 +3313,7 @@ fn database_durability_is_written_at_once_and_applies_at_the_next_load() {
 
     // The listing names what a new database starts with.
     let list = expect(get(&fx, alice, "/api/admin/databases"), 200);
-    assert_eq!(list["newDatabases"]["durability"], "every-commit");
+    assert_eq!(list["new_databases"]["durability"], "every-commit");
 }
 
 /// The MCP state names why a database is read-only for MCP whatever its own setting: a base,
@@ -3315,7 +3332,7 @@ fn the_mcp_state_names_why_a_name_is_read_only_anyway() {
             &fx,
             alice,
             "/api/admin/mcp/databases/r",
-            json!({"readOnly": true}),
+            json!({"read_only": true}),
         ),
         200,
     );
@@ -3330,17 +3347,17 @@ fn the_mcp_state_names_why_a_name_is_read_only_anyway() {
             .clone()
     };
     let h = row("h");
-    assert_eq!(h["readOnly"], false, "{h}");
-    assert_eq!(h["effectiveReadOnly"], true, "{h}");
-    assert_eq!(h["readOnlyReason"], "base", "{h}");
-    assert_eq!(row("hid")["readOnlyReason"], "base");
+    assert_eq!(h["read_only"], false, "{h}");
+    assert_eq!(h["effective_read_only"], true, "{h}");
+    assert_eq!(h["read_only_reason"], "base", "{h}");
+    assert_eq!(row("hid")["read_only_reason"], "base");
     // r: its own MCP setting, nothing forces it; its alias cur is forced by it.
-    assert_eq!(row("r")["readOnlyReason"], Value::Null);
+    assert_eq!(row("r")["read_only_reason"], Value::Null);
     let cur = row("cur");
-    assert_eq!(cur["readOnly"], false, "{cur}");
-    assert_eq!(cur["readOnlyReason"], "database", "{cur}");
-    assert_eq!(row("w")["readOnlyReason"], Value::Null);
-    assert_eq!(row("w")["effectiveReadOnly"], false);
+    assert_eq!(cur["read_only"], false, "{cur}");
+    assert_eq!(cur["read_only_reason"], "database", "{cur}");
+    assert_eq!(row("w")["read_only_reason"], Value::Null);
+    assert_eq!(row("w")["effective_read_only"], false);
 }
 
 /// `GET /api/admin/server-backup`: the operator and admin users only (anonymous `401`, other
@@ -3380,7 +3397,7 @@ fn the_server_backup_download_is_for_admins_only_and_audited() {
     let full = get(
         &fx,
         Who::Bearer(&fx.alice),
-        "/api/admin/server-backup?withDatabases=1",
+        "/api/admin/server-backup?with_databases=1",
     );
     assert_eq!(
         full.status(),
@@ -3506,7 +3523,7 @@ fn the_server_description_is_public_and_names_the_request_url() {
     for who in [Who::Anonymous, Who::Bearer(&fx.bob), Who::Bearer(OPERATOR)] {
         let info = json_of(&get(&fx, who, "/api/info"));
         assert_eq!(info["openapi"], "/openapi.json");
-        assert_eq!(info["databaseOpenapi"], "/db/{name}/openapi.json");
+        assert_eq!(info["database_openapi"], "/db/{name}/openapi.json");
     }
     // My databases names each database's description.
     let mine = json_of(&get(&fx, Who::Bearer(&fx.bob), "/api/databases"));
@@ -3806,8 +3823,8 @@ fn server_settings_are_for_admins_audited_and_based_on_the_files_revision() {
     let view = expect(get(&fx, alice, "/api/admin/config"), 200);
     let revision = view["revision"].as_str().unwrap().to_string();
     // No live settings in this router (the unit fixture): nothing pending, nothing applied.
-    assert_eq!(view["restartPending"], json!([]));
-    assert_eq!(view["mcpExposeNew"], json!(false));
+    assert_eq!(view["restart_pending"], json!([]));
+    assert_eq!(view["mcp_expose_new"], json!(false));
     let changed = expect(
         put(
             &fx,
@@ -4052,10 +4069,10 @@ fn a_layer_reset_over_http_discards_the_changes_and_keeps_grants_aliases_and_mcp
     );
     assert_eq!(done["name"], "l0", "{done}");
     assert_eq!(done["base"], "b0");
-    assert_eq!(done["inPlace"], true);
+    assert_eq!(done["in_place"], true);
     assert_eq!(done["state"], "loaded");
     assert_eq!(done["discarded"]["added"]["vertices"], 2);
-    assert_eq!(done["jobsKept"], 0);
+    assert_eq!(done["jobs_kept"], 0);
     assert!(done.get("trash").is_none(), "{done}");
     assert_eq!(done["description"], "scratch");
     assert_eq!(fx.loader.wait("l0", WAIT).unwrap(), DbState::Loaded);
@@ -4741,7 +4758,7 @@ fn mcp_profiles_apply_per_name_at_once_follow_aliases_and_are_checked() {
             .any(|l| l.contains("server default MCP profile set"))
     );
     let state = json_of(&get(&fx, Who::Bearer(alice), "/api/admin/mcp"));
-    assert_eq!(state["defaultProfile"], true);
+    assert_eq!(state["default_profile"], true);
     let row = |name: &str| {
         state["databases"]
             .as_array()
@@ -4829,7 +4846,7 @@ fn saved_query_tools_of_a_profile_are_listed_run_and_previewed() {
         Who::Bearer(alice),
         "/api/admin/mcp/databases/w/profile",
     ));
-    let saved = view["savedQueries"].as_array().unwrap();
+    let saved = view["saved_queries"].as_array().unwrap();
     assert_eq!(saved.len(), 3, "{saved:?}");
     assert!(
         saved
@@ -4911,7 +4928,7 @@ fn saved_query_tools_of_a_profile_are_listed_run_and_previewed() {
         json!({"name": "r", "level": "read", "profile": {"tools": {"include": ["gql", "set_schema"]}}}),
     ));
     assert_eq!(names_of(reader["tools"].as_array().unwrap()), ["gql"]);
-    assert_eq!(reader["readOnly"], true);
+    assert_eq!(reader["read_only"], true);
 }
 
 /// The knowledge-base configuration of the graphersal CLI (`--mcp-config FILE` with an
@@ -5208,7 +5225,7 @@ fn mcp_directory_gives_each_databases_guidance_after_use_graph() {
         "/api/admin/mcp/preview",
         json!({"name": "r", "level": "read"}),
     ));
-    assert_eq!(preview["directoryBlock"], json!(r_block));
+    assert_eq!(preview["directory_block"], json!(r_block));
     let preview = json_of(&post(
         &fx,
         Who::Bearer(alice),
@@ -5216,14 +5233,14 @@ fn mcp_directory_gives_each_databases_guidance_after_use_graph() {
         json!({"name": "w", "endpoint": "server", "level": "write"}),
     ));
     assert_eq!(preview["endpoint"], "/mcp");
-    assert_eq!(preview["directoryBlock"], json!(w_block));
+    assert_eq!(preview["directory_block"], json!(w_block));
     assert!(
         json_of(&post(
             &fx,
             Who::Bearer(alice),
             "/api/admin/mcp/preview",
             json!({})
-        ))["directoryBlock"]
+        ))["directory_block"]
             .is_null()
     );
 
@@ -5464,3 +5481,305 @@ mod api_version_tests;
 
 #[path = "database_api_tests.rs"]
 mod database_api_tests;
+
+// ---------------------------------------------------------------------------------------------
+// 0.5.0 "fix /api/v1 in place": snake_case names, RFC 3339 instants, `_ms` durations, the
+// databases row's `level` vs `read_only`, the versions in the root info
+// ---------------------------------------------------------------------------------------------
+
+/// Whether `text` is an RFC 3339 UTC instant with `Z` (`2026-11-18T11:06:40Z`, optionally with
+/// a fraction).
+fn is_utc_instant(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let digits = |range: std::ops::Range<usize>| {
+        bytes
+            .get(range)
+            .is_some_and(|b| b.iter().all(u8::is_ascii_digit))
+    };
+    bytes.len() >= 20
+        && digits(0..4)
+        && bytes[4] == b'-'
+        && digits(5..7)
+        && bytes[7] == b'-'
+        && digits(8..10)
+        && bytes[10] == b'T'
+        && digits(11..13)
+        && bytes[13] == b':'
+        && digits(14..16)
+        && bytes[16] == b':'
+        && digits(17..19)
+        && text.ends_with('Z')
+        && (bytes.len() == 20 || (bytes[19] == b'.' && digits(20..bytes.len() - 1)))
+}
+
+/// Every key of `value` (at JSON path `path`) breaking the wire convention: a camelCase name,
+/// an instant (`at`, `*_at`) that is neither RFC 3339 UTC nor null, a duration in seconds
+/// (`*_secs`) or a `*_ms` that is not a whole number. Not walked: the maps whose keys are
+/// user-named (alias names, MCP profile documents) and the parts made by the engine or kept
+/// for its playground until the next engine minor (`uiProfile`, `apiPaths`, `uploadBytes` and
+/// the MCP status `mcp` of the root info).
+fn wire_problems(path: &str, value: &Value, out: &mut Vec<String>) {
+    const NOT_WALKED: [&str; 4] = ["uiProfile", "aliases", "profile", "effective"];
+    const KEPT: [&str; 3] = ["uiProfile", "apiPaths", "uploadBytes"];
+    match value {
+        Value::Object(map) => {
+            for (key, inner) in map {
+                let here = format!("{path}.{key}");
+                if crate::wire::is_camel(key) && !(path == "$" && KEPT.contains(&key.as_str())) {
+                    out.push(format!("camelCase {here}"));
+                }
+                let instant = key == "at" || key.ends_with("_at");
+                if instant && !inner.is_null() && !inner.as_str().is_some_and(is_utc_instant) {
+                    out.push(format!("instant {here} = {inner}"));
+                }
+                if key.ends_with("_secs") {
+                    out.push(format!("duration in seconds {here}"));
+                }
+                if key.ends_with("_ms") && !inner.is_null() && !inner.is_u64() {
+                    out.push(format!("duration {here} = {inner}"));
+                }
+                let engine_made = path == "$" && key == "mcp";
+                if !NOT_WALKED.contains(&key.as_str()) && !engine_made {
+                    wire_problems(&here, inner, out);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for (i, item) in items.iter().enumerate() {
+                wire_problems(&format!("{path}[{i}]"), item, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Every public answer of the server's own routes (the root info, the caller's databases, every
+/// admin GET, a verify, a repair-free damage view) names its fields in snake_case, gives
+/// instants as RFC 3339 UTC text and durations as whole `_ms` numbers; the server directory's
+/// shared files (`recovery.json`, `verify.json`) keep their camelCase disk format.
+#[test]
+fn no_camel_case_key_in_any_public_answer() {
+    let fx = fixture("wire-casing");
+    let dir = fx.loader.registry().dir().clone();
+    // A recovery report and a last verify, so their wire forms are walked too.
+    let recovery = crate::recovery::Recovery::open(&dir);
+    recovery.begin(
+        &crate::recovery::Previous {
+            pid: Some(9),
+            started_at_ms: Some(1_795_000_000_123),
+            url: None,
+            databases: Some(vec!["w".to_string()]),
+            run_file_left: true,
+        },
+        &["w".to_string()],
+    );
+    let verified = post(
+        &fx,
+        Who::Bearer(&fx.alice),
+        "/api/v1/admin/databases/w/verify",
+        json!({}),
+    );
+    assert_eq!(verified.status(), 200);
+    let mut problems = Vec::new();
+    wire_problems("verify $", &json_of(&verified), &mut problems);
+    let admin = [
+        "databases",
+        "databases/w",
+        "databases/cur",
+        "databases/w/backups",
+        "databases/w/runs",
+        "aliases",
+        "imports",
+        "models",
+        "models/download",
+        "runs",
+        "users",
+        "users/bob",
+        "grants",
+        "mcp",
+        "mcp/profile",
+        "mcp/databases/w/profile",
+        "config",
+        "recovery",
+        "server",
+    ];
+    let mut answers = vec![
+        (
+            "/api/v1/info (anonymous)",
+            get(&fx, Who::Anonymous, "/api/v1/info"),
+        ),
+        (
+            "/api/v1/info",
+            get(&fx, Who::Bearer(&fx.alice), "/api/v1/info"),
+        ),
+        (
+            "/api/v1/databases",
+            get(&fx, Who::Bearer(&fx.bob), "/api/v1/databases"),
+        ),
+    ];
+    let urls: Vec<String> = admin.iter().map(|p| format!("/api/v1/admin/{p}")).collect();
+    for url in &urls {
+        answers.push((url.as_str(), get(&fx, Who::Bearer(&fx.alice), url)));
+    }
+    // The settings view and the MCP builtin texts are routes of the UI's API (`/api/ui/`),
+    // named the same way.
+    for url in [
+        "/api/ui/admin/databases/w/settings",
+        "/api/ui/admin/mcp/builtin",
+    ] {
+        answers.push((url, get(&fx, Who::Bearer(&fx.alice), url)));
+    }
+    for (url, answer) in &answers {
+        assert_eq!(answer.status(), 200, "{url}");
+        let mut found = Vec::new();
+        wire_problems("$", &json_of(answer), &mut found);
+        problems.extend(found.into_iter().map(|problem| format!("{url}: {problem}")));
+    }
+    assert!(problems.is_empty(), "{problems:#?}");
+    // The answers carry the converted shared structs.
+    let server = json_of(&get(&fx, Who::Bearer(&fx.alice), "/api/v1/admin/server"));
+    let unclean = &server["unclean_shutdown"];
+    assert_eq!(unclean["previous_pid"], 9);
+    assert_eq!(unclean["previous_started_at"], "2026-11-18T11:06:40.123Z");
+    assert!(
+        unclean["detected_at"].as_str().is_some_and(is_utc_instant),
+        "{unclean}"
+    );
+    assert_eq!(unclean["databases"][0]["name"], "w");
+    let row = json_of(&get(
+        &fx,
+        Who::Bearer(&fx.alice),
+        "/api/v1/admin/databases/w",
+    ));
+    let listing = json_of(&get(&fx, Who::Bearer(&fx.alice), "/api/v1/admin/databases"));
+    let w = listing["databases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "w")
+        .unwrap();
+    assert!(
+        w["last_verify"]["at"].as_str().is_some_and(is_utc_instant),
+        "{w}"
+    );
+    assert_eq!(w["last_verify"]["verdict"], "ok");
+    assert_eq!(row["name"], "w");
+    // The disk files keep their format (no directory format bump).
+    let disk: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.recovery_path()).unwrap()).unwrap();
+    assert_eq!(disk["previousPid"], 9);
+    assert_eq!(disk["previousStartedAtMs"], 1_795_000_000_123u64);
+    assert!(disk["detectedAtMs"].is_u64(), "{disk}");
+    assert!(disk.get("detected_at").is_none());
+    let verify_file = dir
+        .databases()
+        .join("w")
+        .join(crate::recovery::LAST_VERIFY_FILE);
+    let disk: Value = serde_json::from_str(&std::fs::read_to_string(verify_file).unwrap()).unwrap();
+    assert!(disk["atMs"].is_u64(), "{disk}");
+    assert!(disk.get("problemCount").is_some(), "{disk}");
+    assert!(disk.get("at").is_none());
+}
+
+/// Instants are RFC 3339 UTC text with `Z`, durations whole numbers named `_ms`.
+#[test]
+fn instants_are_rfc3339_utc_and_durations_ms() {
+    let fx = fixture("wire-times");
+    let server = json_of(&get(&fx, Who::Bearer(&fx.alice), "/api/v1/admin/server"));
+    assert!(server.get("startedAtMs").is_none() && server.get("uptimeSecs").is_none());
+    // In process the router has no run facts: null; a served server's are checked below.
+    assert!(
+        server["started_at"].is_null() || server["started_at"].as_str().is_some_and(is_utc_instant)
+    );
+    let mcp = json_of(&get(&fx, Who::Bearer(&fx.alice), "/api/v1/admin/mcp"));
+    assert!(
+        mcp["usage"]["started_at"]
+            .as_str()
+            .is_some_and(is_utc_instant),
+        "{mcp}"
+    );
+    assert!(is_utc_instant(&crate::database::utc_text_ms(
+        1_795_000_000_123
+    )));
+    assert!(is_utc_instant("2026-11-18T11:06:40Z"));
+    assert!(!is_utc_instant("2026-11-18T11:06:40+01:00"));
+    assert!(!is_utc_instant("1795000000123"));
+}
+
+/// `GET /api/v1/info` drops `experimental`, names `version` and `engine_version` to everyone,
+/// and hides both from anonymous only with `[http] show_version_to_anonymous = false`.
+#[test]
+fn anonymous_info_shows_the_version_unless_hidden() {
+    let fx = fixture("wire-version");
+    for who in [Who::Anonymous, Who::Bearer(&fx.bob)] {
+        let info = json_of(&get(&fx, who, "/api/v1/info"));
+        assert_eq!(info["version"], env!("CARGO_PKG_VERSION"), "{info}");
+        assert!(
+            info["engine_version"]
+                .as_str()
+                .is_some_and(|v| !v.is_empty()),
+            "{info}"
+        );
+        assert!(info.get("experimental").is_none(), "{info}");
+    }
+    drop(fx);
+    let mut config = crate::config::ServerConfig::default();
+    config.http.show_version_to_anonymous = false;
+    let fx = fixture_configured(
+        "wire-version-hidden",
+        Vec::new(),
+        Modes::default(),
+        Some(config),
+    );
+    let anonymous = json_of(&get(&fx, Who::Anonymous, "/api/v1/info"));
+    assert!(anonymous.get("version").is_none(), "{anonymous}");
+    assert!(anonymous.get("engine_version").is_none(), "{anonymous}");
+    assert_eq!(anonymous["login"], "/");
+    let bob = json_of(&get(&fx, Who::Bearer(&fx.bob), "/api/v1/info"));
+    assert_eq!(bob["version"], env!("CARGO_PKG_VERSION"));
+    assert!(bob["engine_version"].is_string());
+}
+
+/// The caller's databases: `level` is what the caller may do (its grant capped by the mode),
+/// `read_only` the database's own mode, whatever the grant.
+#[test]
+fn databases_row_level_and_read_only_differ() {
+    let fx = fixture("wire-level");
+    let set = put(
+        &fx,
+        Who::Bearer(&fx.alice),
+        "/api/v1/admin/databases/w/read-only",
+        json!({ "read_only": true }),
+    );
+    assert_eq!(set.status(), 200, "{}", String::from_utf8_lossy(set.body()));
+    let rows = json_of(&get(&fx, Who::Bearer(&fx.bob), "/api/v1/databases"));
+    let row = |name: &str| {
+        rows["databases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["name"] == name)
+            .cloned()
+            .unwrap_or_else(|| panic!("{name}: {rows}"))
+    };
+    // A write grant on a read-only database: may only read, and the database is read-only.
+    assert_eq!(row("w")["level"], "read");
+    assert_eq!(row("w")["read_only"], true);
+    // A read grant on a writable database: may only read, but the database is not read-only.
+    assert_eq!(row("r")["level"], "read");
+    assert_eq!(row("r")["read_only"], false);
+    assert_eq!(row("cur")["alias_of"], "r");
+    assert_eq!(row("cur")["read_only"], false);
+    assert!(row("w").get("readOnly").is_none());
+    // An admin's view of the same database.
+    let alice = json_of(&get(&fx, Who::Bearer(&fx.alice), "/api/v1/databases"));
+    let w = alice["databases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "w")
+        .cloned()
+        .unwrap();
+    assert_eq!(w["level"], "read");
+    assert_eq!(w["read_only"], true);
+}

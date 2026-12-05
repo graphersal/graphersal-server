@@ -155,7 +155,7 @@ fn a_damaged_store_loads_in_maintenance_and_repairs_into_a_new_database_then_swa
         DbState::Maintenance { .. }
     ));
     let json = super::repair_json(&repaired.report);
-    assert!(json["damageItems"].as_u64().unwrap() >= 1, "{json}");
+    assert!(json["damage_items"].as_u64().unwrap() >= 1, "{json}");
     // The repaired database verifies and loads healthy.
     let verified = admin.verify("acme-repaired").unwrap();
     assert!(verified.facts.ok, "{:?}", verified.facts);

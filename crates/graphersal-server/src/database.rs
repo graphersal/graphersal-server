@@ -296,6 +296,15 @@ pub(crate) fn utc_text(secs: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
+/// `ms` milliseconds after the Unix epoch as RFC 3339 UTC with milliseconds
+/// (`2026-11-18T11:06:40.123Z`): the form of every instant the server's HTTP answers carry
+/// (`started_at`, `finished_at`, `detected_at`, ...).
+pub(crate) fn utc_text_ms(ms: u64) -> String {
+    let seconds = utc_text(ms / 1000);
+    let base = seconds.strip_suffix('Z').unwrap_or(&seconds);
+    format!("{base}.{:03}Z", ms % 1000)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,6 +315,13 @@ mod tests {
         assert_eq!(utc_text(951_782_400), "2000-02-29T00:00:00Z");
         assert_eq!(utc_text(1_795_000_000), "2026-11-18T11:06:40Z");
         assert_eq!(utc_now().len(), 20);
+    }
+
+    #[test]
+    fn utc_text_ms_keeps_the_milliseconds() {
+        assert_eq!(utc_text_ms(0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(utc_text_ms(1_795_000_000_123), "2026-11-18T11:06:40.123Z");
+        assert_eq!(utc_text_ms(951_782_400_007), "2000-02-29T00:00:00.007Z");
     }
 
     #[test]

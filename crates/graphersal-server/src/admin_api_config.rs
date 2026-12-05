@@ -9,14 +9,14 @@
 //! | PUT | `config` | `{"set": {key: value \| null}, "revision"?}` | `200` the settings + `"changed": [key...]`, `"applied": [key...]`, `"rewritten": bool` |
 //!
 //! The settings: `path` (the file), `revision` (of its text), `running` (`true` when a running
-//! server answered; offline the console reads the file), `restartPending` (the keys whose
+//! server answered; offline the console reads the file), `restart_pending` (the keys whose
 //! change waits for a restart), `keys` (one row per key in file order: `key`, `section`,
 //! `value` (the file's value, `null` = not set: the default applies), `default`, `set`,
 //! `kind` (`bool` | `count` | `text` | `memory` | `hosts`), `choices` (a text key's values or
-//! `null`), `applies` (`now` | `load` | `create` | `restart`), `appliesText`, `running` (what the running
-//! server applies, for `now` and `restart` keys), `pending`, `help`), `queryLimitKeys`, and
-//! `mcpExposeNew` (`mcp.toml`'s `expose_new`, the MCP default of new databases and aliases:
-//! changed by `PUT mcp {"exposeNew"}`, shown here for the "Server defaults"; `null` when
+//! `null`), `applies` (`now` | `load` | `create` | `restart`), `applies_text`, `running` (what the running
+//! server applies, for `now` and `restart` keys), `pending`, `help`), `query_limit_keys`, and
+//! `mcp_expose_new` (`mcp.toml`'s `expose_new`, the MCP default of new databases and aliases:
+//! changed by `PUT mcp {"expose_new"}`, shown here for the "Server defaults"; `null` when
 //! `mcp.toml` cannot be read).
 //!
 //! A change sets each named key to a value (JSON of the key's type: `true`/`false`, a whole
@@ -40,7 +40,7 @@ use crate::server_settings::toml_of_json;
 
 /// `PUT config`.
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
 struct ChangeBody {
     #[serde(default)]
     set: Option<Map<String, Value>>,
@@ -75,7 +75,7 @@ pub(super) fn route(
 /// The settings view with the MCP default of new names.
 fn view(admin: &Admin) -> Result<Value, ServerError> {
     let mut view = admin.server_settings()?;
-    view["mcpExposeNew"] = admin
+    view["mcp_expose_new"] = admin
         .mcp_control()
         .map(|control| json!(control.settings().expose_new))
         .unwrap_or(Value::Null);

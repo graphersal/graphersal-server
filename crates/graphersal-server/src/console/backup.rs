@@ -35,7 +35,7 @@ fn answer_json(made: &ServerBackedUp, out: &Path) -> Value {
     json!({
         "file": out.display().to_string(),
         "bytes": made.bytes,
-        "withDatabases": made.manifest.with_databases,
+        "with_databases": made.manifest.with_databases,
         "databases": made.manifest.databases.iter().filter(|d| d.included).count(),
         "skipped": made.manifest.databases.iter()
             .filter(|d| !d.included && made.manifest.with_databases)
@@ -117,7 +117,7 @@ fn download(server: RunInfo, out: &Path, with_databases: bool) -> Result<Outcome
     let url = format!(
         "/api/v1/admin/server-backup{}",
         if with_databases {
-            "?withDatabases=1"
+            "?with_databases=1"
         } else {
             ""
         }
@@ -179,7 +179,7 @@ fn download(server: RunInfo, out: &Path, with_databases: bool) -> Result<Outcome
         body: json!({
             "file": out.display().to_string(),
             "bytes": answer.bytes,
-            "withDatabases": with_databases,
+            "with_databases": with_databases,
             "databases": databases,
             "skipped": skipped,
         }),
@@ -192,7 +192,7 @@ fn download(server: RunInfo, out: &Path, with_databases: bool) -> Result<Outcome
 /// The text of a server backup's answer (`answer`: [`server_backup`]'s JSON).
 pub fn server_backup_text(answer: &Value) -> String {
     let file = answer["file"].as_str().unwrap_or_default();
-    let with = answer["withDatabases"].as_bool().unwrap_or(false);
+    let with = answer["with_databases"].as_bool().unwrap_or(false);
     let mut note = Note::new(format!("Server backup written to {file}"))
         .detail("size", bytes(answer["bytes"].as_u64().unwrap_or(0)));
     note = if with {
@@ -238,16 +238,16 @@ pub fn server_backup_text(answer: &Value) -> String {
 pub fn restore_json(report: &RestoreReport) -> Value {
     json!({
         "dir": report.dir.display().to_string(),
-        "sourceDir": report.manifest.source_dir,
-        "serverVersion": report.manifest.server_version,
-        "createdAt": report.manifest.created_at,
-        "withDatabases": report.manifest.with_databases,
+        "source_dir": report.manifest.source_dir,
+        "server_version": report.manifest.server_version,
+        "created_at": report.manifest.created_at,
+        "with_databases": report.manifest.with_databases,
         "files": report.files,
         "databases": report.databases,
         "skipped": report.skipped.iter()
             .map(|(name, reason)| json!({"name": name, "reason": reason}))
             .collect::<Vec<_>>(),
-        "modelBlobs": report.model_blobs,
+        "model_blobs": report.model_blobs,
         "notes": report.notes,
     })
 }

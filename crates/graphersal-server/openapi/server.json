@@ -4,7 +4,7 @@
     "title": "graphersal-server HTTP API v1",
     "version": "0.0.0",
     "summary": "The server's own public API: its identity, the caller's databases and the admin API.",
-    "description": "**Public, versioned.** The HTTP API of graphersal-server itself: the probes, the server's identity (`/api/info`), the caller's databases (`/api/v1/databases`) and the admin API below `/api/v1/admin/` (admins only). `info.version` is the server's version.\n\n**Versions.** The API is versioned in its path: the public endpoints are served under `/api/v1/` (this file), the endpoints only the server's own web UI uses under `/api/ui/` (`/openapi-ui.json`, not a public API). The former unversioned `/api/...` paths stay served as deprecated aliases (operations with `deprecated: true`, `x-deprecated-since` and `x-replacement`; answers with the headers `Deprecation` and `Link: <new path>; rel=\"successor-version\"`) for at least two minor releases. `GET /api/info` (also `/api/v1/info`) is the version-neutral discovery endpoint: its `protocol` (`graphersal/1`) names the major version of this API, `apiPaths` and `openapiFiles` where it lives. A public endpoint asked under `/api/ui/` (or a UI one under `/api/v1/`) is `404` naming its path. Compatibility: additive changes (new endpoints, new optional request fields, new response fields) come in any release, so a client must ignore response fields it does not know; a removal or other breaking change of a public endpoint goes deprecate-then-remove: never in a patch release, and only after the deprecation window (at least two minor releases). A change that cannot be made compatibly makes a `/api/v2/` beside `v1`. The repository's book, `book/src/reference/admin_api.md`, documents the paths and the deprecated aliases.\n\n**The databases.** Each database (or alias) `<name>` serves its own HTTP API below `/db/<name>/` (queries, schema, saved queries, indexes, jobs, Store, ...), described by the engine's three documents, made for this server: `GET /db/<name>/openapi.json` (the public data access: queries, `POST /db/<name>/api/v1/gql`, reads), `GET /db/<name>/openapi-admin.json` (the public database management) and `GET /db/<name>/openapi-ui.json` (the playground's own endpoints: not a public API). `/api/info` names the path templates as `databaseOpenapi` (the data file) and `databaseOpenapiFiles`, `GET /api/v1/databases` the paths of each database as `openapi` and `openapiFiles`; generate a client from the data file for data access.\n\n**MCP.** `/mcp` (every database the caller may see) and `/db/<name>/mcp` (one database) are MCP endpoints (Streamable HTTP, JSON-RPC), not REST routes: point an MCP client at them with the same Bearer token. `404` when `server.toml [mcp] enabled = false`, `503` while `mcp.toml` switches MCP off; `/mcp` answers anonymous `401` unless anonymous holds a grant. See the repository's book, `book/src/guide/mcp.md`.\n\n**Security.** Send a user token as `Authorization: Bearer <64 hex digits>` (`bearerAuth`); a browser uses the `gs_session` cookie set by `POST /api/ui/login` (`sessionCookie`). Wrong credentials are `401`, never anonymous. The admin API needs the admin role: anonymous gets `401`, a user without the role `404` as if the API did not exist. With `server.toml [access] enabled = false` every request runs as the admin `everyone`, which is refused (`403`) only the shutdown, the server backup, new users and new tokens.\n\n**Every request** but the probes is checked by `Host` (the listen address's names and `server.toml [http] allowed_hosts`) and `Origin` (a browser page of another origin): `403`. While the server starts or stops it answers `503` with `Retry-After: 1`.\n\n**Conventions.** Request bodies are JSON (`Content-Type: application/json`, at most 16 MiB; unknown fields `400`), except the uploads of import and models. An error is `{\"error\", \"help\"?}`. Every answer carries `Cache-Control: no-store`, `X-Frame-Options: DENY` and a `Content-Security-Policy` refusing framing. A request that may run without credentials (the login; with access control on, one naming no credentials) has 10 s for its whole body; the login body is at most 4 KiB. Shared objects carry a `revision` (users and grants, aliases, each database's settings, the MCP settings): a change may name the revision it was based on (the body's `revision`, else `If-Match: \"<revision>\"`) and is refused with `409 {error, help, revision}` when someone else changed the object since; nothing changes. Every `GET` but the downloads also answers `HEAD`. The admin actions take real database names; names are case-insensitive. The repository's book (`book/src/reference/admin_api.md`) documents every answer in full; this description is deliberately looser.",
+    "description": "**Public, versioned.** The HTTP API of graphersal-server itself: the probes, the server's identity (`/api/info`), the caller's databases (`/api/v1/databases`) and the admin API below `/api/v1/admin/` (admins only). `info.version` is the server's version.\n\n**Versions.** The API is versioned in its path: the public endpoints are served under `/api/v1/` (this file), the endpoints only the server's own web UI uses under `/api/ui/` (`/openapi-ui.json`, not a public API). The former unversioned `/api/...` paths stay served as deprecated aliases (operations with `deprecated: true`, `x-deprecated-since` and `x-replacement`; answers with the headers `Deprecation` and `Link: <new path>; rel=\"successor-version\"`) for at least two minor releases. `GET /api/info` (also `/api/v1/info`) is the version-neutral discovery endpoint: its `protocol` (`graphersal/1`) names the major version of this API, `apiPaths` and `openapi_files` where it lives. A public endpoint asked under `/api/ui/` (or a UI one under `/api/v1/`) is `404` naming its path. Compatibility: additive changes (new endpoints, new optional request fields, new response fields) come in any release, so a client must ignore response fields it does not know; a removal or other breaking change of a public endpoint goes deprecate-then-remove: never in a patch release, and only after the deprecation window (at least two minor releases). A change that cannot be made compatibly makes a `/api/v2/` beside `v1`. The repository's book, `book/src/reference/admin_api.md`, documents the paths and the deprecated aliases.\n\n**The databases.** Each database (or alias) `<name>` serves its own HTTP API below `/db/<name>/` (queries, schema, saved queries, indexes, jobs, Store, ...), described by the engine's three documents, made for this server: `GET /db/<name>/openapi.json` (the public data access: queries, `POST /db/<name>/api/v1/gql`, reads), `GET /db/<name>/openapi-admin.json` (the public database management) and `GET /db/<name>/openapi-ui.json` (the playground's own endpoints: not a public API). `/api/info` names the path templates as `database_openapi` (the data file) and `database_openapi_files`, `GET /api/v1/databases` the paths of each database as `openapi` and `openapi_files`; generate a client from the data file for data access.\n\n**MCP.** `/mcp` (every database the caller may see) and `/db/<name>/mcp` (one database) are MCP endpoints (Streamable HTTP, JSON-RPC), not REST routes: point an MCP client at them with the same Bearer token. `404` when `server.toml [mcp] enabled = false`, `503` while `mcp.toml` switches MCP off; `/mcp` answers anonymous `401` unless anonymous holds a grant. See the repository's book, `book/src/guide/mcp.md`.\n\n**Security.** Send a user token as `Authorization: Bearer <64 hex digits>` (`bearerAuth`); a browser uses the `gs_session` cookie set by `POST /api/ui/login` (`sessionCookie`). Wrong credentials are `401`, never anonymous. The admin API needs the admin role: anonymous gets `401`, a user without the role `404` as if the API did not exist. With `server.toml [access] enabled = false` every request runs as the admin `everyone`, which is refused (`403`) only the shutdown, the server backup, new users and new tokens.\n\n**Every request** but the probes is checked by `Host` (the listen address's names and `server.toml [http] allowed_hosts`) and `Origin` (a browser page of another origin): `403`. While the server starts or stops it answers `503` with `Retry-After: 1`.\n\n**Conventions.** Request bodies are JSON (`Content-Type: application/json`, at most 16 MiB; unknown fields `400`), except the uploads of import and models. An error is `{\"error\", \"help\"?}`. Every answer carries `Cache-Control: no-store`, `X-Frame-Options: DENY` and a `Content-Security-Policy` refusing framing. A request that may run without credentials (the login; with access control on, one naming no credentials) has 10 s for its whole body; the login body is at most 4 KiB. Shared objects carry a `revision` (users and grants, aliases, each database's settings, the MCP settings): a change may name the revision it was based on (the body's `revision`, else `If-Match: \"<revision>\"`) and is refused with `409 {error, help, revision}` when someone else changed the object since; nothing changes. Every `GET` but the downloads also answers `HEAD`. The admin actions take real database names; names are case-insensitive. The repository's book (`book/src/reference/admin_api.md`) documents every answer in full; this description is deliberately looser.",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -276,7 +276,7 @@
       "get": {
         "operationId": "getInfo",
         "summary": "Server identity and the caller",
-        "description": "The server's identity, its UI profile for the caller and the caller (`principal`). Anonymous gets only what the login page needs: `server`, `protocol`, `dev`, `experimental`, `uiProfile`, `principal`, `login`, `openapi`, `openapiFiles`, `apiPaths`, `databaseOpenapi`, `databaseOpenapiFiles`. `openapi` is the path of this description, `openapiFiles` the paths of both descriptions (`server`: this one; `ui`: the UI's, not a public API), `apiPaths` where the public (`v1`: `/api/v1`) and the UI's (`ui`: `/api/ui`) endpoints live, `databaseOpenapi` the path template of a database's data-access description (`/db/{name}/openapi.json`), `databaseOpenapiFiles` the path templates of all three descriptions of a database (`data`: `/db/{name}/openapi.json`, `admin`: `/db/{name}/openapi-admin.json`, `ui`: `/db/{name}/openapi-ui.json`, the playground's endpoints: not a public API).",
+        "description": "The server's identity, its UI profile for the caller and the caller (`principal`). Anonymous gets only what the login page needs: `server`, `protocol`, `dev`, `uiProfile`, `principal`, `login`, `version` and `engine_version` (both left out when `server.toml [http] show_version_to_anonymous = false`), `openapi`, `openapi_files`, `apiPaths`, `database_openapi`, `database_openapi_files`. `openapi` is the path of this description, `openapi_files` the paths of both descriptions (`server`: this one; `ui`: the UI's, not a public API), `apiPaths` where the public (`v1`: `/api/v1`) and the UI's (`ui`: `/api/ui`) endpoints live, `database_openapi` the path template of a database's data-access description (`/db/{name}/openapi.json`), `database_openapi_files` the path templates of all three descriptions of a database (`data`: `/db/{name}/openapi.json`, `admin`: `/db/{name}/openapi-admin.json`, `ui`: `/db/{name}/openapi-ui.json`, the playground's endpoints: not a public API).",
         "tags": [
           "session"
         ],
@@ -320,7 +320,7 @@
       "get": {
         "operationId": "getInfoUnversioned",
         "summary": "Server identity and the caller (unversioned)",
-        "description": "The version-neutral discovery endpoint (not deprecated): the same as `GET /api/v1/info`.\n\nThe server's identity, its UI profile for the caller and the caller (`principal`). Anonymous gets only what the login page needs: `server`, `protocol`, `dev`, `experimental`, `uiProfile`, `principal`, `login`, `openapi`, `openapiFiles`, `apiPaths`, `databaseOpenapi`, `databaseOpenapiFiles`. `openapi` is the path of this description, `openapiFiles` the paths of both descriptions (`server`: this one; `ui`: the UI's, not a public API), `apiPaths` where the public (`v1`: `/api/v1`) and the UI's (`ui`: `/api/ui`) endpoints live, `databaseOpenapi` the path template of a database's data-access description (`/db/{name}/openapi.json`), `databaseOpenapiFiles` the path templates of all three descriptions of a database (`data`: `/db/{name}/openapi.json`, `admin`: `/db/{name}/openapi-admin.json`, `ui`: `/db/{name}/openapi-ui.json`, the playground's endpoints: not a public API).",
+        "description": "The version-neutral discovery endpoint (not deprecated): the same as `GET /api/v1/info`.\n\nThe server's identity, its UI profile for the caller and the caller (`principal`). Anonymous gets only what the login page needs: `server`, `protocol`, `dev`, `uiProfile`, `principal`, `login`, `version` and `engine_version` (both left out when `server.toml [http] show_version_to_anonymous = false`), `openapi`, `openapi_files`, `apiPaths`, `database_openapi`, `database_openapi_files`. `openapi` is the path of this description, `openapi_files` the paths of both descriptions (`server`: this one; `ui`: the UI's, not a public API), `apiPaths` where the public (`v1`: `/api/v1`) and the UI's (`ui`: `/api/ui`) endpoints live, `database_openapi` the path template of a database's data-access description (`/db/{name}/openapi.json`), `database_openapi_files` the path templates of all three descriptions of a database (`data`: `/db/{name}/openapi.json`, `admin`: `/db/{name}/openapi-admin.json`, `ui`: `/db/{name}/openapi-ui.json`, the playground's endpoints: not a public API).",
         "tags": [
           "session"
         ],
@@ -364,7 +364,7 @@
       "get": {
         "operationId": "getMyDatabases",
         "summary": "The databases the caller may reach",
-        "description": "The databases and aliases the caller may reach (a grant on the name or on `*`; an alias also through a grant on the alias itself), sorted by name, with the caller's effective level, the playground path and the paths of each database's OpenAPI descriptions (`openapi`: the data access; `openapiFiles`: all three). Anonymous: the ones its anonymous grants open (often none: an empty list).",
+        "description": "The databases and aliases the caller may reach (a grant on the name or on `*`; an alias also through a grant on the alias itself), sorted by name, with the caller's effective level, the playground path and the paths of each database's OpenAPI descriptions (`openapi`: the data access; `openapi_files`: all three). Anonymous: the ones its anonymous grants open (often none: an empty list).",
         "tags": [
           "session"
         ],
@@ -419,7 +419,7 @@
       "get": {
         "operationId": "getMyDatabasesDeprecated",
         "summary": "The databases the caller may reach (deprecated alias)",
-        "description": "**Deprecated alias** of `GET /api/v1/databases` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/databases`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/databases>; rel=\"successor-version\"`. Call `/api/v1/databases` instead.\n\nThe databases and aliases the caller may reach (a grant on the name or on `*`; an alias also through a grant on the alias itself), sorted by name, with the caller's effective level, the playground path and the paths of each database's OpenAPI descriptions (`openapi`: the data access; `openapiFiles`: all three). Anonymous: the ones its anonymous grants open (often none: an empty list).",
+        "description": "**Deprecated alias** of `GET /api/v1/databases` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/databases`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/databases>; rel=\"successor-version\"`. Call `/api/v1/databases` instead.\n\nThe databases and aliases the caller may reach (a grant on the name or on `*`; an alias also through a grant on the alias itself), sorted by name, with the caller's effective level, the playground path and the paths of each database's OpenAPI descriptions (`openapi`: the data access; `openapi_files`: all three). Anonymous: the ones its anonymous grants open (often none: an empty list).",
         "deprecated": true,
         "x-deprecated-since": "0.4.0",
         "x-replacement": "/api/v1/databases",
@@ -502,13 +502,43 @@
                         "type": "string"
                       }
                     },
-                    "aliasesRevision": {
+                    "aliases_revision": {
                       "type": "string"
                     },
                     "problems": {
                       "type": "array",
                       "items": {
                         "type": "string"
+                      }
+                    },
+                    "new_databases": {
+                      "type": "object",
+                      "description": "What a create or import gets when it does not say.",
+                      "properties": {
+                        "auto_load": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        "read_only": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        "durability": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "mcp": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        }
                       }
                     }
                   }
@@ -536,7 +566,7 @@
       "post": {
         "operationId": "createDatabase",
         "summary": "Create a database",
-        "description": "A new empty database (state `unloaded`). A layer (`kind: layer` or `base` given) is made over a `role = base` database. A new name never inherits grants left on it (`leftoverGrantsRemoved`).",
+        "description": "A new empty database (state `unloaded`). A layer (`kind: layer` or `base` given) is made over a `role = base` database. A new name never inherits grants left on it (`leftover_grants_removed`).",
         "tags": [
           "databases"
         ],
@@ -573,10 +603,10 @@
                   "description": {
                     "type": "string"
                   },
-                  "autoLoad": {
+                  "auto_load": {
                     "type": "boolean"
                   },
-                  "readOnly": {
+                  "read_only": {
                     "type": "boolean"
                   },
                   "models": {
@@ -586,7 +616,7 @@
                     },
                     "description": "Embedding models (repositories, `owner/name`) of the server's shared models (`models/`) put into the new database's Store before it appears (a plain, ordinary database only: `400` for a layer or base; `404` for a repository the shared models lack)."
                   },
-                  "defaultModel": {
+                  "default_model": {
                     "type": "string",
                     "description": "The new database's default embedding model: one of `models`, or a repository the shared models hold (it is added to `models` then)."
                   }
@@ -666,13 +696,43 @@
                         "type": "string"
                       }
                     },
-                    "aliasesRevision": {
+                    "aliases_revision": {
                       "type": "string"
                     },
                     "problems": {
                       "type": "array",
                       "items": {
                         "type": "string"
+                      }
+                    },
+                    "new_databases": {
+                      "type": "object",
+                      "description": "What a create or import gets when it does not say.",
+                      "properties": {
+                        "auto_load": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        "read_only": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        "durability": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "mcp": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        }
                       }
                     }
                   }
@@ -700,7 +760,7 @@
       "post": {
         "operationId": "createDatabaseDeprecated",
         "summary": "Create a database (deprecated alias)",
-        "description": "**Deprecated alias** of `POST /api/v1/admin/databases` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/admin/databases`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/admin/databases>; rel=\"successor-version\"`. Call `/api/v1/admin/databases` instead.\n\nA new empty database (state `unloaded`). A layer (`kind: layer` or `base` given) is made over a `role = base` database. A new name never inherits grants left on it (`leftoverGrantsRemoved`).",
+        "description": "**Deprecated alias** of `POST /api/v1/admin/databases` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/admin/databases`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/admin/databases>; rel=\"successor-version\"`. Call `/api/v1/admin/databases` instead.\n\nA new empty database (state `unloaded`). A layer (`kind: layer` or `base` given) is made over a `role = base` database. A new name never inherits grants left on it (`leftover_grants_removed`).",
         "deprecated": true,
         "x-deprecated-since": "0.4.0",
         "x-replacement": "/api/v1/admin/databases",
@@ -740,10 +800,10 @@
                   "description": {
                     "type": "string"
                   },
-                  "autoLoad": {
+                  "auto_load": {
                     "type": "boolean"
                   },
-                  "readOnly": {
+                  "read_only": {
                     "type": "boolean"
                   },
                   "models": {
@@ -753,7 +813,7 @@
                     },
                     "description": "Embedding models (repositories, `owner/name`) of the server's shared models (`models/`) put into the new database's Store before it appears (a plain, ordinary database only: `400` for a layer or base; `404` for a repository the shared models lack)."
                   },
-                  "defaultModel": {
+                  "default_model": {
                     "type": "string",
                     "description": "The new database's default embedding model: one of `models`, or a repository the shared models hold (it is added to `models` then)."
                   }
@@ -887,7 +947,7 @@
                     "trash": {
                       "type": "string"
                     },
-                    "grantsRemoved": {
+                    "grants_removed": {
                       "type": "integer"
                     }
                   }
@@ -1008,7 +1068,7 @@
                     "trash": {
                       "type": "string"
                     },
-                    "grantsRemoved": {
+                    "grants_removed": {
                       "type": "integer"
                     }
                   }
@@ -1611,7 +1671,7 @@
       "post": {
         "operationId": "resetLayer",
         "summary": "Reset a layer: discard its changes",
-        "description": "Discards every change of the layer database `{name}` over its base in one commit of its own Store (the engine's layer reset); the base and other layers are untouched, the Store's history keeps the state before (a Store rollback or a backup goes back). Kept: name, base, description, read-only and auto-load flags, query limit overrides, grants (also via aliases), aliases, MCP settings, history and the layer's scheduled job definitions. Discarded: data changes, the layer's own schema and other catalog changes. A loaded layer is reset in place and stays loaded (`inPlace`); the reset waits for running queries at most 30 s. Needs `confirm: true`. `409` for a plain, base or failed database, a layer being loaded, or queries that did not end.",
+        "description": "Discards every change of the layer database `{name}` over its base in one commit of its own Store (the engine's layer reset); the base and other layers are untouched, the Store's history keeps the state before (a Store rollback or a backup goes back). Kept: name, base, description, read-only and auto-load flags, query limit overrides, grants (also via aliases), aliases, MCP settings, history and the layer's scheduled job definitions. Discarded: data changes, the layer's own schema and other catalog changes. A loaded layer is reset in place and stays loaded (`in_place`); the reset waits for running queries at most 30 s. Needs `confirm: true`. `409` for a plain, base or failed database, a layer being loaded, or queries that did not end.",
         "tags": [
           "databases"
         ],
@@ -1700,16 +1760,16 @@
                             }
                           }
                         },
-                        "schemaReset": {
+                        "schema_reset": {
                           "type": "boolean"
                         },
-                        "definitionsReset": {
+                        "definitions_reset": {
                           "type": "integer"
                         },
-                        "jobsKept": {
+                        "jobs_kept": {
                           "type": "integer"
                         },
-                        "inPlace": {
+                        "in_place": {
                           "type": "boolean"
                         }
                       }
@@ -1747,7 +1807,7 @@
       "post": {
         "operationId": "resetLayerDeprecated",
         "summary": "Reset a layer: discard its changes (deprecated alias)",
-        "description": "**Deprecated alias** of `POST /api/v1/admin/databases/{name}/reset-layer` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/admin/databases/{name}/reset-layer`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/admin/databases/{name}/reset-layer>; rel=\"successor-version\"`. Call `/api/v1/admin/databases/{name}/reset-layer` instead.\n\nDiscards every change of the layer database `{name}` over its base in one commit of its own Store (the engine's layer reset); the base and other layers are untouched, the Store's history keeps the state before (a Store rollback or a backup goes back). Kept: name, base, description, read-only and auto-load flags, query limit overrides, grants (also via aliases), aliases, MCP settings, history and the layer's scheduled job definitions. Discarded: data changes, the layer's own schema and other catalog changes. A loaded layer is reset in place and stays loaded (`inPlace`); the reset waits for running queries at most 30 s. Needs `confirm: true`. `409` for a plain, base or failed database, a layer being loaded, or queries that did not end.",
+        "description": "**Deprecated alias** of `POST /api/v1/admin/databases/{name}/reset-layer` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/admin/databases/{name}/reset-layer`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/admin/databases/{name}/reset-layer>; rel=\"successor-version\"`. Call `/api/v1/admin/databases/{name}/reset-layer` instead.\n\nDiscards every change of the layer database `{name}` over its base in one commit of its own Store (the engine's layer reset); the base and other layers are untouched, the Store's history keeps the state before (a Store rollback or a backup goes back). Kept: name, base, description, read-only and auto-load flags, query limit overrides, grants (also via aliases), aliases, MCP settings, history and the layer's scheduled job definitions. Discarded: data changes, the layer's own schema and other catalog changes. A loaded layer is reset in place and stays loaded (`in_place`); the reset waits for running queries at most 30 s. Needs `confirm: true`. `409` for a plain, base or failed database, a layer being loaded, or queries that did not end.",
         "deprecated": true,
         "x-deprecated-since": "0.4.0",
         "x-replacement": "/api/v1/admin/databases/{name}/reset-layer",
@@ -1839,16 +1899,16 @@
                             }
                           }
                         },
-                        "schemaReset": {
+                        "schema_reset": {
                           "type": "boolean"
                         },
-                        "definitionsReset": {
+                        "definitions_reset": {
                           "type": "integer"
                         },
-                        "jobsKept": {
+                        "jobs_kept": {
                           "type": "integer"
                         },
-                        "inPlace": {
+                        "in_place": {
                           "type": "boolean"
                         }
                       }
@@ -1912,7 +1972,7 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "readOnly": {
+                  "read_only": {
                     "type": "boolean"
                   },
                   "revision": {
@@ -1921,7 +1981,7 @@
                   }
                 },
                 "required": [
-                  "readOnly"
+                  "read_only"
                 ],
                 "additionalProperties": false
               }
@@ -1996,7 +2056,7 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "readOnly": {
+                  "read_only": {
                     "type": "boolean"
                   },
                   "revision": {
@@ -2005,7 +2065,7 @@
                   }
                 },
                 "required": [
-                  "readOnly"
+                  "read_only"
                 ],
                 "additionalProperties": false
               }
@@ -2103,13 +2163,13 @@
                     {
                       "type": "object",
                       "properties": {
-                        "defaultModel": {
+                        "default_model": {
                           "type": [
                             "string",
                             "null"
                           ]
                         },
-                        "previousDefaultModel": {
+                        "previous_default_model": {
                           "type": [
                             "string",
                             "null"
@@ -2220,13 +2280,13 @@
                     {
                       "type": "object",
                       "properties": {
-                        "defaultModel": {
+                        "default_model": {
                           "type": [
                             "string",
                             "null"
                           ]
                         },
-                        "previousDefaultModel": {
+                        "previous_default_model": {
                           "type": [
                             "string",
                             "null"
@@ -2342,15 +2402,15 @@
                           "type": "boolean",
                           "description": "false: its Store held the model already (no import)."
                         },
-                        "defaultChanged": {
+                        "default_changed": {
                           "type": "boolean",
                           "description": "The default model changed."
                         },
                         "changed": {
                           "type": "boolean",
-                          "description": "attached or defaultChanged."
+                          "description": "attached or default_changed."
                         },
-                        "defaultModel": {
+                        "default_model": {
                           "type": [
                             "string",
                             "null"
@@ -2472,15 +2532,15 @@
                           "type": "boolean",
                           "description": "false: its Store held the model already (no import)."
                         },
-                        "defaultChanged": {
+                        "default_changed": {
                           "type": "boolean",
                           "description": "The default model changed."
                         },
                         "changed": {
                           "type": "boolean",
-                          "description": "attached or defaultChanged."
+                          "description": "attached or default_changed."
                         },
-                        "defaultModel": {
+                        "default_model": {
                           "type": [
                             "string",
                             "null"
@@ -2565,7 +2625,7 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "autoLoad": {
+                  "auto_load": {
                     "type": "boolean"
                   },
                   "revision": {
@@ -2574,7 +2634,7 @@
                   }
                 },
                 "required": [
-                  "autoLoad"
+                  "auto_load"
                 ],
                 "additionalProperties": false
               }
@@ -2649,7 +2709,7 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "autoLoad": {
+                  "auto_load": {
                     "type": "boolean"
                   },
                   "revision": {
@@ -2658,7 +2718,7 @@
                   }
                 },
                 "required": [
-                  "autoLoad"
+                  "auto_load"
                 ],
                 "additionalProperties": false
               }
@@ -2704,7 +2764,7 @@
       "put": {
         "operationId": "changeSettings",
         "summary": "Change a database's settings",
-        "description": "All given fields in ONE atomic write of `database.toml`. `limits` apply at once to a loaded database's new runs (`limits.reloadNeeded`: a hand edit not applied yet); `durability` at the database's next load (`durability.reloadNeeded`; a base refuses any mode but `every-commit`, 409); the rest at once (`autoLoad` at the next start).",
+        "description": "All given fields in ONE atomic write of `database.toml`. `limits` apply at once to a loaded database's new runs (`limits.reload_needed`: a hand edit not applied yet); `durability` at the database's next load (`durability.reload_needed`; a base refuses any mode but `every-commit`, 409); the rest at once (`auto_load` at the next start).",
         "tags": [
           "databases"
         ],
@@ -2734,10 +2794,10 @@
                     "type": "string",
                     "description": "One line, at most 1000 characters; `\"\"` clears it."
                   },
-                  "readOnly": {
+                  "read_only": {
                     "type": "boolean"
                   },
-                  "autoLoad": {
+                  "auto_load": {
                     "type": "boolean"
                   },
                   "durability": {
@@ -2819,7 +2879,7 @@
       "put": {
         "operationId": "changeSettingsDeprecated",
         "summary": "Change a database's settings (deprecated alias)",
-        "description": "**Deprecated alias** of `PUT /api/v1/admin/databases/{name}/settings` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/admin/databases/{name}/settings`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/admin/databases/{name}/settings>; rel=\"successor-version\"`. Call `/api/v1/admin/databases/{name}/settings` instead.\n\nAll given fields in ONE atomic write of `database.toml`. `limits` apply at once to a loaded database's new runs (`limits.reloadNeeded`: a hand edit not applied yet); `durability` at the database's next load (`durability.reloadNeeded`; a base refuses any mode but `every-commit`, 409); the rest at once (`autoLoad` at the next start).",
+        "description": "**Deprecated alias** of `PUT /api/v1/admin/databases/{name}/settings` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/admin/databases/{name}/settings`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/admin/databases/{name}/settings>; rel=\"successor-version\"`. Call `/api/v1/admin/databases/{name}/settings` instead.\n\nAll given fields in ONE atomic write of `database.toml`. `limits` apply at once to a loaded database's new runs (`limits.reload_needed`: a hand edit not applied yet); `durability` at the database's next load (`durability.reload_needed`; a base refuses any mode but `every-commit`, 409); the rest at once (`auto_load` at the next start).",
         "deprecated": true,
         "x-deprecated-since": "0.4.0",
         "x-replacement": "/api/v1/admin/databases/{name}/settings",
@@ -2852,10 +2912,10 @@
                     "type": "string",
                     "description": "One line, at most 1000 characters; `\"\"` clears it."
                   },
-                  "readOnly": {
+                  "read_only": {
                     "type": "boolean"
                   },
-                  "autoLoad": {
+                  "auto_load": {
                     "type": "boolean"
                   },
                   "durability": {
@@ -3220,7 +3280,7 @@
                     {
                       "type": "object",
                       "properties": {
-                        "restoredFrom": {
+                        "restored_from": {
                           "type": "object",
                           "properties": {
                             "database": {
@@ -3328,7 +3388,7 @@
                     {
                       "type": "object",
                       "properties": {
-                        "restoredFrom": {
+                        "restored_from": {
                           "type": "object",
                           "properties": {
                             "database": {
@@ -3525,14 +3585,14 @@
       "get": {
         "operationId": "serverBackup",
         "summary": "Download a server backup",
-        "description": "ONE ZIP archive of the server's configuration (server.toml, aliases.toml, access.toml, mcp.toml, every database.toml, the models list, manifest.json); `withDatabases=1` adds a verified backup of every database and the model blobs. It holds the users' token HASHES: the operator token and admin users only (`everyone` of a server without access control: `403`).",
+        "description": "ONE ZIP archive of the server's configuration (server.toml, aliases.toml, access.toml, mcp.toml, every database.toml, the models list, manifest.json); `with_databases=1` adds a verified backup of every database and the model blobs. It holds the users' token HASHES: the operator token and admin users only (`everyone` of a server without access control: `403`).",
         "tags": [
           "backups"
         ],
         "x-graphersal-access": "admin",
         "parameters": [
           {
-            "name": "withDatabases",
+            "name": "with_databases",
             "in": "query",
             "schema": {
               "type": "string",
@@ -3589,7 +3649,7 @@
       "get": {
         "operationId": "serverBackupDeprecated",
         "summary": "Download a server backup (deprecated alias)",
-        "description": "**Deprecated alias** of `GET /api/v1/admin/server-backup` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/admin/server-backup`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/admin/server-backup>; rel=\"successor-version\"`. Call `/api/v1/admin/server-backup` instead.\n\nONE ZIP archive of the server's configuration (server.toml, aliases.toml, access.toml, mcp.toml, every database.toml, the models list, manifest.json); `withDatabases=1` adds a verified backup of every database and the model blobs. It holds the users' token HASHES: the operator token and admin users only (`everyone` of a server without access control: `403`).",
+        "description": "**Deprecated alias** of `GET /api/v1/admin/server-backup` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/admin/server-backup`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/admin/server-backup>; rel=\"successor-version\"`. Call `/api/v1/admin/server-backup` instead.\n\nONE ZIP archive of the server's configuration (server.toml, aliases.toml, access.toml, mcp.toml, every database.toml, the models list, manifest.json); `with_databases=1` adds a verified backup of every database and the model blobs. It holds the users' token HASHES: the operator token and admin users only (`everyone` of a server without access control: `403`).",
         "deprecated": true,
         "x-deprecated-since": "0.4.0",
         "x-replacement": "/api/v1/admin/server-backup",
@@ -3599,7 +3659,7 @@
         "x-graphersal-access": "admin",
         "parameters": [
           {
-            "name": "withDatabases",
+            "name": "with_databases",
             "in": "query",
             "schema": {
               "type": "string",
@@ -3656,7 +3716,7 @@
       "post": {
         "operationId": "importDatabase",
         "summary": "Import a database",
-        "description": "A new database from a packed snapshot (`.gsnap`; a layer snapshot needs its base), a Store (directory or `.gstore`), GraphSON or GraphML. Either the file itself as the body (any content type but JSON; the options in the query; at most `server.toml [limits] upload_bytes`, else `413`), or JSON naming a file on the server's machine (`path`, absolute) or an entry of the import inbox (`inbox`). `role=base` makes a base of a plain source. Stored jobs writing outside the backup root are listed in `import.jobsOutside` (they never run here; each load drops them) unless `rebaseJobs` rewrites them under it.",
+        "description": "A new database from a packed snapshot (`.gsnap`; a layer snapshot needs its base), a Store (directory or `.gstore`), GraphSON or GraphML. Either the file itself as the body (any content type but JSON; the options in the query; at most `server.toml [limits] upload_bytes`, else `413`), or JSON naming a file on the server's machine (`path`, absolute) or an entry of the import inbox (`inbox`). `role=base` makes a base of a plain source. Stored jobs writing outside the backup root are listed in `import.jobs_outside` (they never run here; each load drops them) unless `rebase_jobs` rewrites them under it.",
         "tags": [
           "import"
         ],
@@ -3711,12 +3771,12 @@
             }
           },
           {
-            "name": "rebaseJobs",
+            "name": "rebase_jobs",
             "in": "query",
             "schema": {
               "type": "boolean"
             },
-            "description": "Upload: rewrite each stored backup job writing outside the backup root (`server.toml [jobs] backup_root`) to `<backup root>/<name>/<job>` before the database appears (else such jobs are reported in `jobsOutside` and dropped at the first load)."
+            "description": "Upload: rewrite each stored backup job writing outside the backup root (`server.toml [jobs] backup_root`) to `<backup root>/<name>/<job>` before the database appears (else such jobs are reported in `jobs_outside` and dropped at the first load)."
           }
         ],
         "requestBody": {
@@ -3757,9 +3817,9 @@
                       "base"
                     ]
                   },
-                  "rebaseJobs": {
+                  "rebase_jobs": {
                     "type": "boolean",
-                    "description": "Rewrite each stored backup job writing outside the backup root to `<backup root>/<name>/<job>` (see the `rebaseJobs` query parameter)."
+                    "description": "Rewrite each stored backup job writing outside the backup root to `<backup root>/<name>/<job>` (see the `rebase_jobs` query parameter)."
                   }
                 },
                 "required": [
@@ -3833,7 +3893,7 @@
       "post": {
         "operationId": "importDatabaseDeprecated",
         "summary": "Import a database (deprecated alias)",
-        "description": "**Deprecated alias** of `POST /api/v1/admin/import` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/admin/import`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/admin/import>; rel=\"successor-version\"`. Call `/api/v1/admin/import` instead.\n\nA new database from a packed snapshot (`.gsnap`; a layer snapshot needs its base), a Store (directory or `.gstore`), GraphSON or GraphML. Either the file itself as the body (any content type but JSON; the options in the query; at most `server.toml [limits] upload_bytes`, else `413`), or JSON naming a file on the server's machine (`path`, absolute) or an entry of the import inbox (`inbox`). `role=base` makes a base of a plain source. Stored jobs writing outside the backup root are listed in `import.jobsOutside` (they never run here; each load drops them) unless `rebaseJobs` rewrites them under it.",
+        "description": "**Deprecated alias** of `POST /api/v1/admin/import` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/admin/import`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/admin/import>; rel=\"successor-version\"`. Call `/api/v1/admin/import` instead.\n\nA new database from a packed snapshot (`.gsnap`; a layer snapshot needs its base), a Store (directory or `.gstore`), GraphSON or GraphML. Either the file itself as the body (any content type but JSON; the options in the query; at most `server.toml [limits] upload_bytes`, else `413`), or JSON naming a file on the server's machine (`path`, absolute) or an entry of the import inbox (`inbox`). `role=base` makes a base of a plain source. Stored jobs writing outside the backup root are listed in `import.jobs_outside` (they never run here; each load drops them) unless `rebase_jobs` rewrites them under it.",
         "deprecated": true,
         "x-deprecated-since": "0.4.0",
         "x-replacement": "/api/v1/admin/import",
@@ -3891,12 +3951,12 @@
             }
           },
           {
-            "name": "rebaseJobs",
+            "name": "rebase_jobs",
             "in": "query",
             "schema": {
               "type": "boolean"
             },
-            "description": "Upload: rewrite each stored backup job writing outside the backup root (`server.toml [jobs] backup_root`) to `<backup root>/<name>/<job>` before the database appears (else such jobs are reported in `jobsOutside` and dropped at the first load)."
+            "description": "Upload: rewrite each stored backup job writing outside the backup root (`server.toml [jobs] backup_root`) to `<backup root>/<name>/<job>` before the database appears (else such jobs are reported in `jobs_outside` and dropped at the first load)."
           }
         ],
         "requestBody": {
@@ -3937,9 +3997,9 @@
                       "base"
                     ]
                   },
-                  "rebaseJobs": {
+                  "rebase_jobs": {
                     "type": "boolean",
-                    "description": "Rewrite each stored backup job writing outside the backup root to `<backup root>/<name>/<job>` (see the `rebaseJobs` query parameter)."
+                    "description": "Rewrite each stored backup job writing outside the backup root to `<backup root>/<name>/<job>` (see the `rebase_jobs` query parameter)."
                   }
                 },
                 "required": [
@@ -4674,7 +4734,7 @@
                         "$ref": "#/components/schemas/Run"
                       }
                     },
-                    "textHeadChars": {
+                    "text_head_chars": {
                       "type": "integer"
                     }
                   }
@@ -4726,7 +4786,7 @@
                         "$ref": "#/components/schemas/Run"
                       }
                     },
-                    "textHeadChars": {
+                    "text_head_chars": {
                       "type": "integer"
                     }
                   }
@@ -4792,7 +4852,7 @@
                         "$ref": "#/components/schemas/Run"
                       }
                     },
-                    "textHeadChars": {
+                    "text_head_chars": {
                       "type": "integer"
                     }
                   }
@@ -4861,7 +4921,7 @@
                         "$ref": "#/components/schemas/Run"
                       }
                     },
-                    "textHeadChars": {
+                    "text_head_chars": {
                       "type": "integer"
                     }
                   }
@@ -5225,7 +5285,7 @@
                     "target": {
                       "type": "string"
                     },
-                    "leftoverGrantsRemoved": {
+                    "leftover_grants_removed": {
                       "type": "integer"
                     }
                   }
@@ -5292,7 +5352,7 @@
                     "removed": {
                       "type": "boolean"
                     },
-                    "grantsRemoved": {
+                    "grants_removed": {
                       "type": "integer"
                     }
                   }
@@ -5384,7 +5444,7 @@
                     "target": {
                       "type": "string"
                     },
-                    "leftoverGrantsRemoved": {
+                    "leftover_grants_removed": {
                       "type": "integer"
                     }
                   }
@@ -5454,7 +5514,7 @@
                     "removed": {
                       "type": "boolean"
                     },
-                    "grantsRemoved": {
+                    "grants_removed": {
                       "type": "integer"
                     }
                   }
@@ -5540,19 +5600,19 @@
                     "alias": {
                       "type": "string"
                     },
-                    "renamedFrom": {
+                    "renamed_from": {
                       "type": "string"
                     },
                     "target": {
                       "type": "string"
                     },
-                    "mcpSessionsMoved": {
+                    "mcp_sessions_moved": {
                       "type": "integer"
                     },
-                    "grantsMoved": {
+                    "grants_moved": {
                       "type": "integer"
                     },
-                    "leftoverGrantsRemoved": {
+                    "leftover_grants_removed": {
                       "type": "integer"
                     }
                   }
@@ -5644,19 +5704,19 @@
                     "alias": {
                       "type": "string"
                     },
-                    "renamedFrom": {
+                    "renamed_from": {
                       "type": "string"
                     },
                     "target": {
                       "type": "string"
                     },
-                    "mcpSessionsMoved": {
+                    "mcp_sessions_moved": {
                       "type": "integer"
                     },
-                    "grantsMoved": {
+                    "grants_moved": {
                       "type": "integer"
                     },
-                    "leftoverGrantsRemoved": {
+                    "leftover_grants_removed": {
                       "type": "integer"
                     }
                   }
@@ -6084,10 +6144,10 @@
                     "removed": {
                       "type": "boolean"
                     },
-                    "grantsRemoved": {
+                    "grants_removed": {
                       "type": "integer"
                     },
-                    "mcpSessionsEnded": {
+                    "mcp_sessions_ended": {
                       "type": "integer"
                     }
                   }
@@ -6206,10 +6266,10 @@
                     "removed": {
                       "type": "boolean"
                     },
-                    "grantsRemoved": {
+                    "grants_removed": {
                       "type": "integer"
                     },
-                    "mcpSessionsEnded": {
+                    "mcp_sessions_ended": {
                       "type": "integer"
                     }
                   }
@@ -6277,7 +6337,7 @@
                         "token": {
                           "type": "string"
                         },
-                        "mcpSessionsEnded": {
+                        "mcp_sessions_ended": {
                           "type": "integer"
                         }
                       }
@@ -6317,7 +6377,7 @@
       "delete": {
         "operationId": "revokeToken",
         "summary": "Take a user's token away",
-        "description": "The user keeps its grants but cannot authenticate (`hasToken: false`).",
+        "description": "The user keeps its grants but cannot authenticate (`has_token: false`).",
         "tags": [
           "users"
         ],
@@ -6349,7 +6409,7 @@
                     {
                       "type": "object",
                       "properties": {
-                        "mcpSessionsEnded": {
+                        "mcp_sessions_ended": {
                           "type": "integer"
                         }
                       }
@@ -6422,7 +6482,7 @@
                         "token": {
                           "type": "string"
                         },
-                        "mcpSessionsEnded": {
+                        "mcp_sessions_ended": {
                           "type": "integer"
                         }
                       }
@@ -6462,7 +6522,7 @@
       "delete": {
         "operationId": "revokeTokenDeprecated",
         "summary": "Take a user's token away (deprecated alias)",
-        "description": "**Deprecated alias** of `DELETE /api/v1/admin/users/{user}/token` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/admin/users/{user}/token`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/admin/users/{user}/token>; rel=\"successor-version\"`. Call `/api/v1/admin/users/{user}/token` instead.\n\nThe user keeps its grants but cannot authenticate (`hasToken: false`).",
+        "description": "**Deprecated alias** of `DELETE /api/v1/admin/users/{user}/token` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/admin/users/{user}/token`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/admin/users/{user}/token>; rel=\"successor-version\"`. Call `/api/v1/admin/users/{user}/token` instead.\n\nThe user keeps its grants but cannot authenticate (`has_token: false`).",
         "deprecated": true,
         "x-deprecated-since": "0.4.0",
         "x-replacement": "/api/v1/admin/users/{user}/token",
@@ -6497,7 +6557,7 @@
                     {
                       "type": "object",
                       "properties": {
-                        "mcpSessionsEnded": {
+                        "mcp_sessions_ended": {
                           "type": "integer"
                         }
                       }
@@ -7360,7 +7420,7 @@
                   "enabled": {
                     "type": "boolean"
                   },
-                  "exposeNew": {
+                  "expose_new": {
                     "type": "boolean",
                     "description": "Whether a new database or alias is offered to MCP when its creator does not say (`mcp.toml` `expose_new`)."
                   },
@@ -7481,7 +7541,7 @@
                   "enabled": {
                     "type": "boolean"
                   },
-                  "exposeNew": {
+                  "expose_new": {
                     "type": "boolean",
                     "description": "Whether a new database or alias is offered to MCP when its creator does not say (`mcp.toml` `expose_new`)."
                   },
@@ -7564,7 +7624,7 @@
                   "exposed": {
                     "type": "boolean"
                   },
-                  "readOnly": {
+                  "read_only": {
                     "type": "boolean"
                   },
                   "revision": {
@@ -7599,7 +7659,7 @@
                             "exposed": {
                               "type": "boolean"
                             },
-                            "readOnly": {
+                            "read_only": {
                               "type": "boolean"
                             }
                           }
@@ -7671,7 +7731,7 @@
                   "exposed": {
                     "type": "boolean"
                   },
-                  "readOnly": {
+                  "read_only": {
                     "type": "boolean"
                   },
                   "revision": {
@@ -7706,7 +7766,7 @@
                             "exposed": {
                               "type": "boolean"
                             },
-                            "readOnly": {
+                            "read_only": {
                               "type": "boolean"
                             }
                           }
@@ -8679,11 +8739,11 @@
                     {
                       "type": "object",
                       "properties": {
-                        "repairedFrom": {
+                        "repaired_from": {
                           "type": "string"
                         },
                         "repair": {
-                          "type": "object"
+                          "$ref": "#/components/schemas/RepairReport"
                         },
                         "next": {
                           "type": "object"
@@ -8771,11 +8831,11 @@
                     {
                       "type": "object",
                       "properties": {
-                        "repairedFrom": {
+                        "repaired_from": {
                           "type": "string"
                         },
                         "repair": {
-                          "type": "object"
+                          "$ref": "#/components/schemas/RepairReport"
                         },
                         "next": {
                           "type": "object"
@@ -8867,7 +8927,7 @@
                     {
                       "type": "object",
                       "properties": {
-                        "swappedWith": {
+                        "swapped_with": {
                           "type": "string"
                         },
                         "trash": {
@@ -8876,7 +8936,7 @@
                         "reloaded": {
                           "type": "boolean"
                         },
-                        "grantsRemoved": {
+                        "grants_removed": {
                           "type": "integer"
                         }
                       }
@@ -8969,7 +9029,7 @@
                     {
                       "type": "object",
                       "properties": {
-                        "swappedWith": {
+                        "swapped_with": {
                           "type": "string"
                         },
                         "trash": {
@@ -8978,7 +9038,7 @@
                         "reloaded": {
                           "type": "boolean"
                         },
-                        "grantsRemoved": {
+                        "grants_removed": {
                           "type": "integer"
                         }
                       }
@@ -9016,7 +9076,7 @@
       "get": {
         "operationId": "getRecovery",
         "summary": "The last unclean shutdown",
-        "description": "`uncleanShutdown`: the report of the last unclean shutdown and its checks, or `null`.",
+        "description": "`unclean_shutdown`: the report of the last unclean shutdown and its checks, or `null`.",
         "tags": [
           "maintenance"
         ],
@@ -9029,10 +9089,14 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "uncleanShutdown": {
-                      "type": [
-                        "object",
-                        "null"
+                    "unclean_shutdown": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/UncleanShutdown"
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     }
                   }
@@ -9062,7 +9126,7 @@
       "get": {
         "operationId": "getRecoveryDeprecated",
         "summary": "The last unclean shutdown (deprecated alias)",
-        "description": "**Deprecated alias** of `GET /api/v1/admin/recovery` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/admin/recovery`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/admin/recovery>; rel=\"successor-version\"`. Call `/api/v1/admin/recovery` instead.\n\n`uncleanShutdown`: the report of the last unclean shutdown and its checks, or `null`.",
+        "description": "**Deprecated alias** of `GET /api/v1/admin/recovery` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/admin/recovery`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/admin/recovery>; rel=\"successor-version\"`. Call `/api/v1/admin/recovery` instead.\n\n`unclean_shutdown`: the report of the last unclean shutdown and its checks, or `null`.",
         "deprecated": true,
         "x-deprecated-since": "0.4.0",
         "x-replacement": "/api/v1/admin/recovery",
@@ -9078,10 +9142,14 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "uncleanShutdown": {
-                      "type": [
-                        "object",
-                        "null"
+                    "unclean_shutdown": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/UncleanShutdown"
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     }
                   }
@@ -9190,7 +9258,7 @@
       "get": {
         "operationId": "getServerSettings",
         "summary": "Server settings (server.toml)",
-        "description": "Every key of `server.toml`: its value, default, when a change applies (`now`, `load`, `create`, `restart`) and whether it waits for a restart (`restartPending`). `ETag`: the file's revision.",
+        "description": "Every key of `server.toml`: its value, default, when a change applies (`now`, `load`, `create`, `restart`) and whether it waits for a restart (`restart_pending`). `ETag`: the file's revision.",
         "tags": [
           "server"
         ],
@@ -9231,7 +9299,7 @@
       "put": {
         "operationId": "changeServerSettings",
         "summary": "Change server settings",
-        "description": "Sets keys of `server.toml` (`null`: back to the default) in one atomic write, checked by the start-up parser, audited per key. `now` keys apply at once; `restart` keys are listed in `restartPending` until the next start.",
+        "description": "Sets keys of `server.toml` (`null`: back to the default) in one atomic write, checked by the start-up parser, audited per key. `now` keys apply at once; `restart` keys are listed in `restart_pending` until the next start.",
         "tags": [
           "server"
         ],
@@ -9306,7 +9374,7 @@
       "get": {
         "operationId": "getServerSettingsDeprecated",
         "summary": "Server settings (server.toml) (deprecated alias)",
-        "description": "**Deprecated alias** of `GET /api/v1/admin/config` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/admin/config`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/admin/config>; rel=\"successor-version\"`. Call `/api/v1/admin/config` instead.\n\nEvery key of `server.toml`: its value, default, when a change applies (`now`, `load`, `create`, `restart`) and whether it waits for a restart (`restartPending`). `ETag`: the file's revision.",
+        "description": "**Deprecated alias** of `GET /api/v1/admin/config` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/admin/config`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/admin/config>; rel=\"successor-version\"`. Call `/api/v1/admin/config` instead.\n\nEvery key of `server.toml`: its value, default, when a change applies (`now`, `load`, `create`, `restart`) and whether it waits for a restart (`restart_pending`). `ETag`: the file's revision.",
         "deprecated": true,
         "x-deprecated-since": "0.4.0",
         "x-replacement": "/api/v1/admin/config",
@@ -9350,7 +9418,7 @@
       "put": {
         "operationId": "changeServerSettingsDeprecated",
         "summary": "Change server settings (deprecated alias)",
-        "description": "**Deprecated alias** of `PUT /api/v1/admin/config` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/admin/config`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/admin/config>; rel=\"successor-version\"`. Call `/api/v1/admin/config` instead.\n\nSets keys of `server.toml` (`null`: back to the default) in one atomic write, checked by the start-up parser, audited per key. `now` keys apply at once; `restart` keys are listed in `restartPending` until the next start.",
+        "description": "**Deprecated alias** of `PUT /api/v1/admin/config` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/admin/config`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/admin/config>; rel=\"successor-version\"`. Call `/api/v1/admin/config` instead.\n\nSets keys of `server.toml` (`null`: back to the default) in one atomic write, checked by the start-up parser, audited per key. `now` keys apply at once; `restart` keys are listed in `restart_pending` until the next start.",
         "deprecated": true,
         "x-deprecated-since": "0.4.0",
         "x-replacement": "/api/v1/admin/config",
@@ -9591,7 +9659,7 @@
       "post": {
         "operationId": "startModelDownload",
         "summary": "Download a model from Hugging Face",
-        "description": "Downloads the Model2Vec model `repo` (`owner/name`) at `modelRevision` (default `main`) from Hugging Face (or the endpoint in the server's `GRAPHERSAL_HF_ENDPOINT`; a gated repository needs `HF_TOKEN` in the server's environment) into the shared `models/`, in the background; then resolves the `needs-model` databases waiting for it. One download at a time. Audited.",
+        "description": "Downloads the Model2Vec model `repo` (`owner/name`) at `model_revision` (default `main`) from Hugging Face (or the endpoint in the server's `GRAPHERSAL_HF_ENDPOINT`; a gated repository needs `HF_TOKEN` in the server's environment) into the shared `models/`, in the background; then resolves the `needs-model` databases waiting for it. One download at a time. Audited.",
         "tags": [
           "models"
         ],
@@ -9607,7 +9675,7 @@
                     "type": "string",
                     "description": "The Hugging Face repository, `owner/name`."
                   },
-                  "modelRevision": {
+                  "model_revision": {
                     "type": "string",
                     "description": "The branch, tag or commit (default `main`)."
                   }
@@ -9730,7 +9798,7 @@
       "post": {
         "operationId": "startModelDownloadDeprecated",
         "summary": "Download a model from Hugging Face (deprecated alias)",
-        "description": "**Deprecated alias** of `POST /api/v1/admin/models/download` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/admin/models/download`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/admin/models/download>; rel=\"successor-version\"`. Call `/api/v1/admin/models/download` instead.\n\nDownloads the Model2Vec model `repo` (`owner/name`) at `modelRevision` (default `main`) from Hugging Face (or the endpoint in the server's `GRAPHERSAL_HF_ENDPOINT`; a gated repository needs `HF_TOKEN` in the server's environment) into the shared `models/`, in the background; then resolves the `needs-model` databases waiting for it. One download at a time. Audited.",
+        "description": "**Deprecated alias** of `POST /api/v1/admin/models/download` since 0.4.0; removable from 0.6.0 at the earliest (two minor releases later). It answers exactly like `/api/v1/admin/models/download`, plus the headers `Deprecation` (RFC 9745) and `Link: </api/v1/admin/models/download>; rel=\"successor-version\"`. Call `/api/v1/admin/models/download` instead.\n\nDownloads the Model2Vec model `repo` (`owner/name`) at `model_revision` (default `main`) from Hugging Face (or the endpoint in the server's `GRAPHERSAL_HF_ENDPOINT`; a gated repository needs `HF_TOKEN` in the server's environment) into the shared `models/`, in the background; then resolves the `needs-model` databases waiting for it. One download at a time. Audited.",
         "deprecated": true,
         "x-deprecated-since": "0.4.0",
         "x-replacement": "/api/v1/admin/models/download",
@@ -9749,7 +9817,7 @@
                     "type": "string",
                     "description": "The Hugging Face repository, `owner/name`."
                   },
-                  "modelRevision": {
+                  "model_revision": {
                     "type": "string",
                     "description": "The branch, tag or commit (default `main`)."
                   }
@@ -10208,14 +10276,15 @@
             "type": "boolean"
           },
           "version": {
-            "type": "string"
+            "type": "string",
+            "description": "The server's version. Anonymous callers see it too unless `server.toml [http] show_version_to_anonymous = false`."
           },
-          "experimental": {
-            "type": "boolean",
-            "description": "Deprecated: always `true`. The compatibility policy (deprecation of public elements with a window of at least two minor releases) replaces the label; removable from 0.6.0 at the earliest.",
-            "deprecated": true,
-            "x-deprecated-since": "0.4.0",
-            "x-replacement": "none (the compatibility policy, book page compatibility.md)"
+          "engine_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version of the pinned Graphersal engine (graphersal-serve); null when it cannot be told. Shown to anonymous callers like `version`."
           },
           "uploadBytes": {
             "type": "integer"
@@ -10240,7 +10309,7 @@
             "type": "string",
             "description": "The path of this description: `/openapi.json`."
           },
-          "openapiFiles": {
+          "openapi_files": {
             "type": "object",
             "description": "The paths of the two OpenAPI descriptions: `server` (`/openapi.json`, the public API) and `ui` (`/openapi-ui.json`, the endpoints only the server's own UI uses: not a public API).",
             "properties": {
@@ -10264,11 +10333,11 @@
               }
             }
           },
-          "databaseOpenapi": {
+          "database_openapi": {
             "type": "string",
             "description": "The path template of a database's data-access description: `/db/{name}/openapi.json`."
           },
-          "databaseOpenapiFiles": {
+          "database_openapi_files": {
             "type": "object",
             "description": "The path templates of a database's three descriptions: `data` (`/db/{name}/openapi.json`, the public data access), `admin` (`/db/{name}/openapi-admin.json`, the public database management) and `ui` (`/db/{name}/openapi-ui.json`, the endpoints only the playground uses: not a public API).",
             "properties": {
@@ -10298,10 +10367,12 @@
             "enum": [
               "read",
               "write"
-            ]
+            ],
+            "description": "What the caller may do: its granted level capped by the database's mode (a read-only database or a base is `read`)."
           },
-          "readOnly": {
-            "type": "boolean"
+          "read_only": {
+            "type": "boolean",
+            "description": "The database's own mode: `true` for a read-only database or a base, whatever the caller's grant (the admin entry's `read_only`)."
           },
           "description": {
             "type": "string"
@@ -10314,7 +10385,7 @@
             "type": "string",
             "description": "`/db/<name>/openapi.json` (the data-access description)."
           },
-          "openapiFiles": {
+          "openapi_files": {
             "type": "object",
             "description": "The paths of the database's three descriptions: `data` (`/db/<name>/openapi.json`), `admin` (`/db/<name>/openapi-admin.json`) and `ui` (`/db/<name>/openapi-ui.json`, not a public API).",
             "properties": {
@@ -10335,14 +10406,15 @@
               "alias"
             ]
           },
-          "aliasOf": {
+          "alias_of": {
             "type": "string"
           }
         },
         "required": [
           "name",
           "state",
-          "level"
+          "level",
+          "read_only"
         ]
       },
       "Entry": {
@@ -10374,10 +10446,10 @@
               "base"
             ]
           },
-          "readOnly": {
+          "read_only": {
             "type": "boolean"
           },
-          "autoLoad": {
+          "auto_load": {
             "type": "boolean"
           },
           "description": {
@@ -10400,40 +10472,55 @@
           "model": {
             "type": "string"
           },
-          "aliasOf": {
+          "alias_of": {
             "type": "string"
           },
-          "sizeBytes": {
+          "size_bytes": {
             "type": "integer"
           },
-          "memoryBytes": {
+          "memory_bytes": {
             "type": [
               "integer",
               "null"
             ]
           },
-          "sharedMemoryBytes": {
+          "shared_memory_bytes": {
             "type": "integer"
           },
           "pooled": {
             "type": "boolean"
           },
-          "pooledBy": {
+          "pooled_by": {
             "type": "array",
             "items": {
               "type": "string"
             }
           },
-          "linkWarning": {
+          "link_warning": {
             "type": "string"
           },
           "revision": {
             "type": "string",
             "description": "Of its `database.toml`: send it with a settings change."
           },
-          "leftoverGrantsRemoved": {
+          "leftover_grants_removed": {
             "type": "integer",
             "description": "Grants left on a NEW name, removed first (absent when none)."
+          },
+          "last_verify": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LastVerify"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A listing row: `at`, `verdict`, `problem_count`, `models_missing`."
+          },
+          "mcp_exposed": {
+            "type": "boolean",
+            "description": "A new name's own MCP setting (create, clone, import, restore into a new name, repair)."
           }
         },
         "required": [
@@ -10470,11 +10557,70 @@
             }
           },
           "limits": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "loaded": {
+                "type": "boolean"
+              },
+              "reload_needed": {
+                "type": "boolean"
+              },
+              "applies": {
+                "type": "string"
+              },
+              "server_error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "keys": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "override": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "server": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "effective": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "source": {
+                      "enum": [
+                        "database",
+                        "server",
+                        "none"
+                      ]
+                    },
+                    "in_effect": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
           },
           "durability": {
             "type": "object",
-            "description": "The journal durability: `value` (database.toml's mode), `loaded`, `inEffect` (the mode the loaded Store was opened with, else null), `reloadNeeded`, `applies`, `maxIntervalMs`, `locked` (a base), `help`.",
+            "description": "The journal durability: `value` (database.toml's mode), `loaded`, `in_effect` (the mode the loaded Store was opened with, else null), `reload_needed`, `applies`, `max_interval_ms`, `locked` (a base), `help`.",
             "properties": {
               "value": {
                 "type": "string"
@@ -10482,19 +10628,19 @@
               "loaded": {
                 "type": "boolean"
               },
-              "inEffect": {
+              "in_effect": {
                 "type": [
                   "string",
                   "null"
                 ]
               },
-              "reloadNeeded": {
+              "reload_needed": {
                 "type": "boolean"
               },
               "applies": {
                 "type": "string"
               },
-              "maxIntervalMs": {
+              "max_interval_ms": {
                 "type": "integer"
               },
               "locked": {
@@ -10509,7 +10655,30 @@
             }
           },
           "mcp": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "endpoint_built": {
+                "type": "boolean"
+              },
+              "serving": {
+                "type": "boolean"
+              },
+              "revision": {
+                "type": "string"
+              },
+              "names": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/McpNameRow"
+                }
+              },
+              "error": {
+                "type": "string"
+              }
+            }
           },
           "grants": {
             "type": "array",
@@ -10527,17 +10696,195 @@
             "type": "object"
           },
           "store": {
-            "type": "object"
+            "type": "object",
+            "description": "The Store's creation parameters and position (read-only).",
+            "properties": {
+              "store_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "graph_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "damage_policy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "chunk_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "RFC 3339 UTC (`Z`); null when not known or not happened."
+              },
+              "format_version": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "backend": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "commit_seq": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "last_commit_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "RFC 3339 UTC (`Z`); null when not known or not happened."
+              },
+              "layer_base": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "snapshots": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "wal_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "clean": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "models": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "default_model": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           },
-          "storeError": {
+          "store_error": {
             "type": "string"
           },
           "recovery": {
-            "type": "object"
-          },
-          "serverDefaults": {
             "type": "object",
-            "description": "What a new database starts with: `autoLoad`, `readOnly`, `durability`, `chunkBytes`, `damagePolicy` (`server.toml [defaults]`), `mcpExposeNew` (`mcp.toml`); or `{error}`."
+            "properties": {
+              "maintenance": {
+                "type": "boolean"
+              },
+              "damage": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "needs_model": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "last_verify": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LastVerify"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "help": {
+                "type": "string"
+              },
+              "unclean_shutdown": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "detected_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "RFC 3339 UTC (`Z`)."
+                  },
+                  "previous_pid": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "check": {
+                    "$ref": "#/components/schemas/DatabaseCheck"
+                  }
+                }
+              }
+            }
+          },
+          "server_defaults": {
+            "type": "object",
+            "properties": {
+              "auto_load": {
+                "type": "boolean"
+              },
+              "read_only": {
+                "type": "boolean"
+              },
+              "durability": {
+                "type": "string"
+              },
+              "chunk_bytes": {
+                "type": "integer"
+              },
+              "damage_policy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "mcp_expose_new": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": "string"
+              }
+            },
+            "description": "What a new database starts with: `auto_load`, `read_only`, `durability`, `chunk_bytes`, `damage_policy` (`server.toml [defaults]`), `mcp_expose_new` (`mcp.toml`); or `{error}`."
           }
         },
         "required": [
@@ -10573,7 +10920,7 @@
           "base": {
             "type": "string"
           },
-          "layerBase": {
+          "layer_base": {
             "type": "string"
           }
         },
@@ -10595,16 +10942,16 @@
               "graphml"
             ]
           },
-          "layerBase": {
+          "layer_base": {
             "type": "string"
           },
-          "modelsMissing": {
+          "models_missing": {
             "type": "array",
             "items": {
               "type": "string"
             }
           },
-          "modelsResolved": {
+          "models_resolved": {
             "type": "array",
             "items": {
               "type": "string"
@@ -10619,7 +10966,7 @@
               "type": "string"
             }
           },
-          "jobsOutside": {
+          "jobs_outside": {
             "type": "array",
             "description": "The stored jobs writing outside the backup root (`server.toml [jobs] backup_root`).",
             "items": {
@@ -10635,14 +10982,14 @@
                 "reason": {
                   "type": "string"
                 },
-                "rebasedTo": {
+                "rebased_to": {
                   "type": [
                     "string",
                     "null"
                   ],
-                  "description": "The path under the backup root it was rewritten to (`rebaseJobs`); null: not rewritten."
+                  "description": "The path under the backup root it was rewritten to (`rebase_jobs`); null: not rewritten."
                 },
-                "willRun": {
+                "will_run": {
                   "type": "boolean",
                   "description": "false: dropped at the database's first load, never run."
                 }
@@ -10651,8 +10998,8 @@
                 "job",
                 "path",
                 "reason",
-                "rebasedTo",
-                "willRun"
+                "rebased_to",
+                "will_run"
               ]
             }
           }
@@ -10701,13 +11048,13 @@
           "copied": {
             "type": "boolean"
           },
-          "copiedIn": {
+          "copied_in": {
             "type": "array",
             "items": {
               "type": "string"
             }
           },
-          "linkWarning": {
+          "link_warning": {
             "type": "string"
           },
           "links": {
@@ -10730,7 +11077,7 @@
               "type": "string"
             }
           },
-          "stillMissing": {
+          "still_missing": {
             "type": "array",
             "items": {
               "type": "object",
@@ -10787,10 +11134,12 @@
           "cancelled": {
             "type": "boolean"
           },
-          "startedAtMs": {
-            "type": "integer"
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 UTC with milliseconds (`Z`)."
           },
-          "durationMs": {
+          "duration_ms": {
             "type": "integer"
           },
           "text": {
@@ -10816,10 +11165,10 @@
           "admin": {
             "type": "boolean"
           },
-          "hasToken": {
+          "has_token": {
             "type": "boolean"
           },
-          "tokenLast4": {
+          "token_last4": {
             "type": [
               "string",
               "null"
@@ -10898,7 +11247,7 @@
           "enabled": {
             "type": "boolean"
           },
-          "endpointBuilt": {
+          "endpoint_built": {
             "type": "boolean"
           },
           "serving": {
@@ -10910,7 +11259,7 @@
           "endpoint": {
             "type": "string"
           },
-          "maxSessions": {
+          "max_sessions": {
             "type": "integer"
           },
           "revision": {
@@ -10919,16 +11268,20 @@
           "databases": {
             "type": "array",
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/McpNameRow"
             }
           },
           "usage": {
-            "type": [
-              "object",
-              "null"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/McpUsage"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
-          "defaultProfile": {
+          "default_profile": {
             "type": "boolean",
             "description": "Whether a server default MCP profile is set."
           }
@@ -10955,21 +11308,7 @@
           "problems": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "path": {
-                  "type": "string"
-                },
-                "offset": {
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                },
-                "reason": {
-                  "type": "string"
-                }
-              }
+              "$ref": "#/components/schemas/Problem"
             }
           },
           "notes": {
@@ -10987,6 +11326,36 @@
           "error": {
             "type": "string",
             "description": "A verify that failed (every-database answer)."
+          },
+          "snapshots_checked": {
+            "type": "integer"
+          },
+          "segments_checked": {
+            "type": "integer"
+          },
+          "records_checked": {
+            "type": "integer"
+          },
+          "first_commit": {
+            "type": "integer"
+          },
+          "last_commit": {
+            "type": "integer"
+          },
+          "models_checked": {
+            "type": "integer"
+          },
+          "blobs_checked": {
+            "type": "integer"
+          },
+          "verdict": {
+            "type": "string"
+          },
+          "models_missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -11025,17 +11394,20 @@
           "directory": {
             "type": "string"
           },
-          "startedAtMs": {
+          "started_at": {
             "type": [
-              "integer",
+              "string",
               "null"
-            ]
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 UTC with milliseconds (`Z`)."
           },
-          "uptimeSecs": {
+          "uptime_ms": {
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "description": "Milliseconds since the server started."
           },
           "databases": {
             "type": "object",
@@ -11066,16 +11438,20 @@
           "aliases": {
             "type": "integer"
           },
-          "uncleanShutdown": {
-            "type": [
-              "object",
-              "null"
+          "unclean_shutdown": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UncleanShutdown"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "memory": {
-            "type": "object"
+            "$ref": "#/components/schemas/MemoryFigures"
           },
-          "restartPending": {
+          "restart_pending": {
             "type": "array",
             "items": {
               "type": "string"
@@ -11085,6 +11461,40 @@
           "readers": {
             "type": "integer",
             "description": "The reader threads every loaded database gets for its client calls that only read (`[limits] readers` resolved, or `serve --readers`; 0: every call on the database's one session thread)."
+          },
+          "directory_format": {
+            "type": "object",
+            "properties": {
+              "format": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "supported": {
+                "type": "integer"
+              },
+              "upgraded_at_start": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DirectoryUpgrade"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "last_upgrade": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DirectoryUpgrade"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
           }
         }
       },
@@ -11101,7 +11511,7 @@
           "running": {
             "type": "boolean"
           },
-          "restartPending": {
+          "restart_pending": {
             "type": "array",
             "items": {
               "type": "string"
@@ -11132,11 +11542,11 @@
                     "restart"
                   ]
                 },
-                "appliesText": {
+                "applies_text": {
                   "type": "string"
                 },
                 "running": {},
-                "runningSource": {
+                "running_source": {
                   "type": [
                     "string",
                     "null"
@@ -11176,13 +11586,13 @@
               }
             }
           },
-          "queryLimitKeys": {
+          "query_limit_keys": {
             "type": "array",
             "items": {
               "type": "string"
             }
           },
-          "mcpExposeNew": {
+          "mcp_expose_new": {
             "type": [
               "boolean",
               "null"
@@ -11237,14 +11647,18 @@
           "actor": {
             "type": "string"
           },
-          "startedAtMs": {
-            "type": "integer"
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 UTC with milliseconds (`Z`)."
           },
-          "finishedAtMs": {
+          "finished_at": {
             "type": [
-              "integer",
+              "string",
               "null"
-            ]
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 UTC with milliseconds (`Z`)."
           },
           "file": {
             "type": [
@@ -11266,7 +11680,7 @@
               }
             }
           },
-          "filesDone": {
+          "files_done": {
             "type": "array",
             "items": {
               "type": "object",
@@ -11280,10 +11694,10 @@
               }
             }
           },
-          "receivedBytes": {
+          "received_bytes": {
             "type": "integer"
           },
-          "cancelRequested": {
+          "cancel_requested": {
             "type": "boolean"
           },
           "report": {
@@ -11310,13 +11724,13 @@
               "license": {
                 "type": "string"
               },
-              "licenseFile": {
+              "license_file": {
                 "type": "boolean"
               },
               "gated": {
                 "type": "boolean"
               },
-              "baseModels": {
+              "base_models": {
                 "type": "array",
                 "items": {
                   "type": "object",
@@ -11371,7 +11785,7 @@
               "null"
             ]
           },
-          "errorKind": {
+          "error_kind": {
             "type": [
               "string",
               "null"
@@ -11448,7 +11862,7 @@
           "endpoint": {
             "type": "string"
           },
-          "readOnly": {
+          "read_only": {
             "type": "boolean"
           },
           "loaded": {
@@ -11457,7 +11871,7 @@
               "null"
             ]
           },
-          "savedQueries": {
+          "saved_queries": {
             "type": [
               "array",
               "null"
@@ -11477,6 +11891,724 @@
           },
           "changed": {
             "type": "boolean"
+          }
+        }
+      },
+      "MemoryFigures": {
+        "type": "object",
+        "description": "The memory figures of `GET /api/v1/admin/server` (bytes; null: unknown).",
+        "properties": {
+          "process_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "live_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "databases_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "models_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "machine_total_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "machine_available_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "limit_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "headroom_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "available_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "free_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "limit_source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "configured",
+              "cgroup",
+              "physical",
+              "none",
+              "unknown",
+              null
+            ]
+          },
+          "configured_limit": {
+            "type": [
+              "integer",
+              "string",
+              "null"
+            ]
+          },
+          "free_basis": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "RecoveryFacts": {
+        "type": "object",
+        "description": "What opening a database's Store found and repaired.",
+        "properties": {
+          "clean_close": {
+            "type": "boolean"
+          },
+          "commits_replayed": {
+            "type": "integer"
+          },
+          "snapshot_commit_seq": {
+            "type": "integer"
+          },
+          "commit_seq": {
+            "type": "integer"
+          },
+          "torn_tail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "intent_completed": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tmp_removed": {
+            "type": "integer"
+          },
+          "graph_file_repaired": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "marks_rebuilt": {
+            "type": "boolean"
+          },
+          "refused_cut": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "maintenance": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "description": "One problem a verify found.",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "offset": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "damage",
+              "model"
+            ]
+          },
+          "model": {
+            "type": "string"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "blob": {
+            "type": "string"
+          },
+          "remedy": {
+            "type": "string"
+          }
+        }
+      },
+      "DatabaseCheck": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recovery": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecoveryFacts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verify": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "problems": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "notes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "snapshots_checked": {
+                "type": "integer"
+              },
+              "segments_checked": {
+                "type": "integer"
+              },
+              "records_checked": {
+                "type": "integer"
+              },
+              "first_commit": {
+                "type": "integer"
+              },
+              "last_commit": {
+                "type": "integer"
+              },
+              "models_checked": {
+                "type": "integer"
+              },
+              "blobs_checked": {
+                "type": "integer"
+              },
+              "how": {
+                "enum": [
+                  "open store",
+                  "files"
+                ]
+              },
+              "verdict": {
+                "type": "string"
+              },
+              "models_missing": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "damage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 UTC (`Z`); null when not known or not happened."
+          }
+        }
+      },
+      "UncleanShutdown": {
+        "type": "object",
+        "description": "The last unclean shutdown and its check (the server directory's `recovery.json`, in snake_case with RFC 3339 instants on the wire).",
+        "properties": {
+          "detected_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 UTC (`Z`)."
+          },
+          "previous_pid": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "previous_started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 UTC (`Z`); null when not known or not happened."
+          },
+          "run_file_left": {
+            "type": "boolean"
+          },
+          "databases_known": {
+            "type": "boolean"
+          },
+          "databases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DatabaseCheck"
+            }
+          },
+          "done": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DirectoryUpgrade": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "integer"
+          },
+          "to": {
+            "type": "integer"
+          },
+          "backup": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 UTC (`Z`)."
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 UTC (`Z`); null when not known or not happened."
+          },
+          "resumed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LastVerify": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "description": "Null: never verified.",
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 UTC (`Z`)."
+          },
+          "verdict": {
+            "enum": [
+              "ok",
+              "needs-model",
+              "damaged",
+              "failed"
+            ]
+          },
+          "how": {
+            "type": "string"
+          },
+          "problem_count": {
+            "type": "integer"
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          },
+          "models_missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "error": {
+            "type": "string"
+          },
+          "headline": {
+            "type": "string"
+          }
+        }
+      },
+      "McpNameRow": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "database",
+              "alias",
+              "missing"
+            ]
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exposed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "read_only": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "effective_exposed": {
+            "type": "boolean"
+          },
+          "effective_read_only": {
+            "type": "boolean"
+          },
+          "read_only_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "base",
+              "flag",
+              "database",
+              null
+            ]
+          },
+          "profile": {
+            "type": "string"
+          },
+          "sessions": {
+            "type": "integer"
+          },
+          "calls": {
+            "type": "integer"
+          },
+          "errors": {
+            "type": "integer"
+          }
+        }
+      },
+      "McpUsage": {
+        "type": "object",
+        "properties": {
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 UTC (`Z`)."
+          },
+          "note": {
+            "type": "string"
+          },
+          "sessions": {
+            "type": "object",
+            "properties": {
+              "open": {
+                "type": "integer"
+              },
+              "by_user": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "type": "string"
+                    },
+                    "sessions": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              },
+              "by_database": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "database": {
+                      "type": "string"
+                    },
+                    "sessions": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              },
+              "without_database": {
+                "type": "integer"
+              }
+            }
+          },
+          "calls": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer"
+              },
+              "errors": {
+                "type": "integer"
+              },
+              "refused": {
+                "type": "integer"
+              }
+            }
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tool": {
+                  "type": "string"
+                },
+                "calls": {
+                  "type": "integer"
+                },
+                "errors": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "user": {
+                  "type": "string"
+                },
+                "calls": {
+                  "type": "integer"
+                },
+                "errors": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "databases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "database": {
+                  "type": "string"
+                },
+                "calls": {
+                  "type": "integer"
+                },
+                "errors": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "recent_errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "RFC 3339 UTC (`Z`)."
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "user": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "database": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "recent_errors_max": {
+            "type": "integer"
+          }
+        }
+      },
+      "RepairReport": {
+        "type": "object",
+        "properties": {
+          "commit_seq": {
+            "type": "integer"
+          },
+          "damage_items": {
+            "type": "integer"
+          },
+          "diverged_count": {
+            "type": "integer"
+          },
+          "marks_not_carried": {
+            "type": "integer"
+          },
+          "lossless": {
+            "type": "boolean"
+          },
+          "damage": {
+            "type": "string"
+          },
+          "repaired": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "lost_commits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "first": {
+                  "type": "integer"
+                },
+                "last": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "lost_ranges": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "lost_elements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "diverged": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "element": {
+                  "type": "string"
+                },
+                "commit_seq": {
+                  "type": "integer"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "models_not_carried": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "blobs_not_carried": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "not_carried": {
+            "type": "string"
           }
         }
       }

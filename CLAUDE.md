@@ -56,7 +56,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `Access::reach(registry, principal, name)` -> (entry, granted) is the one check of the router,
   `user_api` and `mcp::Directory`; `rename_grants`/`drop_grants` (audited `GrantsMoved` /
   `GrantRevoked`) called by `Admin::alias_rename` (under the registry's write lock) and
-  `Admin::alias_remove` via `Admin::grants_state`; B3-FIX: grants never outlive their name: `Admin::delete` drops the database's grants (`Deleted::grants`), every new name (create, clone, import, restore into a new name: `Admin::commit_new`; a new alias: `Registry::alias_set_with`; a rename's new name: `Registry::alias_rename_with`, both claims under the registry's write lock) first drops the grants left on it (`Admin::drop_leftover_grants`, audited `GrantRevoked`, answer `leftoverGrantsRemoved` when > 0)), `Secret`/`TokenHash` (256-bit OS random via `ring`,
+  `Admin::alias_remove` via `Admin::grants_state`; B3-FIX: grants never outlive their name: `Admin::delete` drops the database's grants (`Deleted::grants`), every new name (create, clone, import, restore into a new name: `Admin::commit_new`; a new alias: `Registry::alias_set_with`; a rename's new name: `Registry::alias_rename_with`, both claims under the registry's write lock) first drops the grants left on it (`Admin::drop_leftover_grants`, audited `GrantRevoked`, answer `leftover_grants_removed` when > 0)), `Secret`/`TokenHash` (256-bit OS random via `ring`,
   SHA-256, constant-time compare, redacted `Debug`), the authenticator chain
   (`Authenticator` trait: `OperatorToken` (per run, `server.run`), `UserTokens` (Bearer),
   `SessionCookie` (`gs_session`, `SessionTable` trait, `MemorySessions`; a session ends when
@@ -127,16 +127,16 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `Loader::change_settings` (a failure only warns: the file is written), after every load
   (a change made while loading) and, for `server.toml [limits.query]` through the admin API, by
   `Admin::change_server_settings` -> `Loader::apply_limits_everywhere`; a hand edit applies at
-  the next load; `reloadNeeded` = a hand edit not applied yet); writer `Registry::change_settings` (one `update_config` under the
+  the next load; `reload_needed` = a hand edit not applied yet); writer `Registry::change_settings` (one `update_config` under the
   registry's write lock, revision checked; a base with layers refuses read-only off), online
   `Loader::change_settings` (flip lock, then registry, then the context's read-only flip),
   `Admin::change_settings` in `ops_settings.rs` (offline base rule; audits `DescriptionSet`,
   `ReadOnlySet`, `AutoLoadSet`, `QueryLimitSet` per field; also `limits_in_effect`,
   `server_query_limits`, `store_facts` = `Store::inspect` -> `StoreFacts`); route
   `admin_api_settings.rs` (`GET|PUT databases/<n>/settings`: the view = listing row + aliases,
-  layers, limits rows (override/server/effective/source/inEffect, `reloadNeeded`), the MCP
+  layers, limits rows (override/server/effective/source/inEffect, `reload_needed`), the MCP
   state's rows of the name and its aliases, grants (`via` database|alias|all), admins, backups
-  summary, store facts or `storeError`; a PUT takes the real name; `changed` fields); console
+  summary, store facts or `store_error`; a PUT takes the real name; `changed` fields); console
   `db info NAME` / `db set NAME description TEXT|limit KEY VALUE|limit KEY --clear`
   (`DbCommand::Info`/`Set`, `DbSetting::limit` validates for `main.rs`; `render_info`,
   `render_set`); UI `settings-tab.js` + model `settings-api.js`; tests `settings::tests`,
@@ -169,7 +169,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `check_aliases` in `alias_set_with`/`alias_rename_with`/`alias_remove_with`), a database's
   settings (`DatabaseEntry::revision`, checked in `Registry::update_config`); `Admin::expecting`
   carries it; the admin API takes the body's `revision`, else `If-Match`
-  (`from_if_match`; `*` = none); GET answers carry `revision`/`aliasesRevision`/entry `revision`
+  (`from_if_match`; `*` = none); GET answers carry `revision`/`aliases_revision`/entry `revision`
   and `ETag`; no revision = applied as before; inventory of files/writers/locks and the lock
   order in `book/src/reference/server_directory.md` "Concurrent changes" and `ops.rs` module docs; tests
   `ops_concurrency_tests.rs` (409s; the 8 x 50 stress over HTTP: models, files parse, no temps,
@@ -230,7 +230,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   ("graphersal/1", the only thing the playground's `isEngineInfo` checks; every mount answers it
   too), `dev: false`, no `product`, no `admin`; `ui/tests/root-info.json` = its fixed fields for
   the node test, checked by `router::tests::the_node_tests_root_info_is_the_answer`, `uiProfile` = `ui_assets::profile_for(View::of(principal))`, `uploadBytes` = the upload limit, `mcp` =
-  `Mcp::status()` or null; `openapi`/`databaseOpenapi`/`databaseOpenapiFiles` (`{data, admin, ui}` path templates, `openapi::database_files_json`) for every principal), `/mcp` (every method) via `mcp::route` (404 when MCP is off),
+  `Mcp::status()` or null; `openapi`/`database_openapi`/`database_openapi_files` (`{data, admin, ui}` path templates, `openapi::database_files_json`) for every principal), `/mcp` (every method) via `mcp::route` (404 when MCP is off),
   `GET /openapi.json` + `/api/v1/openapi.json` (public file) and `/openapi-ui.json` +
   `/api/ui/openapi.json` (UI file) (public, before authentication; `api_version`) and a
   database's THREE files (DB-V1, graphersal-serve 0.11.0: `openapi::DatabaseFile` data|admin|ui;
@@ -259,7 +259,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   route tables (segment lists, one-word literals, root path literals) and asks the router),
   `GET /api/databases` via `user_api` (B4: "my databases" for every principal, anonymous
   included: only the databases/aliases with a grant (an alias also by its own grant), effective
-  `level`, `playground` path, `openapi` path, `openapiFiles` `{data, admin, ui}`, `kind` database|alias;
+  `level`, `playground` path, `openapi` path, `openapi_files` `{data, admin, ui}`, `kind` database|alias;
   tests `router_access_tests.rs` `my_databases_*`), `/api/admin/...` via `admin_api`, other
   `/api/*` 404, `GET /server-ui/<file>` the profile's
   files (`ui_assets::file`), every other GET a file of the embedded playground at the root (`/` =
@@ -280,12 +280,12 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `Databases` takes `loader.context(header)` and the request holds that `Arc` only for its
   duration; `DatabaseInfo` hooks add `database` (real name), `home: "/"` (the playground's link back to the server UI;
   no `admin`) to the per-DB `/api/info`), `admin_api` (`GET /api/admin/databases` `{databases, aliases, problems}`, alias
-  rows carry `aliasOf`; listing rows (`Extras`) add `sizeBytes` (`usage::disk_bytes`: `layout::dir_bytes`
-  cached 5 s per directory), `memoryBytes` (+ a layer's `sharedMemoryBytes`; round 3 B5:
+  rows carry `alias_of`; listing rows (`Extras`) add `size_bytes` (`usage::disk_bytes`: `layout::dir_bytes`
+  cached 5 s per directory), `memory_bytes` (+ a layer's `shared_memory_bytes`; round 3 B5:
   `Admin::loaded_memory` -> `Loader::memory`: handles cloned under the loader lock, then each
   graph's `memory_footprint_bytes` through `try_read`, a busy graph answers its last figure
   (`memory_seen`), a base row = the pooled base, the sum counts each pooled base once; `null`
-  when not loaded), `pooled`/`pooledBy` (`Admin::pooled_bases`), `linkWarning`; `GET|POST models` (POST JSON `{path|repo}`, or the upload form
+  when not loaded), `pooled`/`pooled_by` (`Admin::pooled_bases`), `link_warning`; `GET|POST models` (POST JSON `{path|repo}`, or the upload form
   `POST models?repo=&license=&format=gsnap|tar` with the file as the body: `receive_upload`
   (shared with the import upload) into `tmp/`, kind checked by `ModelFileFormat::of`, then
   `model_add` of that path), `DELETE models/<repo...>`; 409 helps: name taken,
@@ -294,7 +294,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   .../<name>/clone|load|unload|promote`, `PUT .../<name>/read-only|auto-load`, `GET|PUT .../<name>/settings` (B7, `admin_api_settings.rs`), `GET aliases`, `PUT|DELETE
   aliases/<alias>`, `POST aliases/<alias>/rename {"name"}` (`Admin::alias_rename`: `Registry::alias_rename`
   rewrites `aliases.toml` and, under the registry's write lock, calls `Mcp::rename_selection` so
-  open `/mcp` sessions move to the new name with one note; answer `mcpSessionsMoved`); JSON bodies `deny_unknown_fields`; core errors -> `{"error","help"?}` via
+  open `/mcp` sessions move to the new name with one note; answer `mcp_sessions_moved`); JSON bodies `deny_unknown_fields`; core errors -> `{"error","help"?}` via
   `status_of` (400 invalid name/input, 404, 409 rule refusals, 500); the route table is in its
   module docs and `book/src/reference/admin_api.md` (the web UI's contract, `ui/admin-api.js`: keep them in sync);
   the run administration (V25, graphersal-serve 0.7.1 #32): `GET runs` (every loaded
@@ -350,8 +350,8 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `trash/`); a loaded layer in place on its open Store (`Loader::open_store_of`, context held,
   `try_write_checked` polled up to `LOCK_WAIT` 30 s, else `Refused` naming the runs), an
   unloaded one (also offline) `Store::open_layer` under `Loader::while_idle` (the base taken
-  BEFORE that lock: `base_of` reads the loader's pool under the same mutex); answer `inPlace`,
-  `discarded`, `schemaReset`, `definitionsReset`, `jobsKept`; audited `LayerReset`; tests
+  BEFORE that lock: `base_of` reads the loader's pool under the same mutex); answer `in_place`,
+  `discarded`, `schema_reset`, `definitions_reset`, `jobs_kept`; audited `LayerReset`; tests
   `ops_layer_tests.rs`, `router_access_tests.rs` `a_layer_reset_over_http_*`, `server_tests.rs`
   `db_reset_layer_offline_and_through_a_server`, `ui/tests/layer-reset.test.mjs`;
   backup/backups/restore/export in `ops_transfer.rs` (a child module of `ops`:
@@ -397,7 +397,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   GraphSON/GraphML = `GraphSONImport::load` / `GraphSource::from_graphml_reader` +
   `Store::create_with`; `import_as(.., DatabaseRole::Base)` (`import` = role normal) makes a
   base of a PLAIN source: a layer source -> `InvalidInput` (400) before its base is matched, a
-  source naming a model neither it nor `models/` carries -> `Refused` (409; a base cannot get a model later)); a missing model `models/` holds (`ModelsDir::holds`) is resolved in the build before commit (`ModelsDir::resolve`, which also adopts; `Imported::models_resolved`, `"modelsResolved"`), only the rest becomes `needs_model`; `#[cfg(test)] FailPoint` injects a failure/crash after
+  source naming a model neither it nor `models/` carries -> `Refused` (409; a base cannot get a model later)); a missing model `models/` holds (`ModelsDir::holds`) is resolved in the build before commit (`ModelsDir::resolve`, which also adopts; `Imported::models_resolved`, `"models_resolved"`), only the rest becomes `needs_model`; `#[cfg(test)] FailPoint` injects a failure/crash after
   the Store is written (create, restore, import); tests in `ops_tests.rs`,
   `ops_transfer_tests.rs`, `ops_promote_tests.rs` (bases by import and promotion, core + HTTP)
   and `ops_import_tests.rs` (uploads over a real listener: a 72 MiB
@@ -530,15 +530,15 @@ cited from tracked files). When this file disagrees with the code, the code wins
   previousPid, ..., databasesKnown, databases: [DatabaseCheck {name, outcome: CheckOutcome
   (pending|checking|ok|damaged|failed|needs-model|missing), state, recovery: RecoveryFacts (the
   engine's `OpenReport`), verify: VerifyFacts, damage, message, checkedAtMs}], done}`, camelCase
-  JSON), log warn, audit `UncleanShutdown`, `loader.load` of every name (whether or not
+  JSON on disk; the answers carry its snake_case wire form, `wire::snake_keys`), log warn, audit `UncleanShutdown`, `loader.load` of every name (whether or not
   auto-load), then ONE thread `graphersal-server-recovery`: per name `loader.wait` (1 h),
   `Loader::open_report_of`, `Admin::verify`, log + audit `DatabaseChecked` + `Recovery::update`;
   `finish`. `Recovery` (leaf mutex) lives on the loader (`set_recovery`/`recovery()`;
   `Admin::recovery()`), offline `read_report(dir)`. Shown by: start block (`console/start.rs`
   warning row `UNCLEAN SHUTDOWN` + section "Unclean shutdown", `Running::unclean_shutdown()`),
   `status` ("Last unclean shutdown": `console/service.rs` `unclean_section`; stopped = `detect`
-  as "pending" + `recovery.json`; `status_json_of` adds `uncleanShutdown`/`uncleanShutdownPending`
-  for a stopped server), `GET /api/admin/server` (`uncleanShutdown`, `databases.maintenance`),
+  as "pending" + `recovery.json`; `status_json_of` adds `unclean_shutdown`/`unclean_shutdown_pending`
+  for a stopped server), `GET /api/admin/server` (`unclean_shutdown`, `databases.maintenance`),
   `GET /api/admin/recovery`, the settings view's `recovery`, `db info` ("Damage and
   recovery"), the Databases tab's box. `DbState::Maintenance {damage}` (`is_open()` = loaded or
   maintenance, `is_busy()` = + loading; every former `Loaded` check uses them): set by
@@ -559,7 +559,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `console::failed`), `db repair NAME [--name NEW]`, `db swap NAME WITH --yes` (usage error
   without `--yes`); help mapping in `console/help.rs`. UI: `admin-api.js` `isOpenState`,
   `damageActions`/`repairAction` (NOT in `rowActions`), `repairedName`, `verifyText`,
-  `verifyAllText`, `problemLines`, `repairSummary`, `uncleanRows`, `uncleanBannerShown` (the Databases tab's banner only while news: found by this run (`startedAtMs` of `GET /api/admin/server`), still checking, or a damaged db still in maintenance; × kept in localStorage `graphersal-server.unclean-dismissed` per `uncleanIdentity`), `adminRequest.verify|
+  `verifyAllText`, `problemLines`, `repairSummary`, `uncleanRows`, `uncleanBannerShown` (the Databases tab's banner only while news: found by this run (`started_at` of `GET /api/admin/server`), still checking, or a damaged db still in maintenance; × kept in localStorage `graphersal-server.unclean-dismissed` per `uncleanIdentity`), `adminRequest.verify|
   verifyAll|repair|swap|recovery`, `confirmText('swap')`; `databases.js` state `maintenance`
   (tone danger, row `damage`); `databases-tab.js` (Verify, Verify all, Repair… dialog with
   the report then "Let it take the name…"/"Keep both", the unclean box); `settings-api.js`
@@ -584,14 +584,14 @@ cited from tracked files). When this file disagrees with the code, the code wins
   cleared, `unloaded`; loaded/layer/base untouched) and `keep_last_verify`: `LastVerify`
   (`recovery.rs`, `databases/<name>/verify.json` = `LAST_VERIFY_FILE`, `write_atomic`, version 1,
   first 100 problems; `LastVerify::failed` for a verify that failed; read on demand, no cache:
-  it lives and dies with the database directory). JSON: verify result `verdict`, `modelsMissing`,
-  `help` = `model_help` for needs-model; list rows `lastVerify` (`last_verify_brief`); settings
+  it lives and dies with the database directory). JSON: verify result `verdict`, `models_missing`,
+  `help` = `model_help` for needs-model; list rows `last_verify` (`last_verify_brief`); settings
   `recovery.needsModel` + `recovery.lastVerify` (+ `headline`). Console: `verify_note` /
   `problem_text` / `render_verify_all` ("needs model", `models add` commands), `db info` rows
   "needs model" + "last verify". UI: `admin-api.js` `verifyVerdict`, `problemText`,
   `modelRemedy`, `verifyHelp`, `verifyAllText(results, {total, cancelled})`, `verifyAllLabel`,
   `runVerifyAll` (Verify all = per-database calls from the UI: progress `x/y`, Cancel before the
-  next), `verifyBadge`; `databases.js` `lastVerifyOf` (row `lastVerify`); `settings-api.js`
+  next), `verifyBadge`; `databases.js` `lastVerifyOf` (row `last_verify`); `settings-api.js`
   `verifyView` (one wording: last verify / needs-model / never verified), block
   `data-settings-verify` in `settings-tab.js`. Tests: `models_tests.rs`
   `a_verify_names_a_missing_model_blob_and_its_remedy_and_keeps_the_last_result`,
@@ -616,13 +616,13 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `change_server_settings` (revision of the file text, `write_atomic`, apply, audit
   `ConfigSet {key, value}` per changed key). Route `admin_api_config.rs` (`GET|PUT config`,
   `{"set": {key: value|null}, "revision"?}`, answer + `changed`/`applied`/`rewritten`,
-  `mcpExposeNew` from `mcp.toml`); `GET /api/admin/server` `restartPending`; console `config
+  `mcp_expose_new` from `mcp.toml`); `GET /api/admin/server` `restart_pending`; console `config
   get [KEY]|set KEY VALUE|unset KEY` (`DbCommand::ConfigGet/ConfigSet`, text in
   `console/settings.rs`) and `config check [FILE]` (local parse), `status` row "restart
   pending"; `init --config FILE --set KEY=VALUE` (`ServerDir::init_configured`, refused on an
   existing directory). `[defaults] auto_load`/`read_only` (new): copied at create and import
   (`CreateSpec::auto_load/read_only` are `Option`: `None` = the default; console
-  `--no-auto-load`/`--no-read-only`; listing `newDatabases`; settings view `serverDefaults`).
+  `--no-auto-load`/`--no-read-only`; listing `new_databases`; settings view `server_defaults`).
   UI: the tab is now "Settings" (`settings-tab.js`): picker entries `:defaults` / `:server` first
   (no database name starts with `:`) mount `server-settings-view.js` (model
   `server-settings-api.js`); limits rows `inherited` (badge inherited/override, button
@@ -655,10 +655,10 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `openapi::offline_spec`; `daemon::stop` does not check. Older = `upgrade(dir, &lock, audit)`
   under the server lock BEFORE `load_config`/scan in `serve::start` (`Running::directory_upgrade`,
   start block warning + section "Directory upgrade", `ServerFacts` -> `GET /api/admin/server`
-  `directoryFormat`) and `Admin::open_offline` (`Admin::directory_upgrade`, `console::Outcome::
+  `directory_format`) and `Admin::open_offline` (`Admin::directory_upgrade`, `console::Outcome::
   directory_upgrade`, `main.rs` `note_upgrade` = `console::upgrade_note` on stderr). The server
   backup restore (`server_backup::archive_files`): after the integrity/manifest checks (manifest
-  `directoryFormat`, serde default 1; newer or older than MIN refused even with
+  `directory_format`, serde default 1; newer or older than MIN refused even with
   `--force-version`, help: an intermediate release), the archive's small entries become a
   `FileSet` (sidecar `databases/<n>/backup.toml` as `backups/<n>/from-server-backup.toml`), the
   SAME `run_steps`, THEN the current parsers and the writes (the migrated `database.toml`
@@ -758,7 +758,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   string, card or licence = other blob bytes) -> the same import, which the engine plans as
   `ImportPlan::Restore` (definition rewritten under its name); another identity never resolves
   (S2, tests `a_download_*` in `models_tests.rs`); then adopt. `copied_blobs` feeds
-  the listing's `linkWarning`. S1 model download (`model_download.rs`, private: `Downloads` on the
+  the listing's `link_warning`. S1 model download (`model_download.rs`, private: `Downloads` on the
   loader = ONE download slot, a leaf mutex; `DownloadStatus` running|done|failed|cancelled,
   progress from the engine's `DownloadEvent`s, `ReportFacts` of `ModelDownloadReport`;
   `ENDPOINT_ENV` `GRAPHERSAL_HF_ENDPOINT` / `TOKEN_ENV` `HF_TOKEN` read from the server's
@@ -770,7 +770,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `finish_add` (shared with `model_add`: scan, `resolve_waiting`); audited
   `ModelDownloadStarted`/`ModelDownloaded`/`ModelDownloadFailed`; `Loader::shutdown` cancels a
   running one (waits up to 10 s); routes `GET|POST models/download`, `POST
-  models/download/cancel` (body `{"repo", "modelRevision"?}`: not `revision`, the API's
+  models/download/cancel` (body `{"repo", "model_revision"?}`: not `revision`, the API's
   optimistic-concurrency word; `admin_api::download_json`; `DELETE models/download...` is 405,
   not a model removal), console `models download REPO [--revision R]` / `models download
   --cancel` (`DbCommand::ModelsDownload*`; through a server `console::wait_for_download` polls
@@ -842,7 +842,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   (grant|base|MCP read-only), flag}`: `profile_for(route, real)`; a read-only flag keeps the
   tools; `Directory::host` = its context + profile), whose guidance `mcp_guidance` adds. Admin: `Admin::mcp_profile_set(name|None, Some|None)` in `ops_mcp.rs` (audited
   `McpProfileSet`), `Admin::loaded_context`; routes in `admin_api_mcp.rs` (`mcp/builtin`,
-  `mcp/profile`, `mcp/databases/<n>/profile`, `mcp/preview`; the MCP state's `defaultProfile`
+  `mcp/profile`, `mcp/databases/<n>/profile`, `mcp/preview`; the MCP state's `default_profile`
   and rows' `profile`); console `mcp profile show|set FILE|clear|preview [NAME] [--read]`
   (`DbCommand::McpProfile*`, `render_profile*`, `render_preview`); UI `mcp-profile-editor.js`
   over `mcp-profile-api.js` (form <-> profile writes only what differs from the built-in texts;
@@ -869,7 +869,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   graphersal-mcp `unknown tool` error -> the available tools appended; `list_graphs` ->
   `"hasInstructions": true` (entries rebuilt in graphersal-mcp's key order, `ordered`). `Shown`
   lives in `McpControl::shown()` (in memory, `MAX_SESSIONS` 4096, a `DELETE /mcp` forgets).
-  Preview: `admin_api_mcp::directory_block` (`directoryBlock` of `POST mcp/preview` with a name),
+  Preview: `admin_api_mcp::directory_block` (`directory_block` of `POST mcp/preview` with a name),
   console `render_preview` section "On /mcp", UI `previewBody`/`directoryBlockOf`/
   `previewDatabases` (`mcp-profile-api.js`). Tests: `mcp_guidance::tests`,
   `router_access_tests.rs` `mcp_directory_*`, `render::tests::mcp_profile_preview_*`,
@@ -886,8 +886,8 @@ cited from tracked files). When this file disagrees with the code, the code wins
   write failure refuses the creation) and from `Admin::alias_set`'s claim closure (new alias only);
   the choice: `Admin::exposing(Option<bool>)` (API body `"mcp"`, upload `?mcp=`, console
   `--mcp`/`--no-mcp`), `CreateSpec::mcp` for create, else `expose_new`; answers carry
-  `mcpExposed` (`admin_api::with_mcp`); `Admin::mcp_set_expose_new` (audited `McpExposeNewSet`),
-  `PUT mcp {"enabled"?, "exposeNew"?}`, console `mcp expose-new on|off`, UI MCP-tab checkbox +
+  `mcp_exposed` (`admin_api::with_mcp`); `Admin::mcp_set_expose_new` (audited `McpExposeNewSet`),
+  `PUT mcp {"enabled"?, "expose_new"?}`, console `mcp expose-new on|off`, UI MCP-tab checkbox +
   "Expose through MCP" in create/clone/new alias/import forms; tests
   `server_tests.rs` `a_new_server_has_mcp_off_and_new_names_are_hidden_from_mcp`,
   `an_older_server_directory_keeps_its_mcp_exposure`, `ui/tests/mcp-defaults.test.mjs`; `McpControl` = `RwLock` held across
@@ -980,7 +980,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   jobs outside the backup root -> `Imported::jobs_outside` (`JobOutside`), notes, answer
   `import.jobsOutside`; rebase = backup jobs rewritten to `<root>/<db>/<job>` in one unit
   (payload kept, path + file effects replaced); import option `--rebase-jobs` /
-  `rebaseJobs`; tests at the end of `ops_import_tests.rs`). `loader::note_text` replaces the
+  `rebase_jobs`; tests at the end of `ops_import_tests.rs`). `loader::note_text` replaces the
   engine's `graphersal store models default` hint with the server's command.
 - Model attach (0.3.3): `ops_model_attach.rs` (`Admin::attach_model(name, repo, make_default)` ->
   `ModelAttached`: the default model's rules (`ops_model_default::default_refusal(entry, doing)`);
@@ -994,7 +994,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   (`with_models`, `with_default_model`; checked before building: layer/base 400, unknown 404;
   `attach_at_create` on the build in `tmp/` before commit); `models::unpack` leaves out a
   `LICENSE` of `license_text = "template"` so a re-import gives the SAME blob as `models/`;
-  `POST databases/<n>/models {"repo", "default"?}`, create body `models`/`defaultModel`; console
+  `POST databases/<n>/models {"repo", "default"?}`, create body `models`/`default_model`; console
   `models attach NAME REPO [--default]` (`DbCommand::ModelsAttach`), `db create --model REPO
   (repeatable, collected in `main.rs` `db_command`) --default-model REPO`; UI "Add model…"
   (`attachModelAction`, `attachModelChoices`, `sharedModelRepos`), the create form's models,
@@ -1159,6 +1159,17 @@ mdbook build book                            # the book (book/CLAUDE.md); must b
   fixtures (`tests/data/v0.3.2/srv` upgrade and `server-backup.zip` restore, same migrated
   files: `src/dir_format_fixture_tests.rs`); a new server file joins `SERVER_FILES`; tests stay
   static (they copy the fixtures, never download or run another binary).
+- Wire names (0.5.0, "fix /api/v1 in place"): every field and query parameter the server makes
+  is snake_case; instants are RFC 3339 UTC text with `Z` (`database::utc_text_ms`,
+  `wire::instant`), durations whole numbers named `_ms`. A struct shared with a server-directory
+  file (recovery report, last verify, verify facts, upgrade record, backup manifest) keeps its
+  camelCase disk format: its answer goes through `wire::snake_keys` (also turns `*AtMs` into
+  RFC 3339 `*_at`). Kept until the next engine minor (the engine's playground reads them): root
+  info `uiProfile`, `apiPaths`, `uploadBytes`, the 401 `login`; engine-made parts (the root
+  info's `mcp` status, mount answers, MCP protocol members) are not the server's. Tests:
+  `router_access_tests.rs` `no_camel_case_key_in_any_public_answer` (walks every admin GET; add
+  a new GET route there), `openapi_tests.rs` `server_descriptions_use_snake_case`. The console
+  reads a 0.4 server's answers through `console::remote_json`.
 - Tokens and session ids: only hashes at rest, never logged (`Secret`'s `Debug` is redacted;
   audit events show `token_last4` only).
 - Access is enforced by the router (B3, module docs of `router.rs`): authentication right after
@@ -1173,7 +1184,7 @@ mdbook build book                            # the book (book/CLAUDE.md); must b
   HttpOnly; SameSite=Strict; Path=/`, `; Secure` with `public_scheme = "https"`;
   `router::Modes`) and `POST /api/ui/logout` (and their deprecated `/api/login`/`/api/logout`)
   run before authentication; root `/api/info` minimal for anonymous (`server`, `protocol`,
-  `dev`, `experimental`, `uiProfile`, `principal`, `login`), `principal` for everyone; the UI
+  `dev`, `uiProfile`, `principal`, `login`, and `version`/`engine_version` unless `[http] show_version_to_anonymous = false`), `principal` for everyone; the UI
   files at `/` and `/server-ui/` are public. The console sends the run's operator token
   (`client::request(address, token, ..)`). Tests: `router_access_tests.rs`; the HTTP tests go
   as the admin through `test_support::operator_token(address)` (unit) and `operator_token` /

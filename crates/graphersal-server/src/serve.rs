@@ -720,7 +720,7 @@ impl Running {
 
     /// The unclean shutdown of the last server found at this start (round 3 B-CRASH,
     /// [`crate::recovery`]): the databases being checked; `None` when it stopped cleanly. The
-    /// checks run in the background: `GET /api/admin/server` (`uncleanShutdown`) and
+    /// checks run in the background: `GET /api/admin/server` (`unclean_shutdown`) and
     /// `recovery.json` have their results.
     pub fn unclean_shutdown(&self) -> Option<&crate::recovery::UncleanShutdown> {
         self.unclean.as_ref()
