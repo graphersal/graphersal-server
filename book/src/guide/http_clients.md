@@ -227,6 +227,16 @@ API below `/db/<name>/` are the engine's and keep their own form.
   false, "errors": [{"field", "message", "help"?}]}` for refused input, and a failing script
   is `200` with `execution.error`: check `ok` / `execution.error`, not only the status.
 
+## Closing the connection cancels the query
+
+A query, a GQL or Gremlin text or a saved query of a database (below `/db/<name>/`) stops when
+its client goes away: close the socket (HTTP/1.1) or reset the stream (HTTP/2) and the server
+cancels every run the request started; a write in it is rolled back like any cancelled run (the
+answer, which nobody reads, is the engine's `6001`). Cancelling a run on purpose from another
+connection is still the database's cancel operation. A request whose answer was produced is not
+affected: closing the connection afterwards cancels nothing. Admin jobs (an import, a backup)
+are not cancelled by a closed connection.
+
 ## Revisions
 
 Shared objects carry a `revision` (users and grants, aliases, each database's settings, the MCP

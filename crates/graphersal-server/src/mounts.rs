@@ -102,7 +102,11 @@ pub(crate) fn forward<'b>(request: &'b mut Request<'_>, url: &str, real: &str) -
     let method = request.method().clone();
     let length = request.body_length();
     let headers = forwarded_headers(request, real);
+    let disconnect = request.disconnect().cloned();
     let mut forwarded = Request::new(method, url, request.body()).with_body_length(length);
+    if let Some(disconnect) = disconnect {
+        forwarded = forwarded.with_disconnect(disconnect);
+    }
     for (name, value) in &headers {
         forwarded = forwarded.with_header(name, value);
     }
@@ -119,6 +123,9 @@ pub(crate) fn forward_with_body<'b>(
 ) -> Request<'b> {
     let mut forwarded =
         Request::new(request.method().clone(), url, body).with_body_length(Some(body.len()));
+    if let Some(disconnect) = request.disconnect() {
+        forwarded = forwarded.with_disconnect(disconnect.clone());
+    }
     for (name, value) in &forwarded_headers(request, real) {
         forwarded = forwarded.with_header(name, value);
     }

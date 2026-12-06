@@ -80,7 +80,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
-use graphersal_serve::{Exposure, HostCheck, Method};
+use graphersal_serve::{Disconnect, Exposure, HostCheck, Method};
 use hyper::body::{Body, Bytes, Frame, Incoming, SizeHint};
 use hyper::header::{CONNECTION, CONTENT_LENGTH, EXPECT, HeaderName, HeaderValue};
 use hyper::server::conn::{http1, http2};
@@ -1223,7 +1223,15 @@ async fn respond(
     let version = request.version();
     let handle = Handle::current();
     let blocking = handle.clone();
-    let reply = tokio::task::spawn_blocking(move || answer(&shared, request, blocking)).await;
+    // The client is gone when hyper drops this future (HTTP/1 close, HTTP/2 RST_STREAM): the
+    // guard fires the signal and every run the request started is cancelled (a write in it is
+    // rolled back). Disarmed once the reply exists. Admin jobs carry no engine run, so
+    // nothing of them is cancelled.
+    let disconnect = Disconnect::new();
+    let mut guard = DisconnectGuard(Some(disconnect.clone()));
+    let reply =
+        tokio::task::spawn_blocking(move || answer(&shared, request, blocking, disconnect)).await;
+    guard.disarm();
     let reply = match reply {
         Ok(reply) => reply,
         Err(err) => {
@@ -1260,8 +1268,32 @@ async fn respond(
     Ok(response)
 }
 
+/// Fires its [`Disconnect`] when dropped while armed: the request future was dropped before the
+/// reply was produced, so the client is gone.
+struct DisconnectGuard(Option<Disconnect>);
+
+impl DisconnectGuard {
+    /// The reply exists: dropping the guard now signals nothing.
+    fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for DisconnectGuard {
+    fn drop(&mut self) {
+        if let Some(disconnect) = self.0.take() {
+            disconnect.signal();
+        }
+    }
+}
+
 /// The blocking part of a request: the limits, the router, the unread body.
-fn answer(shared: &Shared, request: hyper::Request<Incoming>, handle: Handle) -> Reply {
+fn answer(
+    shared: &Shared,
+    request: hyper::Request<Incoming>,
+    handle: Handle,
+    disconnect: Disconnect,
+) -> Reply {
     let (parts, body) = request.into_parts();
     let mut headers = header_list(&parts.headers);
     // HTTP/2 names the host in `:authority`, not `Host`: the Host check reads it as `Host`.
@@ -1312,7 +1344,8 @@ fn answer(shared: &Shared, request: hyper::Request<Incoming>, handle: Handle) ->
     }
     let answer = {
         let mut converted = graphersal_serve::Request::new(method, &url, &mut reader)
-            .with_body_length(declared.and_then(|len| usize::try_from(len).ok()));
+            .with_body_length(declared.and_then(|len| usize::try_from(len).ok()))
+            .with_disconnect(disconnect);
         for (name, value) in &headers {
             converted = converted.with_header(name, value);
         }
