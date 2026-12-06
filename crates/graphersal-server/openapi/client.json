@@ -776,10 +776,6 @@
             "description": "Not sent by the server's own errors.",
             "type": "string"
           },
-          "login": {
-            "description": "A `401` only: the login page (`/`), also in `details.login`. Kept for the engine's playground until the next engine minor; read `details.login`.",
-            "type": "string"
-          },
           "retryable": {
             "description": "Whether the same request can succeed later; a retryable `503` also sends `Retry-After: 1`.",
             "type": "boolean"
