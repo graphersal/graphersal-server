@@ -292,17 +292,15 @@ AUTH= req GET /api/v1/admin/databases -H "Cookie: $COOKIE"
 expect_status 401
 ok
 
-STEP="api v1: versioned paths, deprecated aliases, the two descriptions"
+STEP="api v1: versioned paths, removed aliases, the two descriptions"
 req GET /api/v1/admin/databases
 expect_status 200
 [ -z "$(header Deprecation)" ] || fail "a v1 answer says Deprecation: $(header Deprecation)"
-req GET /api/v1/admin/databases
-expect_status 200
-[ "$(header Deprecation)" = "@1796169600" ] || fail "the alias's Deprecation: $(header Deprecation)"
-case "$(header Link)" in
-  "</api/v1/admin/databases>; rel=\"successor-version\", </openapi.json>; rel=\"deprecation\"; type=\"application/json\"") ;;
-  *) fail "the alias's Link: $(header Link)" ;;
-esac
+# the unversioned alias was removed in 0.5.0: 404 endpoint_moved (code 9), naming the versioned path
+req GET /api/admin/databases
+expect_status 404
+expect_json code 9
+expect_json details.served_at /api/v1/admin/databases
 req GET /api/v1/info
 expect_status 200
 expect_json apiPaths.v1 /api/v1
@@ -362,7 +360,7 @@ REV=$(jget revision)
 jreq PUT /api/v1/admin/config '{"set": {"limits.upload_bytes": 3221225472, "limits.max_connections": 300}}' -H "If-Match: \"$REV\""
 expect_status 200
 expect_json applied '["limits.upload_bytes"]'
-expect_json restartPending '["limits.max_connections"]'
+expect_json restart_pending '["limits.max_connections"]'
 req GET /api/info
 expect_json uploadBytes 3221225472
 "$BIN" config get limits.max_connections --dir "$DIR" >"$WORK/config.out" 2>&1 ||
@@ -371,7 +369,7 @@ grep -q "restart pending" "$WORK/config.out" || fail "config get: $(cat "$WORK/c
 "$BIN" config unset limits.max_connections --dir "$DIR" >"$WORK/config.out" 2>&1 ||
   fail "config unset: $(cat "$WORK/config.out")"
 req GET /api/v1/admin/config
-expect_json restartPending '[]'
+expect_json restart_pending '[]'
 ok
 
 STEP="create plain, base and layer"
@@ -601,7 +599,7 @@ jreq PUT /api/v1/admin/databases/acme/settings '{"limits": {"max_operations": -1
 expect_status 400
 jreq PUT /api/v1/admin/databases/acme/settings '{"limits": {"max_operations": 1000}}'
 expect_status 200
-expect_json limits.reloadNeeded false
+expect_json limits.reload_needed false
 HEAVY='let n = 0; while n < 20000 { n += 1; } n'
 jreq POST /db/acme/api/execute "$(python3 -I -c 'import json,sys; print(json.dumps({"script": sys.argv[1]}))' "$HEAVY")"
 [ "$(jget ok)" = false ] || fail "the limit did not apply at once: $(head -c 400 "$BODY")"
@@ -619,28 +617,28 @@ expect_body_contains "every-commit"
 jreq PUT /api/v1/admin/databases/acme/settings '{"durability": "interval-1000"}'
 expect_status 200
 expect_json durability.value interval-1000
-expect_json durability.inEffect every-commit
-expect_json durability.reloadNeeded true
+expect_json durability.in_effect every-commit
+expect_json durability.reload_needed true
 req POST /api/v1/admin/databases/acme/unload
 expect_status 200
 load acme
 req GET /api/ui/admin/databases/acme/settings
 expect_status 200
-expect_json durability.inEffect interval-1000
-expect_json durability.reloadNeeded false
+expect_json durability.in_effect interval-1000
+expect_json durability.reload_needed false
 execute acme 'g.v().has_label("person").count().next()'
 [ "$RESULT" = 1 ] || fail "acme counts $RESULT after the reload"
 jreq PUT /api/v1/admin/databases/product/settings '{"durability": "os"}'
 expect_status 409
 jreq PUT /api/v1/admin/databases/acme/settings '{"durability": "every-commit"}'
 expect_status 200
-expect_json durability.reloadNeeded true
+expect_json durability.reload_needed true
 ok
 
 STEP="run administration (list and stop another client's query)"
 req GET /api/v1/admin/runs
 expect_status 200
-expect_json textHeadChars 200
+expect_json text_head_chars 200
 req GET /db/acme/api/v1/admin/runs
 expect_status 404
 # A page's endless query, in the background; the admin sees it and stops it.

@@ -51,7 +51,7 @@ test('the confirmation names what is lost and what is kept', () => {
 
 test('the outcome toast: counts, history, in place', () => {
   const answer = {
-    name: 'scratch', base: 'world', inPlace: true,
+    name: 'scratch', base: 'world', in_place: true,
     discarded: { added: { vertices: 2, edges: 1 }, modified: { vertices: 1, edges: 0 }, removed: { vertices: 0, edges: 1 } },
   };
   const text = outcomeText('resetLayer', 'scratch', answer);

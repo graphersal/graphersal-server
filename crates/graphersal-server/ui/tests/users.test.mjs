@@ -31,8 +31,8 @@ async function mockServer() {
   const userJson = (name) => {
     const u = users[name];
     return {
-      name, roles: u.roles, admin: u.roles.includes('admin'), hasToken: !!u.token,
-      tokenLast4: u.token ? u.token.slice(-4) : null,
+      name, roles: u.roles, admin: u.roles.includes('admin'), has_token: !!u.token,
+      token_last4: u.token ? u.token.slice(-4) : null,
       grants: grants.filter((g) => g.subject === `user:${name}`).map((g) => ({ database: g.database, level: g.level })),
     };
   };
@@ -49,7 +49,7 @@ async function mockServer() {
     };
     const body = raw ? JSON.parse(raw) : null;
     const parts = url.pathname.replace(/^\/api\/v1\/admin\//, '').split('/').map(decodeURIComponent);
-    const lastAdmin = (name) => send(409, { error: `'${name}' is the last admin`, help: LAST_ADMIN_HELP });
+    const lastAdmin = (name) => send(409, { detail: `'${name}' is the last admin`, help: LAST_ADMIN_HELP });
     const isLast = (name) => users[name].roles.includes('admin') && users[name].token && usable() <= 1;
     if (parts[0] === 'users') {
       const name = parts[1];
@@ -57,26 +57,26 @@ async function mockServer() {
         return send(200, { users: Object.keys(users).sort().map(userJson), grants });
       }
       if (parts.length === 1 && req.method === 'POST') {
-        if (users[body.name]) return send(409, { error: `a user '${body.name}' exists` });
+        if (users[body.name]) return send(409, { detail: `a user '${body.name}' exists` });
         users[body.name] = { roles: body.admin ? ['admin'] : [], token: newToken() };
         return send(201, { ...userJson(body.name), token: users[body.name].token });
       }
-      if (!users[name]) return send(404, { error: `no user '${name}'`, help: 'GET /api/v1/admin/users lists the users' });
+      if (!users[name]) return send(404, { detail: `no user '${name}'`, help: 'GET /api/v1/admin/users lists the users' });
       if (parts.length === 2 && req.method === 'DELETE') {
         if (isLast(name)) return lastAdmin(name);
         const before = grants.length;
         grants = grants.filter((g) => g.subject !== `user:${name}`);
         delete users[name];
-        return send(200, { name, removed: true, grantsRemoved: before - grants.length, mcpSessionsEnded: 1 });
+        return send(200, { name, removed: true, grants_removed: before - grants.length, mcp_sessions_ended: 1 });
       }
       if (parts[2] === 'token' && req.method === 'POST') {
         users[name].token = newToken();
-        return send(200, { ...userJson(name), token: users[name].token, mcpSessionsEnded: 0 });
+        return send(200, { ...userJson(name), token: users[name].token, mcp_sessions_ended: 0 });
       }
       if (parts[2] === 'token' && req.method === 'DELETE') {
         if (isLast(name)) return lastAdmin(name);
         users[name].token = null;
-        return send(200, { ...userJson(name), mcpSessionsEnded: 2 });
+        return send(200, { ...userJson(name), mcp_sessions_ended: 2 });
       }
       if (parts[2] === 'admin' && req.method === 'PUT') {
         if (!body.admin && isLast(name)) return lastAdmin(name);
@@ -86,7 +86,7 @@ async function mockServer() {
     }
     if (parts[0] === 'grants' && parts.length === 1 && req.method === 'POST') {
       const keys = Object.keys(body).sort().join(',');
-      if (keys !== 'database,level,subject') return send(400, { error: 'invalid body' });
+      if (keys !== 'database,level,subject') return send(400, { detail: 'invalid body' });
       grants = grants.filter((g) => !(g.subject === body.subject && g.database === body.database));
       grants.push(body);
       return send(200, body);
@@ -97,7 +97,7 @@ async function mockServer() {
       grants = grants.filter((g) => !(g.subject === subject && g.database === database));
       return send(200, { subject, database, revoked: grants.length < before });
     }
-    return send(404, { error: 'unknown admin endpoint' });
+    return send(404, { detail: 'unknown admin endpoint' });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}/`;
@@ -124,8 +124,8 @@ test('rows: the token as …last4, grants sorted with anonymous first', () => {
   assert.equal(tokenText({ hasToken: false, tokenLast4: 'a1b2' }), 'none');
   assert.throws(() => userRows({}), /no user list/);
   const rows = userRows({ users: [
-    { name: 'zed', roles: ['admin'], hasToken: false, tokenLast4: null, grants: [] },
-    { name: 'bob', roles: [], admin: false, hasToken: true, tokenLast4: 'c3d4', grants: [{ database: 'acme', level: 'read' }, { database: 'x', level: 'none' }] },
+    { name: 'zed', roles: ['admin'], has_token: false, token_last4: null, grants: [] },
+    { name: 'bob', roles: [], admin: false, has_token: true, token_last4: 'c3d4', grants: [{ database: 'acme', level: 'read' }, { database: 'x', level: 'none' }] },
     { roles: [] },
   ] });
   assert.deepEqual(rows.map((u) => [u.name, u.admin, u.tokenText]), [['bob', false, '…c3d4'], ['zed', true, 'none']]);
@@ -186,9 +186,9 @@ test('texts', () => {
   assert.equal(userConfirmText('revokeGrant', 'anonymous', '*'), 'Revoke the grant of everyone (anonymous) on every database?');
   assert.equal(userConfirmText('setAdmin', 'bob'), null);
   assert.match(userOutcomeText('addUser', 'carol', { name: 'carol', admin: true }), /\(admin\).*shown only once/);
-  assert.equal(userOutcomeText('newToken', 'bob', { name: 'bob', mcpSessionsEnded: 1 }), '"bob" has a new token; 1 MCP session ended. Copy it now: it is shown only once.');
-  assert.equal(userOutcomeText('revokeToken', 'bob', { name: 'bob', mcpSessionsEnded: 2 }), '"bob" has no token now; 2 MCP sessions ended.');
-  assert.equal(userOutcomeText('removeUser', 'bob', { name: 'bob', grantsRemoved: 2, mcpSessionsEnded: 0 }), 'Removed the user "bob" and 2 grants.');
+  assert.equal(userOutcomeText('newToken', 'bob', { name: 'bob', mcp_sessions_ended: 1 }), '"bob" has a new token; 1 MCP session ended. Copy it now: it is shown only once.');
+  assert.equal(userOutcomeText('revokeToken', 'bob', { name: 'bob', mcp_sessions_ended: 2 }), '"bob" has no token now; 2 MCP sessions ended.');
+  assert.equal(userOutcomeText('removeUser', 'bob', { name: 'bob', grants_removed: 2, mcp_sessions_ended: 0 }), 'Removed the user "bob" and 2 grants.');
   assert.equal(userOutcomeText('setAdmin', 'bob', { name: 'bob', admin: false }), '"bob" is no longer an admin.');
   assert.equal(userOutcomeText('grant', 'x', { subject: 'anonymous', database: 'demo', level: 'read' }), 'everyone (anonymous) can read "demo".');
   assert.equal(userOutcomeText('revokeGrant', 'x', { subject: 'user:bob', database: 'acme', revoked: false }), 'bob had no grant on "acme".');
@@ -263,7 +263,7 @@ test('grants on aliases: every grant table marks an alias with its target, a rea
     ['user:bob', 'acme', 'database', null],
     ['user:bob', 'prod → prod-2026-11 (alias)', 'alias', 'prod-2026-11'],
   ]);
-  const [bob] = userRows({ users: [{ name: 'bob', roles: [], hasToken: true, tokenLast4: 'c3d4', grants: [
+  const [bob] = userRows({ users: [{ name: 'bob', roles: [], has_token: true, token_last4: 'c3d4', grants: [
     { database: 'prod', level: 'read', kind: 'alias', target: 'prod-2026-11' },
   ] }] });
   assert.deepEqual(bob.grants, [{ database: 'prod', level: 'read', kind: 'alias', target: 'prod-2026-11', databaseText: 'prod → prod-2026-11 (alias)' }]);

@@ -16,13 +16,13 @@ const based = (request, revision) => (typeof revision === 'string' && revision ?
 
 /**
  * The requests: `view()` (every key of server.toml), `change(set, revision?)` (`set`: key ->
- * value or null = back to its default; a stale revision is refused, 409) and
+ * value or null = back to its default; a stale revision is refused, 412) and
  * `exposeNew(on, revision?)` (the MCP default of new names, kept in mcp.toml).
  */
 export const configRequest = Object.freeze({
   view: () => ({ method: 'GET', path: 'api/admin/config' }),
   change: (set, revision) => based({ method: 'PUT', path: 'api/admin/config', body: { set } }, revision),
-  exposeNew: (on, revision) => based({ method: 'PUT', path: 'api/admin/mcp', body: { exposeNew: !!on } }, revision),
+  exposeNew: (on, revision) => based({ method: 'PUT', path: 'api/admin/mcp', body: { expose_new: !!on } }, revision),
 });
 
 /** A client over `sendAdmin`'s options: one method per request of `configRequest`. */
@@ -120,7 +120,7 @@ export function settingRows(answer = {}) {
         appliesTone: APPLIES[applies].tone,
         appliesTitle: APPLIES[applies].title,
         running: r.running === undefined ? null : r.running,
-        runningSource: str(r.runningSource),
+        runningSource: str(r.running_source),
         pending: r.pending === true,
         help: str(r.help),
         text: set ? valueText(r.key, value) : `${valueText(r.key, r.default === undefined ? null : r.default)} (default)`,
@@ -215,7 +215,7 @@ function isDurability(t) {
 export const changeSet = (key, value) => ({ [key]: value === undefined ? null : value });
 
 /** The keys waiting for a restart in an answer (`restartPending`). */
-export const pendingKeys = (answer = {}) => arr(answer.restartPending).filter((k) => typeof k === 'string');
+export const pendingKeys = (answer = {}) => arr(answer.restart_pending).filter((k) => typeof k === 'string');
 
 /** The restart-pending note of an answer: `''` when nothing waits. */
 export function pendingText(answer = {}) {
@@ -258,8 +258,8 @@ export function newDatabaseText(defaults, part = 'flags') {
     return `A new database starts with the server default: ${str(d.durability) || 'every-commit'}.`;
   }
   if (part === 'store') {
-    const chunk = typeof d.chunkBytes === 'number' ? `${d.chunkBytes} bytes` : 'the default';
-    return `A new database gets the server defaults: chunk size ${chunk}, damage policy ${str(d.damagePolicy) || 'maintenance'}.`;
+    const chunk = typeof d.chunk_bytes === 'number' ? `${d.chunk_bytes} bytes` : 'the default';
+    return `A new database gets the server defaults: chunk size ${chunk}, damage policy ${str(d.damage_policy) || 'maintenance'}.`;
   }
-  return `A new database starts with the server defaults: auto-load ${onOff(d.autoLoad)}, read-only ${onOff(d.readOnly)}, ${d.mcpExposeNew === true ? 'offered' : 'not offered'} to MCP.`;
+  return `A new database starts with the server defaults: auto-load ${onOff(d.auto_load)}, read-only ${onOff(d.read_only)}, ${d.mcp_expose_new === true ? 'offered' : 'not offered'} to MCP.`;
 }

@@ -38,14 +38,14 @@ async function mockServer() {
     };
     if (url.pathname === '/api/v1/admin/imports' && req.method === 'GET') return send(200, LISTING);
     if (url.pathname === '/api/v1/admin/import' && req.method === 'POST') {
-      if (!!body.inbox === !!body.path) return send(400, { error: 'import: name the source with either "path" or "inbox", not both' });
-      if (body.inbox.startsWith('.') || /[/\\]/.test(body.inbox)) return send(400, { error: `'imports/${body.inbox}': the name holds a path separator` });
+      if (!!body.inbox === !!body.path) return send(400, { detail: 'import: name the source with either "path" or "inbox", not both' });
+      if (body.inbox.startsWith('.') || /[/\\]/.test(body.inbox)) return send(400, { detail: `'imports/${body.inbox}': the name holds a path separator` });
       if (!LISTING.imports.some((e) => e.name === body.inbox)) {
-        return send(404, { error: `the import source ${DIR}/${body.inbox} does not exist`, help: 'GET /api/v1/admin/imports lists the import inbox' });
+        return send(404, { detail: `the import source ${DIR}/${body.inbox} does not exist`, help: 'GET /api/v1/admin/imports lists the import inbox' });
       }
-      return send(201, { name: body.name, state: 'unloaded', kind: 'plain', role: 'normal', import: { format: 'graphson', modelsMissing: [], modelsResolved: [], skipped: 0, notes: [] } });
+      return send(201, { name: body.name, state: 'unloaded', kind: 'plain', role: 'normal', import: { format: 'graphson', models_missing: [], models_resolved: [], skipped: 0, notes: [] } });
     }
-    return send(404, { error: 'unknown endpoint' });
+    return send(404, { detail: 'unknown endpoint' });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}/`;

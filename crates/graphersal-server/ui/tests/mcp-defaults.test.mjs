@@ -16,11 +16,11 @@ const src = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8
 
 test('the server-wide default: its request with the revision, its value, its help', () => {
   assert.deepEqual(mcpRequest.setExposeNew(true, 'r1'), {
-    method: 'PUT', path: 'api/admin/mcp', body: { exposeNew: true }, ifMatch: 'r1',
+    method: 'PUT', path: 'api/admin/mcp', body: { expose_new: true }, ifMatch: 'r1',
   });
-  assert.deepEqual(mcpRequest.setExposeNew(0), { method: 'PUT', path: 'api/admin/mcp', body: { exposeNew: false } });
-  assert.equal(exposeNewOf({ exposeNew: true }), true);
-  assert.equal(exposeNewOf({ exposeNew: false }), false);
+  assert.deepEqual(mcpRequest.setExposeNew(0), { method: 'PUT', path: 'api/admin/mcp', body: { expose_new: false } });
+  assert.equal(exposeNewOf({ expose_new: true }), true);
+  assert.equal(exposeNewOf({ expose_new: false }), false);
   assert.equal(exposeNewOf({}), false, 'missing (an older server): off');
   assert.match(EXPOSE_NEW_HELP, /keep their settings/);
   const tab = src('mcp-tab.js');
@@ -51,11 +51,11 @@ test('a new name is offered to MCP only when the form asks; otherwise nothing is
 });
 
 test('the outcome says whether the new name is offered to MCP', () => {
-  assert.equal(outcomeText('create', 'acme', { mcpExposed: false }),
+  assert.equal(outcomeText('create', 'acme', { mcp_exposed: false }),
     'Created "acme" (unloaded). Not offered to MCP (expose it on the MCP tab).');
-  assert.equal(outcomeText('clone', 'b', { mcpExposed: true }), 'Cloned into "b" (unloaded). Offered to MCP.');
+  assert.equal(outcomeText('clone', 'b', { mcp_exposed: true }), 'Cloned into "b" (unloaded). Offered to MCP.');
   assert.equal(outcomeText('create', 'acme', {}), 'Created "acme" (unloaded).', 'an answer without it: no text');
-  assert.ok(outcomeText('setAlias', 'cur', { alias: 'cur', target: 'a', mcpExposed: false }).endsWith('Not offered to MCP (expose it on the MCP tab).'));
+  assert.ok(outcomeText('setAlias', 'cur', { alias: 'cur', target: 'a', mcp_exposed: false }).endsWith('Not offered to MCP (expose it on the MCP tab).'));
 });
 
 test('the forms carry the checkbox: create, clone, a NEW alias (not a flip), import', () => {

@@ -37,7 +37,7 @@ export const serverState = reactive({ restartPending: [], read: false });
 export async function readServerState() {
   try {
     const answer = await sendAdmin({ base: ROOT, fetch: (...a) => globalThis.fetch(...a), headers }, { method: 'GET', path: 'api/admin/config' });
-    serverState.restartPending = Array.isArray(answer.restartPending) ? answer.restartPending.filter((k) => typeof k === 'string') : [];
+    serverState.restartPending = Array.isArray(answer.restart_pending) ? answer.restart_pending.filter((k) => typeof k === 'string') : [];
   } catch {
     serverState.restartPending = [];
   } finally {

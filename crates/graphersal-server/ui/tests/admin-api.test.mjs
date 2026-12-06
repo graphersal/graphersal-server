@@ -17,8 +17,8 @@ import { databaseRows, fetchDatabases } from '../databases.js';
 // ------------------------------------------------------------------ the mock server
 
 const ALLOWED = {
-  create: ['name', 'kind', 'role', 'base', 'schema', 'description', 'autoLoad', 'readOnly'],
-  clone: ['name'], readOnly: ['readOnly'], autoLoad: ['autoLoad'], alias: ['target'], rename: ['name'],
+  create: ['name', 'kind', 'role', 'base', 'schema', 'description', 'auto_load', 'read_only'],
+  clone: ['name'], readOnly: ['read_only'], autoLoad: ['auto_load'], alias: ['target'], rename: ['name'],
 };
 
 /**
@@ -33,10 +33,10 @@ async function mockAdmin({ loadPolls = 2, loadEnds = 'loaded' } = {}) {
   const log = [];
   const entry = (name) => ({ name, ...dbs.get(name) });
   const add = (name, fields) => dbs.set(name, {
-    state: 'unloaded', kind: 'plain', role: 'normal', readOnly: false, autoLoad: false, description: '', ...fields,
+    state: 'unloaded', kind: 'plain', role: 'normal', read_only: false, auto_load: false, description: '', ...fields,
   });
   add('acme', { state: 'loaded', description: 'CRM' });
-  add('shared', { role: 'base', readOnly: true });
+  add('shared', { role: 'base', read_only: true });
   add('broken', { state: 'failed', reason: 'database.toml: bad file' });
 
   const server = http.createServer(async (req, res) => {
@@ -47,40 +47,40 @@ async function mockAdmin({ loadPolls = 2, loadEnds = 'loaded' } = {}) {
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(body));
     };
-    if (req.headers.authorization !== 'Bearer t') return send(401, { error: 'a token is required' });
+    if (req.headers.authorization !== 'Bearer t') return send(401, { detail: 'a token is required' });
     let body = {};
     if (text) {
-      if (req.headers['content-type'] !== 'application/json') return send(415, { error: 'send JSON' });
+      if (req.headers['content-type'] !== 'application/json') return send(415, { detail: 'send JSON' });
       body = JSON.parse(text);
     }
     const refuseUnknown = (allowed) => {
       const unknown = Object.keys(body).filter((k) => !allowed.includes(k));
       if (unknown.length) {
-        send(400, { error: `unknown field ${unknown[0]}` });
+        send(400, { detail: `unknown field ${unknown[0]}` });
         return true;
       }
       return false;
     };
     const path = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/api\/v1\/admin\//, '');
     const parts = path.split('/');
-    const notFound = (name) => send(404, { error: `no database named "${name}"`, help: 'list them: GET /api/v1/admin/databases' });
+    const notFound = (name) => send(404, { detail: `no database named "${name}"`, help: 'list them: GET /api/v1/admin/databases' });
 
     if (path === 'databases' && req.method === 'GET') {
       const rows = [...dbs.keys()].map(entry);
-      for (const [a, t] of Object.entries(aliases)) rows.push({ ...entry(t), name: a, aliasOf: t });
+      for (const [a, t] of Object.entries(aliases)) rows.push({ ...entry(t), name: a, alias_of: t });
       rows.sort((x, y) => (x.name < y.name ? -1 : 1));
       return send(200, { databases: rows, aliases: { ...aliases }, problems: ['tmp/old: removed debris'] });
     }
     if (path === 'databases' && req.method === 'POST') {
       if (refuseUnknown(ALLOWED.create)) return;
-      if (dbs.has(body.name) || aliases[body.name]) return send(409, { error: `the name "${body.name}" is taken` });
+      if (dbs.has(body.name) || aliases[body.name]) return send(409, { detail: `the name "${body.name}" is taken` });
       const kind = body.kind || (body.base ? 'layer' : 'plain');
       if (kind === 'layer' && (!dbs.has(body.base) || dbs.get(body.base).role !== 'base')) {
-        return send(409, { error: `"${body.base}" is not a base database`, help: 'create the base with role = "base"' });
+        return send(409, { detail: `"${body.base}" is not a base database`, help: 'create the base with role = "base"' });
       }
       const role = body.role || 'normal';
       add(body.name, {
-        kind, role, readOnly: role === 'base' || !!body.readOnly, autoLoad: !!body.autoLoad,
+        kind, role, read_only: role === 'base' || !!body.read_only, auto_load: !!body.auto_load,
         description: body.description || '', ...(body.base ? { base: body.base } : {}),
       });
       return send(201, entry(body.name));
@@ -89,7 +89,7 @@ async function mockAdmin({ loadPolls = 2, loadEnds = 'loaded' } = {}) {
       const name = parts[1];
       const action = parts[2] || '';
       if (req.method === 'GET' && !action) {
-        if (aliases[name]) return send(200, { ...entry(aliases[name]), name, aliasOf: aliases[name] });
+        if (aliases[name]) return send(200, { ...entry(aliases[name]), name, alias_of: aliases[name] });
         if (!dbs.has(name)) return notFound(name);
         if (pending.has(name)) {
           const left = pending.get(name) - 1;
@@ -105,16 +105,16 @@ async function mockAdmin({ loadPolls = 2, loadEnds = 'loaded' } = {}) {
       if (!dbs.has(name)) return notFound(name);
       const d = dbs.get(name);
       if (req.method === 'DELETE' && !action) {
-        if (d.state === 'loaded') return send(409, { error: `"${name}" is loaded`, help: `unload it first: POST /api/v1/admin/databases/${name}/unload` });
+        if (d.state === 'loaded') return send(409, { detail: `"${name}" is loaded`, help: `unload it first: POST /api/v1/admin/databases/${name}/unload` });
         const alias = Object.keys(aliases).find((a) => aliases[a] === name);
-        if (alias) return send(409, { error: `the alias "${alias}" names "${name}"`, help: `remove or flip the alias: DELETE /api/v1/admin/aliases/${alias}` });
+        if (alias) return send(409, { detail: `the alias "${alias}" names "${name}"`, help: `remove or flip the alias: DELETE /api/v1/admin/aliases/${alias}` });
         dbs.delete(name);
         return send(200, { name, trash: `trash/${name}-2026-11-22T10-00-00Z` });
       }
       if (req.method === 'POST' && action === 'clone') {
         if (refuseUnknown(ALLOWED.clone)) return;
-        if (dbs.has(body.name)) return send(409, { error: `the name "${body.name}" is taken` });
-        add(body.name, { kind: d.kind, role: d.role, readOnly: d.readOnly, description: d.description });
+        if (dbs.has(body.name)) return send(409, { detail: `the name "${body.name}" is taken` });
+        add(body.name, { kind: d.kind, role: d.role, read_only: d.read_only, description: d.description });
         return send(201, entry(body.name));
       }
       if (req.method === 'POST' && action === 'load') {
@@ -131,49 +131,49 @@ async function mockAdmin({ loadPolls = 2, loadEnds = 'loaded' } = {}) {
       }
       if (req.method === 'PUT' && action === 'read-only') {
         if (refuseUnknown(ALLOWED.readOnly)) return;
-        if (d.role === 'base' && body.readOnly === false) {
-          return send(409, { error: `"${name}" is a base database and always read-only`, help: 'layers depend on an unchanging base' });
+        if (d.role === 'base' && body.read_only === false) {
+          return send(409, { detail: `"${name}" is a base database and always read-only`, help: 'layers depend on an unchanging base' });
         }
-        d.readOnly = body.readOnly;
+        d.read_only = body.read_only;
         return send(200, entry(name));
       }
       if (req.method === 'PUT' && action === 'auto-load') {
         if (refuseUnknown(ALLOWED.autoLoad)) return;
-        d.autoLoad = body.autoLoad;
+        d.auto_load = body.auto_load;
         return send(200, entry(name));
       }
-      return send(405, { error: 'method not allowed' });
+      return send(405, { detail: 'method not allowed' });
     }
     if (parts[0] === 'aliases' && parts.length === 3 && parts[2] === 'rename') {
       const alias = parts[1];
-      if (req.method !== 'POST') return send(405, { error: 'method not allowed' });
+      if (req.method !== 'POST') return send(405, { detail: 'method not allowed' });
       if (refuseUnknown(ALLOWED.rename)) return;
       if (!aliases[alias]) return notFound(alias);
       if (dbs.has(body.name) || aliases[body.name]) {
-        return send(409, { error: `the name '${body.name}' is taken`, help: 'choose another name: GET /api/v1/admin/databases lists the taken names' });
+        return send(409, { detail: `the name '${body.name}' is taken`, help: 'choose another name: GET /api/v1/admin/databases lists the taken names' });
       }
       const target = aliases[alias];
       delete aliases[alias];
       aliases[body.name] = target;
-      return send(200, { alias: body.name, renamedFrom: alias, target, mcpSessionsMoved: 2 });
+      return send(200, { alias: body.name, renamed_from: alias, target, mcp_sessions_moved: 2 });
     }
     if (parts[0] === 'aliases' && parts.length === 2) {
       const alias = parts[1];
       if (req.method === 'PUT') {
         if (refuseUnknown(ALLOWED.alias)) return;
-        if (dbs.has(alias)) return send(409, { error: `"${alias}" is a database name` });
+        if (dbs.has(alias)) return send(409, { detail: `"${alias}" is a database name` });
         if (!dbs.has(body.target)) return notFound(body.target);
         aliases[alias] = body.target;
         return send(200, { alias, target: body.target });
       }
       if (req.method === 'DELETE') {
-        if (!aliases[alias]) return send(404, { error: `no alias named "${alias}"` });
+        if (!aliases[alias]) return send(404, { detail: `no alias named "${alias}"` });
         delete aliases[alias];
         return send(200, { alias, removed: true });
       }
     }
     if (path === 'aliases' && req.method === 'GET') return send(200, { aliases: { ...aliases } });
-    return send(404, { error: 'no such endpoint' });
+    return send(404, { detail: 'no such endpoint' });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}/`;
@@ -190,8 +190,8 @@ test('adminRequest: the documented method, path and body of every action', () =>
   assert.deepEqual(adminRequest.clone('x', 'y'), { method: 'POST', path: 'api/admin/databases/x/clone', body: { name: 'y' } });
   assert.deepEqual(adminRequest.load('x'), { method: 'POST', path: 'api/admin/databases/x/load' });
   assert.deepEqual(adminRequest.unload('x'), { method: 'POST', path: 'api/admin/databases/x/unload' });
-  assert.deepEqual(adminRequest.readOnly('x', 1), { method: 'PUT', path: 'api/admin/databases/x/read-only', body: { readOnly: true } });
-  assert.deepEqual(adminRequest.autoLoad('x', 0), { method: 'PUT', path: 'api/admin/databases/x/auto-load', body: { autoLoad: false } });
+  assert.deepEqual(adminRequest.readOnly('x', 1), { method: 'PUT', path: 'api/admin/databases/x/read-only', body: { read_only: true } });
+  assert.deepEqual(adminRequest.autoLoad('x', 0), { method: 'PUT', path: 'api/admin/databases/x/auto-load', body: { auto_load: false } });
   assert.deepEqual(adminRequest.aliases(), { method: 'GET', path: 'api/admin/aliases' });
   assert.deepEqual(adminRequest.setAlias('live', 'x'), { method: 'PUT', path: 'api/admin/aliases/live', body: { target: 'x' } });
   assert.deepEqual(adminRequest.removeAlias('live'), { method: 'DELETE', path: 'api/admin/aliases/live' });
@@ -199,8 +199,8 @@ test('adminRequest: the documented method, path and body of every action', () =>
   for (const build of Object.values(adminRequest)) assert.doesNotMatch(build('x', 'y').path, /^\//);
 });
 
-test('parseAdminError: error and help verbatim; a body without error names the status', () => {
-  const e = parseAdminError(409, JSON.stringify({ error: '"acme" is loaded', help: 'unload it first', state: 'loaded' }));
+test('parseAdminError: detail and help verbatim; a body without a problem document names the status', () => {
+  const e = parseAdminError(409, JSON.stringify({ title: 'Database busy', detail: '"acme" is loaded', code: 7507, help: 'unload it first', details: { state: 'loaded' } }));
   assert.ok(e instanceof AdminError);
   assert.equal(e.message, '"acme" is loaded');
   assert.equal(e.help, 'unload it first');
@@ -265,14 +265,14 @@ test('every admin action against the mock server, with the host headers', async 
     assert.equal((await admin.load('notes')).load, 'already-loaded');
 
     // read-only and auto-load
-    assert.equal((await admin.readOnly('notes', true)).readOnly, true);
-    assert.equal((await admin.autoLoad('notes', false)).autoLoad, false);
+    assert.equal((await admin.readOnly('notes', true)).read_only, true);
+    assert.equal((await admin.autoLoad('notes', false)).auto_load, false);
     await assert.rejects(admin.readOnly('shared', false), (e) => e.status === 409 && /always read-only/.test(e.message) && e.help === 'layers depend on an unchanging base');
 
     // clone (works on a loaded database)
     const clone = await admin.clone('notes', 'notes-copy');
     assert.equal(clone.state, 'unloaded');
-    assert.equal(clone.readOnly, true);
+    assert.equal(clone.read_only, true);
 
     // aliases: set, flip, remove
     assert.deepEqual(await admin.setAlias('live', 'notes'), { alias: 'live', target: 'notes' });
@@ -281,7 +281,7 @@ test('every admin action against the mock server, with the host headers', async 
     const withAlias = await fetchDatabases(options);
     assert.deepEqual(withAlias.aliases, [{ alias: 'live', target: 'notes-copy' }]);
     assert.equal(withAlias.rows.find((r) => r.name === 'live').aliasOf, 'notes-copy');
-    assert.equal((await admin.get('live')).aliasOf, 'notes-copy', 'GET follows an alias');
+    assert.equal((await admin.get('live')).alias_of, 'notes-copy', 'GET follows an alias');
 
     // delete: refused while loaded (help names unload), while an alias names it; then works
     await assert.rejects(admin.delete('notes'), (e) => e.status === 409 && /unload/.test(e.help));
@@ -341,9 +341,9 @@ test('a load that ends failed or needs a model, and the poll limit', async () =>
 test('createBody: names, kinds, schema and defaults', () => {
   assert.deepEqual(createBody({ name: 'acme' }), { body: { name: 'acme' } });
   assert.deepEqual(createBody({ name: ' ACME ', kind: 'plain', role: 'base', readOnly: true, autoLoad: true }),
-    { body: { name: 'acme', role: 'base', autoLoad: true } }, 'a base is read-only anyway');
+    { body: { name: 'acme', role: 'base', auto_load: true } }, 'a base is read-only anyway');
   assert.deepEqual(createBody({ name: 'l', kind: 'layer', base: 'shared', role: 'base', readOnly: true }),
-    { body: { name: 'l', kind: 'layer', base: 'shared', readOnly: true } }, 'a layer sends no role');
+    { body: { name: 'l', kind: 'layer', base: 'shared', read_only: true } }, 'a layer sends no role');
   assert.deepEqual(createBody({ name: 'x', description: 'd', schema: '{"mode":"closed"}' }),
     { body: { name: 'x', description: 'd', schema: { mode: 'closed' } } });
   assert.deepEqual(createBody({ name: '', kind: 'layer' }).problems, ['Enter a name.', 'Choose the base database of the layer.']);
@@ -359,10 +359,10 @@ test('createBody: names, kinds, schema and defaults', () => {
 test('databaseRows carries the admin fields; aliasRows, realRows and baseNames', () => {
   const answer = {
     databases: [
-      { name: 'acme', state: 'loaded', kind: 'plain', role: 'normal', readOnly: false, autoLoad: true, description: '', created: '2026-11-22T10:00:00Z', sizeBytes: 2048, memoryBytes: 1048576 },
-      { name: 'shared', state: 'unloaded', kind: 'plain', role: 'base', readOnly: true, autoLoad: false },
+      { name: 'acme', state: 'loaded', kind: 'plain', role: 'normal', read_only: false, auto_load: true, description: '', created: '2026-11-22T10:00:00Z', size_bytes: 2048, memory_bytes: 1048576 },
+      { name: 'shared', state: 'unloaded', kind: 'plain', role: 'base', read_only: true, auto_load: false },
       { name: 'draft', state: 'needs-model', kind: 'layer', role: 'normal', base: 'shared', reason: 'missing', model: 'm/x' },
-      { name: 'live', state: 'loaded', kind: 'plain', role: 'normal', aliasOf: 'acme' },
+      { name: 'live', state: 'loaded', kind: 'plain', role: 'normal', alias_of: 'acme' },
       { name: 'old', state: 'failed', reason: 'unreadable' },
     ],
     aliases: { live: 'acme', bad: 7 },
@@ -395,10 +395,10 @@ test('rowActions: what each state offers, and why not', () => {
       { name: 'on', state: 'loaded', kind: 'plain', role: 'normal' },
       { name: 'off', state: 'unloaded', kind: 'plain', role: 'normal' },
       { name: 'busy', state: 'loading', kind: 'layer', role: 'normal' },
-      { name: 'base', state: 'unloaded', kind: 'plain', role: 'base', readOnly: true },
+      { name: 'base', state: 'unloaded', kind: 'plain', role: 'base', read_only: true },
       { name: 'bad', state: 'failed', reason: 'unreadable' },
       { name: 'model', state: 'needs-model', kind: 'plain', role: 'normal' },
-      { name: 'alias', state: 'loaded', kind: 'plain', role: 'normal', aliasOf: 'on' },
+      { name: 'alias', state: 'loaded', kind: 'plain', role: 'normal', alias_of: 'on' },
     ],
   }).rows;
   const a = Object.fromEntries(rows.map((r) => [r.name, rowActions(r, { aliasTargets: ['named'] })]));
@@ -427,7 +427,7 @@ test('confirmations and outcomes name the subject', () => {
   assert.equal(outcomeText('delete', 'acme', { trash: 'trash/acme-1' }), 'Deleted "acme"; it was moved to trash/acme-1.');
   assert.equal(outcomeText('unload', 'acme', { unloaded: false }), '"acme" was not loaded.');
   assert.equal(outcomeText('load', 'acme', { state: 'failed', reason: 'bad' }), '"acme" failed to load: bad.');
-  assert.equal(outcomeText('readOnly', 'acme', { readOnly: true }), '"acme" is read-only.');
+  assert.equal(outcomeText('readOnly', 'acme', { read_only: true }), '"acme" is read-only.');
   assert.equal(outcomeText('setAlias', 'live', { alias: 'live', target: 'acme' }), 'The alias "live" names "acme".');
 });
 
@@ -448,14 +448,14 @@ test('renameAlias: the request, the mock round trip, the form check and the outc
     await admin.create({ name: 'other' });
     await admin.setAlias('live', 'notes');
     const answer = await admin.renameAlias('live', 'prod');
-    assert.deepEqual(answer, { alias: 'prod', renamedFrom: 'live', target: 'notes', mcpSessionsMoved: 2 });
+    assert.deepEqual(answer, { alias: 'prod', renamed_from: 'live', target: 'notes', mcp_sessions_moved: 2 });
     assert.deepEqual(mock.aliases, { prod: 'notes' });
     assert.equal(
       outcomeText('renameAlias', 'prod', answer),
       'Renamed the alias "live" to "prod" (database "notes"); 2 open MCP sessions moved with it. Links to the old name stop working.',
     );
     assert.equal(
-      outcomeText('renameAlias', 'prod', { ...answer, mcpSessionsMoved: 0 }),
+      outcomeText('renameAlias', 'prod', { ...answer, mcp_sessions_moved: 0 }),
       'Renamed the alias "live" to "prod" (database "notes"). Links to the old name stop working.',
     );
     await assert.rejects(admin.renameAlias('prod', 'other'), (err) => err instanceof AdminError
@@ -470,10 +470,10 @@ test('renameAlias: the request, the mock round trip, the form check and the outc
 test('grants: a delete names the grants it removed, a name taken over leftovers warns', () => {
   assert.match(confirmText('delete', 'acme'), /every grant on it is removed \(a restore does not bring them back\)/);
   assert.equal(
-    outcomeText('delete', 'acme', { trash: 'trash/acme-1', grantsRemoved: 2 }),
+    outcomeText('delete', 'acme', { trash: 'trash/acme-1', grants_removed: 2 }),
     'Deleted "acme"; it was moved to trash/acme-1; 2 grants on it removed (a restore does not bring them back).',
   );
-  assert.equal(outcomeText('delete', 'acme', { trash: 'trash/acme-1', grantsRemoved: 0 }), 'Deleted "acme"; it was moved to trash/acme-1.');
+  assert.equal(outcomeText('delete', 'acme', { trash: 'trash/acme-1', grants_removed: 0 }), 'Deleted "acme"; it was moved to trash/acme-1.');
   const warned = ' Removed 1 grant left on this name from a deleted database or alias; it does not inherit them.';
   for (const [action, answer, text] of [
     ['create', {}, 'Created "acme" (unloaded).'],
@@ -482,14 +482,14 @@ test('grants: a delete names the grants it removed, a name taken over leftovers 
   ]) {
     assert.equal(outcomeText(action, 'acme', answer), text, action);
     assert.equal(outcomeTone(answer), 'ok', action);
-    const left = { ...answer, leftoverGrantsRemoved: 1 };
+    const left = { ...answer, leftover_grants_removed: 1 };
     assert.equal(outcomeText(action, 'acme', left), text + warned, action);
     assert.equal(outcomeTone(left), 'warn', action);
   }
-  assert.match(outcomeText('renameAlias', 'b', { renamedFrom: 'a', alias: 'b', target: 'w', leftoverGrantsRemoved: 3 }), /Removed 3 grants left on this name/);
-  assert.match(outcomeText('restore', 'acme', { name: 'acme', leftoverGrantsRemoved: 1 }), /Removed 1 grant left/);
-  assert.match(outcomeText('import', 'acme', { name: 'acme', leftoverGrantsRemoved: 1 }), /Removed 1 grant left/);
-  assert.equal(outcomeTone({ leftoverGrantsRemoved: 0 }, 'error'), 'error');
-  assert.equal(leftoverGrants({ leftoverGrantsRemoved: 'x' }), 0);
+  assert.match(outcomeText('renameAlias', 'b', { renamed_from: 'a', alias: 'b', target: 'w', leftover_grants_removed: 3 }), /Removed 3 grants left on this name/);
+  assert.match(outcomeText('restore', 'acme', { name: 'acme', leftover_grants_removed: 1 }), /Removed 1 grant left/);
+  assert.match(outcomeText('import', 'acme', { name: 'acme', leftover_grants_removed: 1 }), /Removed 1 grant left/);
+  assert.equal(outcomeTone({ leftover_grants_removed: 0 }, 'error'), 'error');
+  assert.equal(leftoverGrants({ leftover_grants_removed: 'x' }), 0);
   assert.match(RESTORE_GRANTS_NOTE, /Grants do not come back with a restore/);
 });

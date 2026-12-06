@@ -21,7 +21,7 @@ const DAMAGE = '1 damaged item(s); readable state: snapshot 0 + WAL at commit 0;
 test('the state maintenance: loaded read-only with its damage report', () => {
   const { rows } = databaseRows({
     databases: [
-      { name: 'acme', state: 'maintenance', kind: 'plain', role: 'normal', reason: 'its Store is damaged: served read-only in maintenance mode', damage: DAMAGE, memoryBytes: 2048 },
+      { name: 'acme', state: 'maintenance', kind: 'plain', role: 'normal', reason: 'its Store is damaged: served read-only in maintenance mode', damage: DAMAGE, memory_bytes: 2048 },
       { name: 'fine', state: 'loaded', kind: 'plain', role: 'normal' },
     ],
   });
@@ -63,7 +63,7 @@ test('damage actions: verify everything but a loading database, repair plain dat
       { name: 'layer', state: 'loaded', kind: 'layer', role: 'normal', base: 'base' },
       { name: 'base', state: 'unloaded', kind: 'plain', role: 'base' },
       { name: 'bad', state: 'failed', reason: 'unreadable' },
-      { name: 'alias', state: 'loaded', kind: 'plain', role: 'normal', aliasOf: 'off' },
+      { name: 'alias', state: 'loaded', kind: 'plain', role: 'normal', alias_of: 'off' },
     ],
   });
   const a = Object.fromEntries(rows.map((r) => [r.name, damageActions(r)]));
@@ -91,7 +91,7 @@ test('the default name of a repaired copy is a valid new name', () => {
 });
 
 test('verify texts: ok, damaged, maintenance, a failure, every database', () => {
-  const ok = { database: 'acme', ok: true, state: 'loaded', problems: [], snapshotsChecked: 1, recordsChecked: 30 };
+  const ok = { database: 'acme', ok: true, state: 'loaded', problems: [], snapshots_checked: 1, records_checked: 30 };
   const bad = {
     database: 'acme', ok: false, state: 'maintenance',
     problems: [{ path: 'snapshots/1/v.seg', offset: 4096, reason: 'chunk crc mismatch' }, { path: 'wal/0.wal', offset: null, reason: 'gap' }],
@@ -117,15 +117,15 @@ test('verify texts: ok, damaged, maintenance, a failure, every database', () => 
 
 test('a repair report in words; the swap confirmation and outcome', () => {
   const lossless = repairSummary({
-    name: 'acme-repaired', repairedFrom: 'acme',
-    repair: { commitSeq: 12, lossless: true, repaired: ['vertex ids "1"..="6" from snapshot 0 + WAL'], lostCommits: [], lostRanges: [], lostElements: [], divergedCount: 0, modelsNotCarried: [], notCarried: 'the history before commit 12 and the store id (backups start anew)' },
+    name: 'acme-repaired', repaired_from: 'acme',
+    repair: { commit_seq: 12, lossless: true, repaired: ['vertex ids "1"..="6" from snapshot 0 + WAL'], lost_commits: [], lost_ranges: [], lost_elements: [], diverged_count: 0, models_not_carried: [], not_carried: 'the history before commit 12 and the store id (backups start anew)' },
   });
   assert.equal(lossless.tone, 'ok');
   assert.match(lossless.text, /^Repaired "acme" into the new database "acme-repaired" at commit 12: lossless, verified\.$/);
   assert.deepEqual(lossless.lines, ['rebuilt: vertex ids "1"..="6" from snapshot 0 + WAL', 'never carried by a repair: the history before commit 12 and the store id (backups start anew)']);
   const lossy = repairSummary({
-    name: 'r', repairedFrom: 'acme',
-    repair: { commitSeq: 3, lossless: false, lostCommits: [{ first: 4, last: 9 }, { first: 11, last: null }], lostRanges: ['vertex ids "1"..="3"'], lostElements: ['edge 7'], divergedCount: 2, modelsNotCarried: ['org/m'] },
+    name: 'r', repaired_from: 'acme',
+    repair: { commit_seq: 3, lossless: false, lost_commits: [{ first: 4, last: 9 }, { first: 11, last: null }], lost_ranges: ['vertex ids "1"..="3"'], lost_elements: ['edge 7'], diverged_count: 2, models_not_carried: ['org/m'] },
   });
   assert.equal(lossy.tone, 'warn');
   assert.match(lossy.text, /DATA LOST/);
@@ -135,20 +135,20 @@ test('a repair report in words; the swap confirmation and outcome', () => {
   ]);
   assert.match(confirmText('swap', 'acme', 'acme-repaired'), /Let "acme-repaired" take the name "acme"\?.*trash\//);
   assert.equal(
-    outcomeText('swap', 'acme', { name: 'acme', swappedWith: 'acme-repaired', trash: 'trash/acme-2026', reloaded: true }),
+    outcomeText('swap', 'acme', { name: 'acme', swapped_with: 'acme-repaired', trash: 'trash/acme-2026', reloaded: true }),
     '"acme-repaired" took the name "acme"; the old one moved to trash/acme-2026; loaded again.',
   );
 });
 
 const REPORT = {
-  detectedAtMs: Date.UTC(2026, 10, 26, 10, 0, 0, 123),
-  previousPid: 4242,
-  runFileLeft: true,
-  databasesKnown: true,
+  detected_at: new Date(Date.UTC(2026, 10, 26, 10, 0, 0, 123)).toISOString(),
+  previous_pid: 4242,
+  run_file_left: true,
+  databases_known: true,
   done: true,
   databases: [
-    { name: 'acme', outcome: 'ok', state: 'loaded', recovery: { cleanClose: false, commitsReplayed: 25, snapshotCommitSeq: 0, commitSeq: 25, tornTail: '41 bytes cut at offset 9000 of the WAL segment 1' }, verify: { ok: true, problems: [] } },
-    { name: 'beta', outcome: 'damaged', state: 'maintenance', recovery: { cleanClose: false, commitsReplayed: 0, snapshotCommitSeq: 0, commitSeq: 0, maintenance: true }, verify: { ok: false, problems: [{ path: 'x', reason: 'y' }] }, damage: DAMAGE },
+    { name: 'acme', outcome: 'ok', state: 'loaded', recovery: { clean_close: false, commits_replayed: 25, snapshot_commit_seq: 0, commit_seq: 25, torn_tail: '41 bytes cut at offset 9000 of the WAL segment 1' }, verify: { ok: true, problems: [] } },
+    { name: 'beta', outcome: 'damaged', state: 'maintenance', recovery: { clean_close: false, commits_replayed: 0, snapshot_commit_seq: 0, commit_seq: 0, maintenance: true }, verify: { ok: false, problems: [{ path: 'x', reason: 'y' }] }, damage: DAMAGE },
     { name: 'gone', outcome: 'missing', message: 'no database gone' },
   ],
 };
@@ -165,14 +165,14 @@ test('the last unclean shutdown as rows', () => {
   assert.match(u.rows[1].text, /verify found 1 problem$/);
   assert.equal(u.rows[2].text, 'no database gone');
   assert.equal(uncleanRows(null), null);
-  assert.equal(uncleanRows({ databasesKnown: false, databases: [], done: false }).known, false);
+  assert.equal(uncleanRows({ databases_known: false, databases: [], done: false }).known, false);
 });
 
 test('the settings view: damage and this database\'s unclean-shutdown check', () => {
   const view = recoveryView({
     recovery: {
       maintenance: true, damage: DAMAGE, help: 'repair it ...',
-      uncleanShutdown: { detectedAtMs: REPORT.detectedAtMs, previousPid: 4242, check: REPORT.databases[1] },
+      unclean_shutdown: { detected_at: REPORT.detected_at, previous_pid: 4242, check: REPORT.databases[1] },
     },
   });
   assert.equal(view.maintenance, true);
@@ -180,7 +180,7 @@ test('the settings view: damage and this database\'s unclean-shutdown check', ()
   assert.equal(view.unclean.outcome, 'damaged');
   assert.deepEqual(view.unclean.rows.map((r) => r[0]), ['Outcome', 'State afterwards', 'Closed cleanly', 'Journal replayed', 'Opened', 'Verify']);
   assert.deepEqual(recoveryView({}), { maintenance: false, damage: '', help: '', unclean: null });
-  assert.equal(recoveryView({ recovery: { maintenance: false, damage: null, uncleanShutdown: null } }).unclean, null);
+  assert.equal(recoveryView({ recovery: { maintenance: false, damage: null, unclean_shutdown: null } }).unclean, null);
 });
 
 test('a round against a mock admin API: verify, repair, swap, recovery', async () => {
@@ -193,14 +193,14 @@ test('a round against a mock admin API: verify, repair, swap, recovery', async (
       const send = (status, json) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(json)); };
       if (req.url === '/api/v1/admin/databases/acme/verify') return send(200, { database: 'acme', ok: false, state: 'maintenance', problems: [{ path: 'p', offset: 1, reason: 'r' }], help: 'repair it' });
       if (req.url === '/api/v1/admin/verify') return send(200, { results: [{ database: 'acme', ok: true, state: 'loaded', problems: [] }], ok: true });
-      if (req.url === '/api/v1/admin/databases/acme/repair') return send(201, { name: 'acme-repaired', state: 'unloaded', repairedFrom: 'acme', repair: { commitSeq: 1, lossless: true } });
+      if (req.url === '/api/v1/admin/databases/acme/repair') return send(201, { name: 'acme-repaired', state: 'unloaded', repaired_from: 'acme', repair: { commit_seq: 1, lossless: true } });
       if (req.url === '/api/v1/admin/databases/acme/swap') {
         const parsed = JSON.parse(body);
-        if (!parsed.confirm) return send(400, { error: 'confirm it' });
-        return send(200, { name: 'acme', swappedWith: parsed.with, trash: 'trash/acme-x', reloaded: false });
+        if (!parsed.confirm) return send(400, { detail: 'confirm it' });
+        return send(200, { name: 'acme', swapped_with: parsed.with, trash: 'trash/acme-x', reloaded: false });
       }
-      if (req.url === '/api/v1/admin/recovery') return send(200, { uncleanShutdown: REPORT });
-      return send(404, { error: 'unknown' });
+      if (req.url === '/api/v1/admin/recovery') return send(200, { unclean_shutdown: REPORT });
+      return send(404, { detail: 'unknown' });
     });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -213,9 +213,9 @@ test('a round against a mock admin API: verify, repair, swap, recovery', async (
     const repaired = await admin.repair('acme', 'acme-repaired');
     assert.equal(repairSummary(repaired).tone, 'ok');
     const swapped = await admin.swap('acme', repaired.name);
-    assert.equal(swapped.swappedWith, 'acme-repaired');
+    assert.equal(swapped.swapped_with, 'acme-repaired');
     const recovery = await admin.recovery();
-    assert.equal(uncleanRows(recovery.uncleanShutdown).rows.length, 3);
+    assert.equal(uncleanRows(recovery.unclean_shutdown).rows.length, 3);
     assert.deepEqual(seen.map((s) => [s[0], s[1]]), [
       ['POST', '/api/v1/admin/databases/acme/verify'], ['POST', '/api/v1/admin/verify'],
       ['POST', '/api/v1/admin/databases/acme/repair'], ['POST', '/api/v1/admin/databases/acme/swap'],

@@ -56,7 +56,7 @@ test('the alias menu: load, unload, go to, then the alias actions; no other data
   for (const piece of ['text: `Load "${db}"`', 'text: `Unload "${db}"…`', 'text: `Go to "${db}"`', 'loadDb(t.target)', 'unloadDb(t.target)', 'goToDatabase(db)', 'aliasTargetActions(row, list.rows, { busyOf: (name) => busy[name] })']) {
     assert.ok(aliasMenu.includes(piece), piece);
   }
-  for (const key of ['delete', 'clone', 'promote', 'backups', 'export', 'verify', 'repair', 'readOnly', 'autoLoad', 'runs', 'resetLayer', 'defaultModel', 'attachModel']) {
+  for (const key of ['delete', 'clone', 'promote', 'backups', 'export', 'verify', 'repair', 'readOnly', 'autoLoad', 'runs', 'resetLayer', 'default_model', 'attachModel']) {
     assert.ok(!keys.includes(key), key);
   }
 });

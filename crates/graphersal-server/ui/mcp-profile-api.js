@@ -83,23 +83,23 @@ export function builtinOf(answer = {}) {
   const a = isObject(answer) ? answer : {};
   return {
     instructions: str(a.instructions),
-    directoryInstructions: str(a.directoryInstructions),
+    directoryInstructions: str(a.directory_instructions),
     tools: (Array.isArray(a.tools) ? a.tools : []).filter((t) => isObject(t) && typeof t.name === 'string').map((t) => ({
       name: t.name,
       title: str(t.title),
       description: str(t.description),
-      readDescription: typeof t.readDescription === 'string' ? t.readDescription : null,
+      readDescription: typeof t.read_description === 'string' ? t.read_description : null,
       writes: t.writes === true,
       default: t.default !== false,
     })),
     resources: (Array.isArray(a.resources) ? a.resources : []).filter((r) => isObject(r) && typeof r.name === 'string').map((r) => ({
       name: r.name, title: str(r.title), description: str(r.description), uri: str(r.uri),
     })),
-    serverName: str(a.serverName),
-    serverTitle: str(a.serverTitle),
-    answerLimitChars: typeof a.answerLimitChars === 'number' ? a.answerLimitChars : 0,
-    minAnswerChars: typeof a.minAnswerChars === 'number' ? a.minAnswerChars : 1000,
-    maxInstructionsChars: typeof a.maxInstructionsChars === 'number' ? a.maxInstructionsChars : 20000,
+    serverName: str(a.server_name),
+    serverTitle: str(a.server_title),
+    answerLimitChars: typeof a.answer_limit_chars === 'number' ? a.answer_limit_chars : 0,
+    minAnswerChars: typeof a.min_answer_chars === 'number' ? a.min_answer_chars : 1000,
+    maxInstructionsChars: typeof a.max_instructions_chars === 'number' ? a.max_instructions_chars : 20000,
   };
 }
 
@@ -326,7 +326,7 @@ export function previewBody(name, level, profile, database = '') {
 }
 
 /** The block "Instructions for this database" of a preview answer (`''`: none). */
-export const directoryBlockOf = (answer = {}) => str(isObject(answer) ? answer.directoryBlock : '');
+export const directoryBlockOf = (answer = {}) => str(isObject(answer) ? answer.directory_block : '');
 
 /** The names a server-default preview may choose a database from: the databases and aliases of the MCP state's rows. */
 export function previewDatabases(rows) {

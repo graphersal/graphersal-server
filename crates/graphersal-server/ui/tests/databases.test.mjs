@@ -12,12 +12,12 @@ import {
 
 const DATABASES = {
   databases: [
-    { name: 'zeta', state: 'failed', kind: 'plain', readOnly: false, description: '', reason: 'bad file' },
-    { name: 'acme', state: 'loaded', kind: 'plain', readOnly: false, description: 'CRM' },
-    { name: 'base', state: 'unloaded', kind: 'base', readOnly: true, description: 'shared base' },
-    { name: 'live', state: 'loaded', kind: 'plain', readOnly: false, description: '', aliasOf: 'acme' },
-    { name: 'docs', state: 'needs-model', kind: 'plain', readOnly: false, description: '' },
-    { name: 'next', state: 'loading', kind: 'layer', readOnly: false, description: '' },
+    { name: 'zeta', state: 'failed', kind: 'plain', read_only: false, description: '', reason: 'bad file' },
+    { name: 'acme', state: 'loaded', kind: 'plain', read_only: false, description: 'CRM' },
+    { name: 'base', state: 'unloaded', kind: 'base', read_only: true, description: 'shared base' },
+    { name: 'live', state: 'loaded', kind: 'plain', read_only: false, description: '', alias_of: 'acme' },
+    { name: 'docs', state: 'needs-model', kind: 'plain', read_only: false, description: '' },
+    { name: 'next', state: 'loading', kind: 'layer', read_only: false, description: '' },
     { name: 'future', state: 'hibernating', kind: 'plain' },
     { state: 'loaded' },
     'nonsense',
@@ -63,10 +63,10 @@ async function mockServer() {
       res.end(JSON.stringify(body));
     };
     if (req.url === '/api/v1/admin/databases') {
-      if (req.headers.authorization !== 'Bearer t') return send(401, { error: 'a token is required', help: 'send it' });
+      if (req.headers.authorization !== 'Bearer t') return send(401, { detail: 'a token is required', help: 'send it' });
       return send(200, DATABASES);
     }
-    return send(404, { error: 'not found' });
+    return send(404, { detail: 'not found' });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   return { server, base: `http://127.0.0.1:${server.address().port}/` };
@@ -101,10 +101,10 @@ test('sizes: on disk and in memory, human-readable with the exact bytes in the t
   assert.equal(exactBytes(null), '');
   const { rows } = databaseRows({
     databases: [
-      { name: 'acme', state: 'loaded', kind: 'plain', sizeBytes: 9728, memoryBytes: 1572864 },
-      { name: 'idle', state: 'unloaded', kind: 'plain', sizeBytes: 100, memoryBytes: null },
-      { name: 'l1', state: 'loaded', kind: 'layer', base: 'prod', sizeBytes: 50, memoryBytes: 2048, sharedMemoryBytes: 4096 },
-      { name: 'old', state: 'loaded', kind: 'plain', sizeBytes: 1 },
+      { name: 'acme', state: 'loaded', kind: 'plain', size_bytes: 9728, memory_bytes: 1572864 },
+      { name: 'idle', state: 'unloaded', kind: 'plain', size_bytes: 100, memory_bytes: null },
+      { name: 'l1', state: 'loaded', kind: 'layer', base: 'prod', size_bytes: 50, memory_bytes: 2048, shared_memory_bytes: 4096 },
+      { name: 'old', state: 'loaded', kind: 'plain', size_bytes: 1 },
     ],
   });
   const by = Object.fromEntries(rows.map((r) => [r.name, r]));
@@ -125,10 +125,10 @@ test('sizes: the On disk and In memory columns sort numerically, unloaded last',
   const { SIZE_COLUMNS } = await import('../databases.js');
   const { rows } = databaseRows({
     databases: [
-      { name: 'a', state: 'loaded', sizeBytes: 1048576, memoryBytes: 10 },
-      { name: 'b', state: 'unloaded', sizeBytes: 9, memoryBytes: null },
-      { name: 'c', state: 'loaded', sizeBytes: 2048, memoryBytes: 1048576 },
-      { name: 'd', state: 'loaded', sizeBytes: 100, memoryBytes: 900 },
+      { name: 'a', state: 'loaded', size_bytes: 1048576, memory_bytes: 10 },
+      { name: 'b', state: 'unloaded', size_bytes: 9, memory_bytes: null },
+      { name: 'c', state: 'loaded', size_bytes: 2048, memory_bytes: 1048576 },
+      { name: 'd', state: 'loaded', size_bytes: 100, memory_bytes: 900 },
     ],
   });
   const names = (key, dir) => sortRows(rows, { key, dir }, SIZE_COLUMNS).map((r) => r.name);
@@ -145,11 +145,11 @@ test('memoryRows: the server memory summary on one line, free under the limit or
   const GiB = 1024 ** 3;
   const rows = memoryRows({
     memory: {
-      processBytes: 150 * 1024 * 1024, liveBytes: null, databasesBytes: 2 * 1024 * 1024,
-      modelsBytes: 0, models: [],
-      machineTotalBytes: 16 * GiB, machineAvailableBytes: 8 * GiB,
-      limitBytes: 12 * GiB, limitSource: 'physical', configuredLimit: null, headroomBytes: null,
-      availableBytes: 12 * GiB, freeBytes: 12 * GiB - 150 * 1024 * 1024, freeBasis: 'limit',
+      process_bytes: 150 * 1024 * 1024, live_bytes: null, databases_bytes: 2 * 1024 * 1024,
+      models_bytes: 0, models: [],
+      machine_total_bytes: 16 * GiB, machine_available_bytes: 8 * GiB,
+      limit_bytes: 12 * GiB, limit_source: 'physical', configured_limit: null, headroom_bytes: null,
+      available_bytes: 12 * GiB, free_bytes: 12 * GiB - 150 * 1024 * 1024, free_basis: 'limit',
     },
   });
   assert.deepEqual(rows.map((r) => r.key), ['process', 'databases', 'models', 'limit', 'machine']);
@@ -167,9 +167,9 @@ test('memoryRows: the server memory summary on one line, free under the limit or
 
   const none = Object.fromEntries(memoryRows({
     memory: {
-      processBytes: null, databasesBytes: 0, machineTotalBytes: null, machineAvailableBytes: 4096,
-      limitBytes: null, limitSource: 'none', configuredLimit: 'none', headroomBytes: 1024,
-      freeBytes: 4096, freeBasis: 'machine',
+      process_bytes: null, databases_bytes: 0, machine_total_bytes: null, machine_available_bytes: 4096,
+      limit_bytes: null, limit_source: 'none', configured_limit: 'none', headroom_bytes: 1024,
+      free_bytes: 4096, free_basis: 'machine',
     },
   }).map((r) => [r.key, r]));
   assert.equal(none.process.text, 'unknown');
@@ -179,7 +179,7 @@ test('memoryRows: the server memory summary on one line, free under the limit or
   assert.match(none.machine.title, /no limit is set, so this is what is free$/);
   assert.equal(none.limit.text, 'none');
   assert.match(none.limit.title, /memory_limit = "none", memory_headroom = 1024\.$/);
-  const configured = memoryRows({ memory: { configuredLimit: 8589934592, limitBytes: 8589934592, limitSource: 'configured', freeBytes: GiB, freeBasis: 'limit' } })
+  const configured = memoryRows({ memory: { configured_limit: 8589934592, limit_bytes: 8589934592, limit_source: 'configured', free_bytes: GiB, free_basis: 'limit' } })
     .find((r) => r.key === 'limit');
   assert.equal(configured.text, '8.0 GB · 1.0 GB free');
   assert.match(configured.title, /^8,589,934,592 bytes \(set in server\.toml\)/);
@@ -189,7 +189,7 @@ test('memoryRows: the loaded embedding models, each named in the title', async (
   const { memoryRows } = await import('../databases.js');
   const models = memoryRows({
     memory: {
-      processBytes: 1024, databasesBytes: 0, modelsBytes: 3 * 1024 * 1024,
+      process_bytes: 1024, databases_bytes: 0, models_bytes: 3 * 1024 * 1024,
       models: [
         { model: 'minishlab/a', bytes: 2 * 1024 * 1024, exact: true },
         { model: 'minishlab/b', bytes: 1024 * 1024, exact: false },
@@ -205,9 +205,9 @@ test('memoryRows: free is capped by what the machine has available', async () =>
   const { memoryRows } = await import('../databases.js');
   const limit = memoryRows({
     memory: {
-      processBytes: 1024, databasesBytes: 0, machineTotalBytes: 8192, machineAvailableBytes: 2048,
-      limitBytes: 6144, limitSource: 'configured', configuredLimit: 6144, headroomBytes: null,
-      freeBytes: 2048, freeBasis: 'machine-below-limit',
+      process_bytes: 1024, databases_bytes: 0, machine_total_bytes: 8192, machine_available_bytes: 2048,
+      limit_bytes: 6144, limit_source: 'configured', configured_limit: 6144, headroom_bytes: null,
+      free_bytes: 2048, free_basis: 'machine-below-limit',
     },
   }).find((r) => r.key === 'limit');
   assert.equal(limit.text, '6.0 KB · 2.0 KB free (machine)');

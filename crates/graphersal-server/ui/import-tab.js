@@ -94,8 +94,8 @@ export default {
       const imp = answer.import && typeof answer.import === 'object' ? answer.import : {};
       const notes = Array.isArray(imp.notes) ? imp.notes.filter((n) => typeof n === 'string') : [];
       const hint = needsModelHint(answer);
-      const jobs = Array.isArray(imp.jobsOutside) ? imp.jobsOutside : [];
-      const warn = answer.state === 'needs-model' || jobs.some((j) => j && j.willRun !== true);
+      const jobs = Array.isArray(imp.jobs_outside) ? imp.jobs_outside : [];
+      const warn = answer.state === 'needs-model' || jobs.some((j) => j && j.will_run !== true);
       notify({
         tone: warn ? 'warn' : outcomeTone(answer),
         text: outcomeText('import', subject, answer),

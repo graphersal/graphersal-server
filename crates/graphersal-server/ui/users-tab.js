@@ -47,7 +47,7 @@ export default {
   setup(props) {
     announceApi(props.api);
     // `revision`: of the users and grants shown; every change sends it, so a change someone
-    // else made meanwhile refuses it (409: the notice says so and the tab reads them again).
+    // else made meanwhile refuses it (412: the notice says so and the tab reads them again).
     const s = reactive({ users: [], grants: [], revision: '', read: false, error: null });
     const busy = reactive({});
     const token = ref(null);

@@ -379,19 +379,15 @@ try {
     Expect-Status 401
     Ok
 
-    $script:step = "api v1: versioned paths, deprecated aliases, the two descriptions"
+    $script:step = "api v1: versioned paths, removed aliases, the two descriptions"
     Req GET /api/v1/admin/databases
     Expect-Status 200
     Expect ((Header Deprecation) -eq "") "a v1 answer says Deprecation: $(Header Deprecation)"
-    Req GET /api/v1/admin/databases
-    Expect-Status 200
-    Expect ((Header Deprecation) -eq "@1796169600") "the alias's Deprecation: $(Header Deprecation)"
-    $link = ""
-    foreach ($key in $script:Head.Keys) {
-        if ($key -ieq "Link") { $link = (@($script:Head[$key]) -join ", ") }
-    }
-    Expect ($link.Contains('</api/v1/admin/databases>; rel="successor-version"') -and
-        $link.Contains('</openapi.json>; rel="deprecation"')) "the alias's Link: $link"
+    # the unversioned alias was removed in 0.5.0: 404 endpoint_moved (code 9), naming the versioned path
+    Req GET /api/admin/databases
+    Expect-Status 404
+    Expect-Json code 9
+    Expect-Json details.served_at /api/v1/admin/databases
     Req GET /api/v1/info
     Expect-Status 200
     Expect-Json apiPaths.v1 /api/v1
@@ -445,7 +441,7 @@ try {
     Req PUT /api/v1/admin/config -Json '{"set": {"limits.upload_bytes": 3221225472, "limits.max_connections": 300}}' -Headers @{ "If-Match" = "`"$rev`"" }
     Expect-Status 200
     Expect-Json applied '["limits.upload_bytes"]'
-    Expect-Json restartPending '["limits.max_connections"]'
+    Expect-Json restart_pending '["limits.max_connections"]'
     Req GET /api/info
     Expect-Json uploadBytes 3221225472
     $code = Run-Bin @("config", "get", "limits.max_connections", "--dir", $dir) "config.out" "config.err"
@@ -454,7 +450,7 @@ try {
     $code = Run-Bin @("config", "unset", "limits.max_connections", "--dir", $dir) "config.out" "config.err"
     Expect ($code -eq 0) "config unset: $(Text (W 'config.out')) $(Text (W 'config.err'))"
     Req GET /api/v1/admin/config
-    Expect-Json restartPending '[]'
+    Expect-Json restart_pending '[]'
     Ok
 
     $script:step = "create plain, base and layer"
@@ -685,7 +681,7 @@ try {
     Expect-Status 400
     Req PUT /api/v1/admin/databases/acme/settings -Json '{"limits": {"max_operations": 1000}}'
     Expect-Status 200
-    Expect-Json limits.reloadNeeded false
+    Expect-Json limits.reload_needed false
     $heavy = 'let n = 0; while n < 20000 { n += 1; } n'
     Req POST /db/acme/api/execute -Json (JsonOf @{ script = $heavy })
     Expect ((J ok) -eq "false") "the limit did not apply at once: $(Head400 $script:Body)"
@@ -703,28 +699,28 @@ try {
     Req PUT /api/v1/admin/databases/acme/settings -Json '{"durability": "interval-1000"}'
     Expect-Status 200
     Expect-Json durability.value interval-1000
-    Expect-Json durability.inEffect every-commit
-    Expect-Json durability.reloadNeeded true
+    Expect-Json durability.in_effect every-commit
+    Expect-Json durability.reload_needed true
     Req POST /api/v1/admin/databases/acme/unload
     Expect-Status 200
     Load acme
     Req GET /api/ui/admin/databases/acme/settings
     Expect-Status 200
-    Expect-Json durability.inEffect interval-1000
-    Expect-Json durability.reloadNeeded false
+    Expect-Json durability.in_effect interval-1000
+    Expect-Json durability.reload_needed false
     Execute acme 'g.v().has_label("person").count().next()'
     Expect ($script:Result -eq "1") "acme counts $($script:Result) after the reload"
     Req PUT /api/v1/admin/databases/product/settings -Json '{"durability": "os"}'
     Expect-Status 409
     Req PUT /api/v1/admin/databases/acme/settings -Json '{"durability": "every-commit"}'
     Expect-Status 200
-    Expect-Json durability.reloadNeeded true
+    Expect-Json durability.reload_needed true
     Ok
 
     $script:step = "run administration (list and stop another client's query)"
     Req GET /api/v1/admin/runs
     Expect-Status 200
-    Expect-Json textHeadChars 200
+    Expect-Json text_head_chars 200
     Req GET /db/acme/api/v1/admin/runs
     Expect-Status 404
     # A page's endless query, in the background; the admin sees it and stops it.

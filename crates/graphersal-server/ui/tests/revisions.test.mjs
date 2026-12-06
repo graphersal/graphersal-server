@@ -1,5 +1,5 @@
 // Node tests of the revisions the web UI sends with its changes (book/src/reference/admin_api.md "Revisions
-// (concurrent changes)"): the requests carry `If-Match` only when a revision is given, a `409`
+// (concurrent changes)"): the requests carry `If-Match` only when a revision is given, a `412`
 // with the current `revision` is a conflict (a warning notice saying the tab read its data
 // again), the database rows and the alias list carry their revisions, and a round against a
 // mock server that refuses a stale revision like graphersal-server does.
@@ -15,8 +15,8 @@ import { databaseRows, fetchDatabases } from '../databases.js';
 const HELP = 'changed by someone else: reload';
 
 test('the changes of shared objects carry the revision only when one is given', () => {
-  assert.deepEqual(adminRequest.readOnly('acme', true), { method: 'PUT', path: 'api/admin/databases/acme/read-only', body: { readOnly: true } });
-  assert.deepEqual(adminRequest.readOnly('acme', true, 'r1'), { method: 'PUT', path: 'api/admin/databases/acme/read-only', body: { readOnly: true }, ifMatch: 'r1' });
+  assert.deepEqual(adminRequest.readOnly('acme', true), { method: 'PUT', path: 'api/admin/databases/acme/read-only', body: { read_only: true } });
+  assert.deepEqual(adminRequest.readOnly('acme', true, 'r1'), { method: 'PUT', path: 'api/admin/databases/acme/read-only', body: { read_only: true }, ifMatch: 'r1' });
   assert.deepEqual(adminRequest.autoLoad('acme', false, 'r2').ifMatch, 'r2');
   assert.deepEqual(adminRequest.setAlias('live', 'acme', 'a1'), { method: 'PUT', path: 'api/admin/aliases/live', body: { target: 'acme' }, ifMatch: 'a1' });
   assert.deepEqual(adminRequest.removeAlias('live', 'a1'), { method: 'DELETE', path: 'api/admin/aliases/live', ifMatch: 'a1' });
@@ -43,9 +43,10 @@ test('sendAdmin sends the revision as If-Match', async () => {
   assert.equal(seen[1]['If-Match'], undefined);
 });
 
-test('a 409 with the current revision is a conflict with a warning notice', () => {
-  const body = JSON.stringify({ error: 'the aliases changed by someone else since you read them', help: HELP, revision: 'r9' });
-  const err = parseAdminError(409, body);
+test('a 412 with details.revision is a conflict with a warning notice', () => {
+  const body = JSON.stringify({ title: 'Revision mismatch', status: 412, code: 5009, detail: 'the aliases changed by someone else since you read them', help: HELP, details: { revision: 'r9' } });
+  const err = parseAdminError(412, body);
+  assert.equal(err.code, 5009);
   assert.ok(err instanceof AdminError);
   assert.equal(err.revision, 'r9');
   assert.equal(isConflict(err), true);
@@ -54,7 +55,7 @@ test('a 409 with the current revision is a conflict with a warning notice', () =
   assert.equal(notice.text, 'the aliases changed by someone else since you read them');
   assert.equal(notice.help, `${HELP}. ${CONFLICT_RELOADED}`);
   // Other refusals stay errors, verbatim.
-  const taken = parseAdminError(409, JSON.stringify({ error: 'name taken', help: 'choose another name' }));
+  const taken = parseAdminError(409, JSON.stringify({ detail: 'name taken', help: 'choose another name' }));
   assert.equal(isConflict(taken), false);
   assert.deepEqual(refusalNotice(taken), { tone: 'error', text: 'name taken', help: 'choose another name' });
   assert.deepEqual(refusalNotice(new Error('boom')), { tone: 'error', text: 'boom', help: '' });
@@ -65,7 +66,7 @@ test('database rows and the alias list carry their revisions', () => {
   const answer = databaseRows({
     databases: [{ name: 'acme', state: 'unloaded', revision: 'd1' }, { name: 'old', state: 'unloaded' }],
     aliases: { live: 'acme' },
-    aliasesRevision: 'a1',
+    aliases_revision: 'a1',
   });
   assert.deepEqual(answer.rows.map((r) => [r.name, r.revision]), [['acme', 'd1'], ['old', '']]);
   assert.equal(answer.aliasesRevision, 'a1');
@@ -74,7 +75,7 @@ test('database rows and the alias list carry their revisions', () => {
 
 /** A mock of the alias and flag routes that refuses a stale `If-Match` as graphersal-server does. */
 async function mockServer() {
-  const state = { aliases: { live: 'acme' }, aliasesRev: 1, readOnly: false, dbRev: 1 };
+  const state = { aliases: { live: 'acme' }, aliasesRev: 1, read_only: false, dbRev: 1 };
   const server = http.createServer(async (req, res) => {
     let raw = '';
     for await (const chunk of req) raw += chunk;
@@ -88,15 +89,15 @@ async function mockServer() {
     const url = new URL(req.url, 'http://h');
     if (req.method === 'GET' && url.pathname === '/api/v1/admin/databases') {
       return send(200, {
-        databases: [{ name: 'acme', state: 'unloaded', readOnly: state.readOnly, revision: `d${state.dbRev}` }],
+        databases: [{ name: 'acme', state: 'unloaded', read_only: state.readOnly, revision: `d${state.dbRev}` }],
         aliases: state.aliases,
-        aliasesRevision: `a${state.aliasesRev}`,
+        aliases_revision: `a${state.aliasesRev}`,
         problems: [],
       });
     }
     if (req.method === 'PUT' && url.pathname === '/api/v1/admin/aliases/live') {
       if (stale(`a${state.aliasesRev}`)) {
-        return send(409, { error: 'the aliases changed by someone else since you read them', help: HELP, revision: `a${state.aliasesRev}` });
+        return send(412, { detail: 'the aliases changed by someone else since you read them', help: HELP, details: { revision: `a${state.aliasesRev}` } });
       }
       state.aliases.live = body.target;
       state.aliasesRev++;
@@ -104,13 +105,13 @@ async function mockServer() {
     }
     if (req.method === 'PUT' && url.pathname === '/api/v1/admin/databases/acme/read-only') {
       if (stale(`d${state.dbRev}`)) {
-        return send(409, { error: "the settings of database 'acme' changed by someone else", help: HELP, revision: `d${state.dbRev}` });
+        return send(412, { detail: "the settings of database 'acme' changed by someone else", help: HELP, details: { revision: `d${state.dbRev}` } });
       }
-      state.readOnly = body.readOnly;
+      state.readOnly = body.read_only;
       state.dbRev++;
-      return send(200, { name: 'acme', state: 'unloaded', readOnly: state.readOnly, revision: `d${state.dbRev}` });
+      return send(200, { name: 'acme', state: 'unloaded', read_only: state.readOnly, revision: `d${state.dbRev}` });
     }
-    return send(404, { error: 'unknown' });
+    return send(404, { detail: 'unknown' });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}/`;

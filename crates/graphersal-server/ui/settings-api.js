@@ -8,7 +8,7 @@
 // change waits for), MCP, grants, backups and the Store's creation
 // parameters (read-only). Imports only ./admin-api.js.
 
-import { sendAdmin, bytesText, problemText, modelRemedy } from './admin-api.js';
+import { sendAdmin, bytesText, problemText, modelRemedy, instantText } from './admin-api.js';
 
 const seg = (name) => encodeURIComponent(String(name));
 const str = (v) => (typeof v === 'string' ? v : '');
@@ -21,7 +21,7 @@ const based = (request, revision) => (typeof revision === 'string' && revision ?
 /**
  * The requests: `view(name)` (everything about the database or the database an alias names)
  * and `change(name, body, revision?)` (description, readOnly, autoLoad and/or limits of the
- * database itself; the view's `revision`: a change someone else made meanwhile refuses it, 409).
+ * database itself; the view's `revision`: a change someone else made meanwhile refuses it, 412).
  */
 export const settingsRequest = Object.freeze({
   view: (name) => ({ method: 'GET', path: `api/admin/databases/${seg(name)}/settings` }),
@@ -171,8 +171,8 @@ export function durabilityView(answer = {}) {
   const d = answer.durability && typeof answer.durability === 'object' ? answer.durability : {};
   const value = durabilityProblem(d.value) ? 'every-commit' : str(d.value).trim();
   const loaded = d.loaded === true;
-  const inEffect = loaded && typeof d.inEffect === 'string' ? d.inEffect : '';
-  const reloadNeeded = d.reloadNeeded === true;
+  const inEffect = loaded && typeof d.in_effect === 'string' ? d.in_effect : '';
+  const reloadNeeded = d.reload_needed === true;
   const locked = d.locked === true;
   let note;
   if (locked) note = { tone: 'ok', text: str(d.help) || 'A base keeps every commit: its Store is never written.' };
@@ -222,7 +222,7 @@ export function limitRows(answer = {}) {
     const override = num(r.override);
     const server = num(r.server);
     const effective = num(r.effective);
-    const inEffect = loaded ? num(r.inEffect) : null;
+    const inEffect = loaded ? num(r.in_effect) : null;
     return {
       ...meta,
       override,
@@ -241,7 +241,7 @@ export function limitRows(answer = {}) {
 /** The note under the limits: when a change applies, and whether a hand edit waits for a load. */
 export function limitsNote(answer = {}) {
   const limits = answer.limits || {};
-  if (limits.reloadNeeded === true) {
+  if (limits.reload_needed === true) {
     return { tone: 'warn', text: 'The files were changed by hand since the limits were applied: they apply at the next load or the next change here.', help: LIMITS_APPLY };
   }
   return { tone: 'ok', text: LIMITS_APPLY, help: '' };
@@ -270,14 +270,14 @@ export function stateRows(answer = {}) {
   const db = answer.database || {};
   const rows = [['State', str(db.state) || '—']];
   if (db.reason) rows.push(['Reason', str(db.reason)]);
-  rows.push(['On disk', bytesText(db.sizeBytes) || '—', 'The database directory on disk (a shared model blob counts in full)']);
+  rows.push(['On disk', bytesText(db.size_bytes) || '—', 'The database directory on disk (a shared model blob counts in full)']);
   let memory = '— (not loaded)';
-  if (typeof db.memoryBytes === 'number') {
-    memory = bytesText(db.memoryBytes);
-    if (typeof db.sharedMemoryBytes === 'number') memory += ` (+ ${bytesText(db.sharedMemoryBytes)} of its base, shared)`;
+  if (typeof db.memory_bytes === 'number') {
+    memory = bytesText(db.memory_bytes);
+    if (typeof db.shared_memory_bytes === 'number') memory += ` (+ ${bytesText(db.shared_memory_bytes)} of its base, shared)`;
   }
   rows.push(['In memory', memory, "The engine's footprint of the loaded graph"]);
-  if (db.pooled) rows.push(['Pooled', arr(db.pooledBy).length ? `by ${arr(db.pooledBy).join(', ')}` : 'yes']);
+  if (db.pooled) rows.push(['Pooled', arr(db.pooled_by).length ? `by ${arr(db.pooled_by).join(', ')}` : 'yes']);
   return rows;
 }
 
@@ -288,21 +288,21 @@ export function readOnlyLocked(answer = {}) {
 
 /** `[label, value, title?]` rows of the Store's creation parameters and position (read-only). */
 export function storeRows(answer = {}) {
-  if (typeof answer.storeError === 'string') return [['Error', answer.storeError]];
+  if (typeof answer.store_error === 'string') return [['Error', answer.store_error]];
   const s = answer.store || {};
   const text = (v) => (v === null || v === undefined || v === '' ? '—' : String(v));
   const rows = [
-    ['Store id', text(s.storeId), "The Store's identity, made at its creation: a fork or repair is another store; a restored backup keeps it"],
-    ['Damage policy', text(s.damagePolicy), 'What the Store does when damage is found while it is open: maintenance (turns read-only) or continue'],
-    ['Chunk size', typeof s.chunkBytes === 'number' ? bytesText(s.chunkBytes) : '—', 'The snapshot chunk size'],
-    ['Created', text(s.createdAt)],
+    ['Store id', text(s.store_id), "The Store's identity, made at its creation: a fork or repair is another store; a restored backup keeps it"],
+    ['Damage policy', text(s.damage_policy), 'What the Store does when damage is found while it is open: maintenance (turns read-only) or continue'],
+    ['Chunk size', typeof s.chunk_bytes === 'number' ? bytesText(s.chunk_bytes) : '—', 'The snapshot chunk size'],
+    ['Created', text(s.created_at)],
     ['Backend', text(s.backend)],
-    ['Format version', text(s.formatVersion)],
-    ['Last commit', s.commitSeq ? `${s.commitSeq} at ${text(s.lastCommitAt)}` : 'none yet'],
+    ['Format version', text(s.format_version)],
+    ['Last commit', s.commit_seq ? `${s.commit_seq} at ${text(s.last_commit_at)}` : 'none yet'],
     ['Snapshots', text(s.snapshots)],
-    ['Journal (WAL)', typeof s.walBytes === 'number' ? bytesText(s.walBytes) : '—'],
+    ['Journal (WAL)', typeof s.wal_bytes === 'number' ? bytesText(s.wal_bytes) : '—'],
   ];
-  if (s.layerBase) rows.push(['Layer base', String(s.layerBase), 'The identity of the base this layer Store binds to']);
+  if (s.layer_base) rows.push(['Layer base', String(s.layer_base), 'The identity of the base this layer Store binds to']);
   return rows;
 }
 
@@ -313,7 +313,7 @@ export function storeRows(answer = {}) {
  */
 export function recoveryView(answer = {}) {
   const r = answer.recovery && typeof answer.recovery === 'object' ? answer.recovery : {};
-  const u = r.uncleanShutdown && typeof r.uncleanShutdown === 'object' ? r.uncleanShutdown : null;
+  const u = r.unclean_shutdown && typeof r.unclean_shutdown === 'object' ? r.unclean_shutdown : null;
   let unclean = null;
   if (u && u.check && typeof u.check === 'object') {
     const c = u.check;
@@ -321,18 +321,18 @@ export function recoveryView(answer = {}) {
     if (typeof c.state === 'string') rows.push(['State afterwards', c.state]);
     const rec = c.recovery && typeof c.recovery === 'object' ? c.recovery : null;
     if (rec) {
-      rows.push(['Closed cleanly', rec.cleanClose ? 'yes' : 'no (the server was killed)']);
-      rows.push(['Journal replayed', `${rec.commitsReplayed || 0} commit(s) onto snapshot ${rec.snapshotCommitSeq}, now at commit ${rec.commitSeq}`]);
-      if (rec.tornTail) rows.push(['Torn tail cut', rec.tornTail]);
-      if (rec.intentCompleted) rows.push(['Completed', rec.intentCompleted]);
+      rows.push(['Closed cleanly', rec.clean_close ? 'yes' : 'no (the server was killed)']);
+      rows.push(['Journal replayed', `${rec.commits_replayed || 0} commit(s) onto snapshot ${rec.snapshot_commit_seq}, now at commit ${rec.commit_seq}`]);
+      if (rec.torn_tail) rows.push(['Torn tail cut', rec.torn_tail]);
+      if (rec.intent_completed) rows.push(['Completed', rec.intent_completed]);
       if (rec.maintenance) rows.push(['Opened', 'in maintenance mode (damage found)']);
     }
     const v = c.verify && typeof c.verify === 'object' ? c.verify : null;
     if (v) rows.push(['Verify', v.ok ? 'no problem found' : `${Array.isArray(v.problems) ? v.problems.length : 0} problem(s)`]);
     if (typeof c.message === 'string' && c.message) rows.push(['Note', c.message]);
     unclean = {
-      when: typeof u.detectedAtMs === 'number' ? new Date(u.detectedAtMs).toISOString().replace(/\.\d{3}Z$/, 'Z') : '',
-      pid: typeof u.previousPid === 'number' ? u.previousPid : null,
+      when: instantText(u.detected_at),
+      pid: typeof u.previous_pid === 'number' ? u.previous_pid : null,
       outcome: typeof c.outcome === 'string' ? c.outcome : '',
       rows,
     };
@@ -359,14 +359,14 @@ export function recoveryView(answer = {}) {
  */
 export function verifyView(answer = {}) {
   const r = answer.recovery && typeof answer.recovery === 'object' ? answer.recovery : {};
-  const last = r.lastVerify && typeof r.lastVerify === 'object' && typeof r.lastVerify.verdict === 'string' ? r.lastVerify : null;
-  const needsModel = str(r.needsModel);
+  const last = r.last_verify && typeof r.last_verify === 'object' && typeof r.last_verify.verdict === 'string' ? r.last_verify : null;
+  const needsModel = str(r.needs_model);
   const problems = last ? arr(last.problems).map(problemText).filter(Boolean) : [];
-  const count = last && typeof last.problemCount === 'number' ? last.problemCount : problems.length;
+  const count = last && typeof last.problem_count === 'number' ? last.problem_count : problems.length;
   const more = Math.max(0, count - problems.length);
-  const when = last && typeof last.atMs === 'number' ? new Date(last.atMs).toISOString().replace(/\.\d{3}Z$/, 'Z') : '';
+  const when = last && instantText(last.at);
   const plural = (n, thing) => `${n} ${thing}${n === 1 ? '' : 's'}`;
-  const modelRemedyOf = (models) => modelRemedy({ ...(last || {}), modelsMissing: models });
+  const modelRemedyOf = (models) => modelRemedy({ ...(last || {}), models_missing: models });
   if (!last) {
     if (needsModel) {
       return { tone: 'warn', text: `It needs the embedding model ${needsModel}: its blob is missing, so the database cannot load (the graph data is intact). Never verified: Verify checks the whole Store.`, problems: [], more: 0, remedy: modelRemedyOf([needsModel]) };
@@ -381,7 +381,7 @@ export function verifyView(answer = {}) {
       }
       return { tone: 'ok', text: `${at}: no problem found.`, problems: [], more: 0, remedy: '' };
     case 'needs-model': {
-      const models = arr(last.modelsMissing).filter((m) => typeof m === 'string' && m);
+      const models = arr(last.models_missing).filter((m) => typeof m === 'string' && m);
       const named = models.length ? models.join(', ') : needsModel || 'a model';
       return { tone: 'warn', text: `${at}: the embedding model ${named} is missing (the graph data is intact; not damage).`, problems, more, remedy: modelRemedyOf(models.length ? models : [needsModel].filter(Boolean)) };
     }
@@ -416,8 +416,8 @@ export function settingsMcpRows(answer = {}) {
   return arr(mcp.names).filter((r) => r && typeof r.name === 'string').map((r) => ({
     name: r.name,
     kind: r.kind === 'alias' ? 'alias' : 'database',
-    offered: r.effectiveExposed !== false,
-    readOnly: r.effectiveReadOnly === true,
+    offered: r.effective_exposed !== false,
+    readOnly: r.effective_read_only === true,
     sessions: num(r.sessions) || 0,
     calls: num(r.calls) || 0,
   }));
@@ -427,7 +427,7 @@ export function settingsMcpRows(answer = {}) {
 export function mcpText(answer = {}) {
   const mcp = answer.mcp || {};
   if (typeof mcp.error === 'string') return mcp.error;
-  if (mcp.endpointBuilt === false) return 'MCP is off in server.toml (no endpoint).';
+  if (mcp.endpoint_built === false) return 'MCP is off in server.toml (no endpoint).';
   if (mcp.enabled === false) return 'MCP is switched off for the whole server.';
   return 'MCP is on.';
 }
@@ -447,7 +447,7 @@ export function changedText(name, answer = {}) {
   const limits = fields.some((f) => String(f).startsWith('limits.'));
   const what = fields.length ? fields.join(', ') : 'nothing';
   let later = limits && (answer.limits || {}).loaded === true ? ' The limits apply to its new runs now.' : '';
-  if (fields.includes('durability') && (answer.durability || {}).reloadNeeded === true) {
+  if (fields.includes('durability') && (answer.durability || {}).reload_needed === true) {
     later += ' The durability applies at its next load.';
   }
   return `${name}: changed ${what}.${later}`;

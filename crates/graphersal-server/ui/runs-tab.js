@@ -43,7 +43,7 @@ export default {
       try {
         const answer = await admin.runs(s.db || undefined);
         s.runs = runRows(answer);
-        s.textHeadChars = Number.isInteger(answer.textHeadChars) ? answer.textHeadChars : 200;
+        s.textHeadChars = Number.isInteger(answer.text_head_chars) ? answer.text_head_chars : 200;
         s.loaded = s.db ? answer.loaded !== false : true;
         s.read = true;
         s.error = null;

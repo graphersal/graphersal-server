@@ -40,15 +40,15 @@ async function mockServer() {
       res.writeHead(status, { 'Content-Type': 'application/json', ...extra });
       res.end(JSON.stringify(body));
     };
-    const unauthorized = () => send(401, { error: 'log in first', login: '/' }, { 'WWW-Authenticate': 'Bearer' });
+    const unauthorized = () => send(401, { detail: 'log in first', details: { login: '/' } }, { 'WWW-Authenticate': 'Bearer' });
     if (url.pathname === '/api/ui/login' && req.method === 'POST') {
       let body;
       try {
         body = JSON.parse(raw);
       } catch {
-        return send(400, { error: 'the body must be {"token"}' });
+        return send(400, { detail: 'the body must be {"token"}' });
       }
-      if (Object.keys(body).some((k) => k !== 'token')) return send(400, { error: 'the body must be {"token"}' });
+      if (Object.keys(body).some((k) => k !== 'token')) return send(400, { detail: 'the body must be {"token"}' });
       if (body.token !== TOKEN) return unauthorized();
       sessions.add('s1');
       return send(200, { principal: { id: 'bob', kind: 'user', admin: false } }, {
@@ -58,16 +58,16 @@ async function mockServer() {
     if (url.pathname === '/api/ui/logout' && req.method === 'POST') {
       const ended = !!who;
       sessions.delete('s1');
-      return send(200, { loggedOut: ended }, { 'Set-Cookie': 'gs_session=; Max-Age=0' });
+      return send(200, { logged_out: ended }, { 'Set-Cookie': 'gs_session=; Max-Age=0' });
     }
     if (url.pathname === '/api/v1/databases' && req.method === 'GET') {
-      if (!who) return send(200, { databases: [{ name: 'demo', state: 'loaded', level: 'read', readOnly: true, description: '', playground: '/db/demo/' }] });
+      if (!who) return send(200, { databases: [{ name: 'demo', state: 'loaded', level: 'read', read_only: true, description: '', playground: '/db/demo/' }] });
       return send(200, {
         databases: [
-          { name: 'w', state: 'loaded', level: 'write', readOnly: false, description: 'the writable one', playground: '/db/w/' },
-          { name: 'cur', state: 'loaded', level: 'read', readOnly: true, description: '', playground: '/db/cur/', aliasOf: 'r' },
-          { name: 'r', state: 'unloaded', level: 'read', readOnly: true, description: '', playground: '/db/r/' },
-          { name: 'z z', state: 'loading', level: 'write', readOnly: false, description: '', playground: '/db/z z/' },
+          { name: 'w', state: 'loaded', level: 'write', read_only: false, description: 'the writable one', playground: '/db/w/' },
+          { name: 'cur', state: 'loaded', level: 'read', read_only: true, description: '', playground: '/db/cur/', alias_of: 'r' },
+          { name: 'r', state: 'unloaded', level: 'read', read_only: true, description: '', playground: '/db/r/' },
+          { name: 'z z', state: 'loading', level: 'write', read_only: false, description: '', playground: '/db/z z/' },
           { state: 'loaded' },
         ],
       });
@@ -77,9 +77,9 @@ async function mockServer() {
     }
     if (url.pathname.startsWith('/api/v1/admin/')) {
       if (!who) return unauthorized();
-      return send(404, { error: `unknown endpoint ${url.pathname}` });
+      return send(404, { detail: `unknown endpoint ${url.pathname}` });
     }
-    return send(404, { error: `not found: ${url.pathname}` });
+    return send(404, { detail: `not found: ${url.pathname}` });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}/`;
@@ -249,7 +249,7 @@ test('my databases: rows, notes and the empty text', () => {
 
 test('my databases marks an alias with the database it names now, and a real database', () => {
   const rows = mineRows({ databases: [
-    { name: 'prod', state: 'loaded', level: 'read', kind: 'alias', aliasOf: 'prod-2026-11' },
+    { name: 'prod', state: 'loaded', level: 'read', kind: 'alias', alias_of: 'prod-2026-11' },
     { name: 'acme', state: 'loaded', level: 'write', kind: 'database' },
   ] });
   assert.deepEqual(rows.map((r) => [r.name, r.kind, r.kindText, r.aliasOf]), [

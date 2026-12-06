@@ -144,7 +144,7 @@ test('announced prefixes: the UI\'s clients call the versioned paths only', asyn
       'POST /api/ui/login',
       'GET /api/v1/databases',
       'POST /api/ui/logout',
-      'GET /api/v1/admin/server-backup?withDatabases=1',
+      'GET /api/v1/admin/server-backup?with_databases=1',
     ]);
   } finally {
     setApiPaths(null);
@@ -167,7 +167,7 @@ test('no prefixes announced: the UI\'s clients call the versioned paths of the d
       'POST /api/ui/login',
       'GET /api/v1/databases',
       'POST /api/ui/logout',
-      'GET /api/v1/admin/server-backup?withDatabases=1',
+      'GET /api/v1/admin/server-backup?with_databases=1',
     ]);
   } finally {
     server.close();

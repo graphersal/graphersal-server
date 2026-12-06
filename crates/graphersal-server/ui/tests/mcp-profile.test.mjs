@@ -21,21 +21,21 @@ import { isConflict } from '../admin-api.js';
 /** A built-in answer shaped like the server's `GET api/admin/mcp/builtin`. */
 const BUILTIN = builtinOf({
   instructions: 'Graphersal built-in instructions.',
-  directoryInstructions: 'Pick a graph first.',
+  directory_instructions: 'Pick a graph first.',
   tools: [
-    { name: 'query', title: 'Query', description: 'Run a script (writes too).', readDescription: 'Run a script.', writes: true, default: true },
-    { name: 'gql', title: 'GQL', description: 'Run GQL.', readDescription: 'Run GQL.', writes: true, default: true },
-    { name: 'get_schema', title: 'Schema', description: 'The schema.', readDescription: 'The schema.', writes: false, default: true },
-    { name: 'run_saved_query', title: 'Run', description: 'Run a saved query.', readDescription: 'Run a saved query.', writes: true, default: true },
-    { name: 'set_schema', title: 'Set schema', description: 'Replace the schema.', readDescription: null, writes: true, default: true },
-    { name: 'usage_statistics', title: 'Usage', description: 'Usage.', readDescription: 'Usage.', writes: false, default: false },
+    { name: 'query', title: 'Query', description: 'Run a script (writes too).', read_description: 'Run a script.', writes: true, default: true },
+    { name: 'gql', title: 'GQL', description: 'Run GQL.', read_description: 'Run GQL.', writes: true, default: true },
+    { name: 'get_schema', title: 'Schema', description: 'The schema.', read_description: 'The schema.', writes: false, default: true },
+    { name: 'run_saved_query', title: 'Run', description: 'Run a saved query.', read_description: 'Run a saved query.', writes: true, default: true },
+    { name: 'set_schema', title: 'Set schema', description: 'Replace the schema.', read_description: null, writes: true, default: true },
+    { name: 'usage_statistics', title: 'Usage', description: 'Usage.', read_description: 'Usage.', writes: false, default: false },
   ],
   resources: [
     { name: 'schema', title: 'Schema', description: '', uri: 'graphersal://schema' },
     { name: 'saved-queries', title: 'Saved queries', description: '', uri: 'graphersal://saved-queries' },
     { name: 'gql-reference', title: 'GQL', description: '', uri: 'graphersal://gql-reference' },
   ],
-  serverName: 'graphersal', serverTitle: 'Graphersal', answerLimitChars: 100000, minAnswerChars: 1000, maxInstructionsChars: 20000,
+  server_name: 'graphersal', server_title: 'Graphersal', answer_limit_chars: 100000, min_answer_chars: 1000, max_instructions_chars: 20000,
 });
 
 test('requests: builtin, the profile of a name or the server default, set/clear with the revision, preview', () => {
@@ -191,7 +191,7 @@ test('folders of the saved queries, the queries a selection makes tools of, text
 test('the MCP state: each row names its profile source, and whether a default is set', () => {
   const rows = mcpRows({ databases: [{ name: 'kb', kind: 'database', profile: 'own' }, { name: 'x', kind: 'database', profile: 'weird' }] });
   assert.deepEqual(rows.map((r) => r.profile), ['own', 'builtin']);
-  assert.equal(defaultProfileOf({ defaultProfile: true }), true);
+  assert.equal(defaultProfileOf({ default_profile: true }), true);
   assert.equal(defaultProfileOf({}), false);
 });
 
@@ -199,7 +199,7 @@ test('the MCP state: each row names its profile source, and whether a default is
 async function mockServer() {
   const state = { profile: null, n: 0 };
   const revision = () => `rev${state.n}`;
-  const view = () => ({ name: 'kb', kind: 'database', profile: state.profile, source: state.profile ? 'own' : 'builtin', effective: state.profile, readOnly: false, loaded: true, savedQueries: [], warnings: [], revision: revision() });
+  const view = () => ({ name: 'kb', kind: 'database', profile: state.profile, source: state.profile ? 'own' : 'builtin', effective: state.profile, read_only: false, loaded: true, saved_queries: [], warnings: [], revision: revision() });
   const log = [];
   const server = http.createServer((req, res) => {
     let body = '';
@@ -210,13 +210,13 @@ async function mockServer() {
       log.push({ method: req.method, path: url.pathname, ifMatch: req.headers['if-match'] || '', body });
       if (url.pathname === '/api/ui/admin/mcp/builtin') return send(200, { instructions: 'built-in', tools: [], resources: [] });
       if (url.pathname === '/api/ui/admin/mcp/preview') return send(200, { instructions: 'Only kb.', tools: [{ name: 'gql', description: 'd' }], endpoint: '/db/kb/mcp' });
-      if (url.pathname !== '/api/v1/admin/mcp/databases/kb/profile') return send(404, { error: 'unknown' });
+      if (url.pathname !== '/api/v1/admin/mcp/databases/kb/profile') return send(404, { detail: 'unknown' });
       if (req.method === 'GET') return send(200, view());
       const expected = (req.headers['if-match'] || '').replace(/"/g, '');
-      if (expected && expected !== revision()) return send(409, { error: 'the MCP settings changed', help: 'changed by someone else: reload', revision: revision() });
+      if (expected && expected !== revision()) return send(412, { detail: 'the MCP settings changed', help: 'changed by someone else: reload', details: { revision: revision() } });
       if (req.method === 'PUT') {
         const parsed = JSON.parse(body);
-        if (parsed.profile.tools && parsed.profile.tools.inclde) return send(400, { error: 'the MCP profile is not valid: unknown key "tools.inclde" (did you mean "tools.include"?)' });
+        if (parsed.profile.tools && parsed.profile.tools.inclde) return send(400, { detail: 'the MCP profile is not valid: unknown key "tools.inclde" (did you mean "tools.include"?)' });
         state.profile = parsed.profile;
       } else {
         state.profile = null;
@@ -272,8 +272,8 @@ test('the /mcp block in previews: the body for a name or the server default with
   assert.deepEqual(previewBody('kb', 'read', profile, 'ignored'), { name: 'kb', endpoint: 'database', level: 'read', profile });
   assert.deepEqual(previewBody(null, 'write', profile, ''), { endpoint: 'server', level: 'write', profile });
   assert.deepEqual(previewBody(null, 'read', profile, ' kb '), { endpoint: 'server', level: 'read', profile, name: 'kb' });
-  assert.equal(directoryBlockOf({ directoryBlock: '--- Instructions for this database "kb" ---' }), '--- Instructions for this database "kb" ---');
-  assert.equal(directoryBlockOf({ directoryBlock: null }), '');
+  assert.equal(directoryBlockOf({ directory_block: '--- Instructions for this database "kb" ---' }), '--- Instructions for this database "kb" ---');
+  assert.equal(directoryBlockOf({ directory_block: null }), '');
   assert.equal(directoryBlockOf(null), '');
   assert.deepEqual(previewDatabases([
     { name: 'w', kind: 'database' }, { name: 'cur', kind: 'alias' }, { name: 'gone', kind: 'missing' }, { x: 1 },

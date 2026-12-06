@@ -25,8 +25,8 @@ test('requests: the view and a change based on the revision', () => {
   assert.deepEqual(settingsRequest.change('acme', { description: 'x' }), {
     method: 'PUT', path: 'api/admin/databases/acme/settings', body: { description: 'x' },
   });
-  assert.deepEqual(settingsRequest.change('acme', { autoLoad: true }, 'r1'), {
-    method: 'PUT', path: 'api/admin/databases/acme/settings', body: { autoLoad: true }, ifMatch: 'r1',
+  assert.deepEqual(settingsRequest.change('acme', { auto_load: true }, 'r1'), {
+    method: 'PUT', path: 'api/admin/databases/acme/settings', body: { auto_load: true }, ifMatch: 'r1',
   });
 });
 
@@ -70,28 +70,28 @@ function answerOf({ loaded = true, override = null, inEffect = null, reloadNeede
     name: 'acme',
     revision: 'rev0',
     database: {
-      name: 'acme', state: loaded ? 'loaded' : 'unloaded', kind: 'plain', role: 'normal', readOnly: false, autoLoad: false,
-      description: 'Acme', created: '2026-11-26T10:00:00Z', sizeBytes: 2048, memoryBytes: loaded ? 4096 : null,
+      name: 'acme', state: loaded ? 'loaded' : 'unloaded', kind: 'plain', role: 'normal', read_only: false, auto_load: false,
+      description: 'Acme', created: '2026-11-26T10:00:00Z', size_bytes: 2048, memory_bytes: loaded ? 4096 : null,
     },
     aliases: ['prod'],
     layers: [],
     limits: {
       loaded,
-      reloadNeeded,
+      reload_needed: reloadNeeded,
       applies: 'x',
-      serverError: null,
+      server_error: null,
       keys: LIMIT_KEYS.map((key) => {
         const row = { key, override: null, server: key === 'timeout_ms' ? 30000 : null };
         if (key === 'max_operations') row.override = override;
         row.effective = row.override ?? row.server;
         row.source = row.override !== null ? 'database' : row.server !== null ? 'server' : 'none';
-        if (loaded) row.inEffect = key === 'max_operations' ? inEffect : row.server;
+        if (loaded) row.in_effect = key === 'max_operations' ? inEffect : row.server;
         return row;
       }),
     },
-    mcp: { enabled: true, endpointBuilt: true, serving: true, revision: 'm', names: [
-      { name: 'acme', kind: 'database', effectiveExposed: true, effectiveReadOnly: false, sessions: 1, calls: 3 },
-      { name: 'prod', kind: 'alias', target: 'acme', effectiveExposed: false, effectiveReadOnly: true },
+    mcp: { enabled: true, endpoint_built: true, serving: true, revision: 'm', names: [
+      { name: 'acme', kind: 'database', effective_exposed: true, effective_read_only: false, sessions: 1, calls: 3 },
+      { name: 'prod', kind: 'alias', target: 'acme', effective_exposed: false, effective_read_only: true },
     ] },
     grants: [
       { subject: 'user:bob', database: 'acme', level: 'write', via: 'database' },
@@ -101,9 +101,9 @@ function answerOf({ loaded = true, override = null, inEffect = null, reloadNeede
     admins: ['admin'],
     backups: { count: 2, bytes: 4096, latest: { backup: '2026-11-26T10-00-00Z' } },
     store: {
-      storeId: '0123456789abcdef0123456789abcdef', graphId: 'f'.repeat(32), damagePolicy: 'maintenance', chunkBytes: 1048576,
-      createdAt: '2026-11-26T09:00:00Z', formatVersion: 4, backend: 'directory', commitSeq: 7, lastCommitAt: '2026-11-26T10:00:00Z',
-      layerBase: null, snapshots: 1, walBytes: 512, clean: true,
+      store_id: '0123456789abcdef0123456789abcdef', graph_id: 'f'.repeat(32), damage_policy: 'maintenance', chunk_bytes: 1048576,
+      created_at: '2026-11-26T09:00:00Z', format_version: 4, backend: 'directory', commit_seq: 7, last_commit_at: '2026-11-26T10:00:00Z',
+      layer_base: null, snapshots: 1, wal_bytes: 512, clean: true,
     },
   };
 }
@@ -155,7 +155,7 @@ test('sections: identity, state and sizes, store, grants, MCP, backups', () => {
   assert.equal(store.Backend, 'directory');
   assert.equal(store['Format version'], '4');
   assert.equal(store['Last commit'], '7 at 2026-11-26T10:00:00Z');
-  assert.deepEqual(storeRows({ storeError: 'broken' }), [['Error', 'broken']]);
+  assert.deepEqual(storeRows({ store_error: 'broken' }), [['Error', 'broken']]);
   const grants = settingsGrantRows(a);
   assert.deepEqual(grants.map((g) => [g.subject, g.on, g.via]), [
     ['user:bob', 'acme', 'database'], ['user:carol', 'prod', 'alias'], ['anonymous', '* (every database)', 'all'],
@@ -166,7 +166,7 @@ test('sections: identity, state and sizes, store, grants, MCP, backups', () => {
     ['acme', 'database', true, false, 1], ['prod', 'alias', false, true, 0],
   ]);
   assert.equal(mcpText(a), 'MCP is on.');
-  assert.equal(mcpText({ mcp: { enabled: false, endpointBuilt: true } }), 'MCP is switched off for the whole server.');
+  assert.equal(mcpText({ mcp: { enabled: false, endpoint_built: true } }), 'MCP is switched off for the whole server.');
   assert.equal(mcpText({ mcp: { error: 'mcp.toml: bad' } }), 'mcp.toml: bad');
   assert.equal(backupsText(a), '2 backups (4.0 KB), latest 2026-11-26T10-00-00Z');
   assert.equal(backupsText({ backups: { count: 0 } }), 'No backups yet.');
@@ -181,7 +181,7 @@ async function mockServer() {
   const answer = (changed) => {
     const a = answerOf({ loaded: false });
     a.revision = revision();
-    Object.assign(a.database, { description: state.description, readOnly: state.readOnly, autoLoad: state.autoLoad });
+    Object.assign(a.database, { description: state.description, read_only: state.readOnly, auto_load: state.autoLoad });
     a.limits.keys = LIMIT_KEYS.map((key) => {
       const override = key in state.limits ? state.limits[key] : null;
       return { key, override, server: null, effective: override, source: override === null ? 'none' : 'database' };
@@ -202,18 +202,18 @@ async function mockServer() {
       log.push({ method: req.method, path: url.pathname, ifMatch: req.headers['if-match'] || '', body });
       // The view is the UI's (`api/ui/`), the change public (`api/v1/`).
       const home = req.method === 'GET' ? '/api/ui/admin/databases/acme/settings' : '/api/v1/admin/databases/acme/settings';
-      if (url.pathname !== home) return send(404, { error: 'no such database' });
+      if (url.pathname !== home) return send(404, { detail: 'no such database' });
       if (req.method === 'GET') return send(200, answer());
-      if (req.method !== 'PUT') return send(405, { error: 'method' });
+      if (req.method !== 'PUT') return send(405, { detail: 'method' });
       const expected = (req.headers['if-match'] || '').replace(/"/g, '');
       if (expected && expected !== revision()) {
-        return send(409, { error: "the settings of database 'acme' changed", help: 'changed by someone else: reload', revision: revision() });
+        return send(412, { detail: "the settings of database 'acme' changed", help: 'changed by someone else: reload', details: { revision: revision() } });
       }
       const parsed = JSON.parse(body || '{}');
       const changed = [];
       if ('description' in parsed) { state.description = parsed.description; changed.push('description'); }
-      if ('readOnly' in parsed) { state.readOnly = parsed.readOnly; changed.push('readOnly'); }
-      if ('autoLoad' in parsed) { state.autoLoad = parsed.autoLoad; changed.push('autoLoad'); }
+      if ('read_only' in parsed) { state.readOnly = parsed.read_only; changed.push('read_only'); }
+      if ('auto_load' in parsed) { state.autoLoad = parsed.auto_load; changed.push('auto_load'); }
       for (const [key, value] of Object.entries(parsed.limits || {})) {
         if (value === null) delete state.limits[key]; else state.limits[key] = value;
         changed.push(`limits.${key}`);
@@ -240,19 +240,19 @@ test('a round against the mock: description, a limit set and cleared, read-only,
     assert.equal(view.database.description, 'Acme graph');
     assert.deepEqual(view.changed, ['description']);
     // Another browser's change based on the old revision: refused, a warning, read again.
-    await assert.rejects(settings.change('acme', { autoLoad: true }, first), (err) => {
+    await assert.rejects(settings.change('acme', { auto_load: true }, first), (err) => {
       assert.ok(isConflict(err));
       assert.equal(refusalNotice(err).tone, 'warn');
       return true;
     });
     view = await settings.view('acme');
-    assert.equal(view.database.autoLoad, false, 'nothing changed');
+    assert.equal(view.database.auto_load, false, 'nothing changed');
     view = await settings.change('acme', limitSetBody('max_operations', '1_000'), view.revision);
     assert.equal(limitRows(view).find((r) => r.key === 'max_operations').override, 1000);
     view = await settings.change('acme', limitClearBody('max_operations'), view.revision);
     assert.equal(limitRows(view).find((r) => r.key === 'max_operations').source, 'none');
-    view = await settings.change('acme', { readOnly: true }, view.revision);
-    assert.equal(view.database.readOnly, true);
+    view = await settings.change('acme', { read_only: true }, view.revision);
+    assert.equal(view.database.read_only, true);
     const puts = srv.log.filter((e) => e.method === 'PUT');
     assert.deepEqual(puts.map((e) => e.ifMatch), ['"rev0"', '"rev0"', '"rev1"', '"rev2"', '"rev3"']);
     assert.equal(puts[2].body, '{"limits":{"max_operations":1000}}');

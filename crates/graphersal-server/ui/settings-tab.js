@@ -10,7 +10,7 @@
 // load: a loaded database shows the mode it runs with and offers the reload; a base keeps the
 // default). The database comes from the tab's address parameter `db` (the
 // Databases tab's row button "Settings…") or the picker. Every change sends the view's
-// revision: a change someone else made meanwhile is refused (409) and the tab reads the view
+// revision: a change someone else made meanwhile is refused (412, `details.revision`) and the tab reads the view
 // again. The view is read on every visit of the tab and when the window gets the focus back
 // (./shared.js `useFreshData`; an open edit keeps its input); every table sorts by any column.
 // Requests, rules and rows: ./settings-api.js.
@@ -189,7 +189,7 @@ export default {
     function setFlag(field, event) {
       const value = !!event.target.checked;
       if (field === 'readOnly' && !value && readOnlyLocked(s.answer || {})) return;
-      change(field, { [field]: value });
+      change(field, { [field === 'readOnly' ? 'read_only' : 'auto_load']: value });
     }
     function setLimit(row) {
       const text = s.edits[row.key];
@@ -299,14 +299,14 @@ export default {
     </dl>
     <div class="srv-form srv-narrow">
       <label class="inline" :title="readOnlyLocked(s.answer) ? baseFrozen : 'Served read-only: every write is refused. Applies at once, also to a loaded database.'">
-        <input type="checkbox" :checked="db.readOnly" :disabled="!!s.busy || readOnlyLocked(s.answer)" data-settings-read-only @change="setFlag('readOnly', $event)"> Read-only</label>
+        <input type="checkbox" :checked="db.read_only" :disabled="!!s.busy || readOnlyLocked(s.answer)" data-settings-read-only @change="setFlag('readOnly', $event)"> Read-only</label>
       <label class="inline" title="Loaded when the server starts.">
-        <input type="checkbox" :checked="db.autoLoad" :disabled="!!s.busy" data-settings-auto-load @change="setFlag('autoLoad', $event)"> Load at server start</label>
+        <input type="checkbox" :checked="db.auto_load" :disabled="!!s.busy" data-settings-auto-load @change="setFlag('autoLoad', $event)"> Load at server start</label>
     </div>
-    <p class="muted" data-settings-new-defaults>These two are this database's own settings. {{ newDatabaseText(s.answer.serverDefaults) }} <a href="#settings" @click.prevent="openDefaults">Server defaults…</a></p>
+    <p class="muted" data-settings-new-defaults>These two are this database's own settings. {{ newDatabaseText(s.answer.server_defaults) }} <a href="#settings" @click.prevent="openDefaults">Server defaults…</a></p>
 
     <div class="srv-head"><h2>Journal durability</h2></div>
-    <p class="muted">When the database's journal (its write-ahead log) is synced to disk: what a crash of the server process or of the machine may lose. {{ newDatabaseText(s.answer.serverDefaults, 'durability') }}</p>
+    <p class="muted">When the database's journal (its write-ahead log) is synced to disk: what a crash of the server process or of the machine may lose. {{ newDatabaseText(s.answer.server_defaults, 'durability') }}</p>
     <form class="srv-form srv-narrow" data-settings-durability @submit.prevent="saveDurability">
       <label>Mode
         <select v-model="s.durMode" name="durability" :disabled="!!s.busy || durabilityView(s.answer).locked" data-settings-durability-mode @change="s.editingDurability = true">
@@ -331,9 +331,9 @@ export default {
     <div class="notice srv-notice" :class="noticeClass(limitsNote(s.answer))" data-settings-limits-note>
       <div class="srv-notice-text"><span>{{ limitsNote(s.answer).text }}</span>
         <p v-if="limitsNote(s.answer).help" class="srv-help">{{ limitsNote(s.answer).help }}</p></div>
-      <button v-if="s.answer.limits && s.answer.limits.reloadNeeded" type="button" class="btn small" :disabled="!!s.busy" data-settings-reload @click="reloadNow">{{ s.busy === 'reload' ? 'Reloading…' : 'Unload and load now…' }}</button>
+      <button v-if="s.answer.limits && s.answer.limits.reload_needed" type="button" class="btn small" :disabled="!!s.busy" data-settings-reload @click="reloadNow">{{ s.busy === 'reload' ? 'Reloading…' : 'Unload and load now…' }}</button>
     </div>
-    <p v-if="s.answer.limits && s.answer.limits.serverError" class="muted">server.toml: {{ s.answer.limits.serverError }}</p>
+    <p v-if="s.answer.limits && s.answer.limits.server_error" class="muted">server.toml: {{ s.answer.limits.server_error }}</p>
     <div class="srv-table-wrap">
     <table class="data-table srv-table srv-settings-limits">
       <thead><tr><sort-th :s="limitSort" k="key">Limit</sort-th><sort-th :s="limitSort" k="override" num title="This database's own value (database.toml)">This database</sort-th><sort-th :s="limitSort" k="server" num title="server.toml [limits.query]">Server default</sort-th><sort-th :s="limitSort" k="effective" num title="What the files say: applied at once by a change here, read by every load">Effective</sort-th><sort-th :s="limitSort" k="source">From</sort-th><sort-th v-if="loaded" :s="limitSort" k="inEffect" num title="What the loaded database runs under now">Now</sort-th><th><span class="sr-only">Change</span></th></tr></thead>
@@ -403,7 +403,7 @@ export default {
     </div>
 
     <div class="srv-head"><h2>Store</h2></div>
-    <p class="muted">Creation parameters: fixed when the Store was created, shown read-only. {{ newDatabaseText(s.answer.serverDefaults, 'store') }}</p>
+    <p class="muted">Creation parameters: fixed when the Store was created, shown read-only. {{ newDatabaseText(s.answer.server_defaults, 'store') }}</p>
     <dl class="srv-facts" data-settings-store>
       <template v-for="r in storeRows(s.answer)" :key="r[0]"><dt>{{ r[0] }}</dt><dd :title="r[2] || null" class="mono">{{ r[1] }}</dd></template>
     </dl>

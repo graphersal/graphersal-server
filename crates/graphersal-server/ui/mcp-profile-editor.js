@@ -10,7 +10,7 @@
 // server's own `initialize` and `tools/list` for the profile in the form, as a reader or a
 // writer, nothing saved; with the block "Instructions for this database" that /mcp gives after
 // use_graph: for the name, or for a database chosen beside "Preview /mcp"). Save sends the
-// profile with the revision it was read at: a change made meanwhile is refused (409) and the
+// profile with the revision it was read at: a change made meanwhile is refused (412, `details.revision`) and the
 // form is kept. Data is read when the editor opens; the
 // tab's refreshes never touch the form. Requests, form and texts: ./mcp-profile-api.js.
 
@@ -51,8 +51,8 @@ export default {
 
     const built = computed(() => (st.form && st.builtin ? profileFromForm(st.form, st.builtin) : { profile: {}, problems: [] }));
     const shownJson = computed(() => profileText(built.value.profile));
-    const folders = computed(() => folderChoices(st.view && st.view.savedQueries));
-    const chosenQueries = computed(() => (st.form ? selectedQueries(st.view && st.view.savedQueries, st.form.savedQueries) : []));
+    const folders = computed(() => folderChoices(st.view && st.view.saved_queries));
+    const chosenQueries = computed(() => (st.form ? selectedQueries(st.view && st.view.saved_queries, st.form.savedQueries) : []));
     const title = computed(() => (props.name ? `MCP profile of ${props.name}` : 'Server default MCP profile'));
     const endpoint = computed(() => (props.name ? `/db/${props.name}/mcp` : '/mcp'));
     const previewList = computed(() => previewTools(st.preview || {}));
@@ -211,7 +211,7 @@ export default {
     <template v-if="st.form && st.builtin">
     <p class="muted" data-profile-source>Now applies: <strong :title="sourceTitle(st.view.source)">{{ PROFILE_SOURCES[st.view.source] || st.view.source }}</strong><template v-if="kind === 'alias' && target"> (alias of {{ target }})</template>.
       <template v-if="st.startedFrom !== 'own'"> The form starts from {{ PROFILE_SOURCES[st.startedFrom] || 'the built-in profile' }}; saving gives this {{ name ? 'name' : 'server' }} its own profile.</template>
-      <template v-if="st.view.readOnly"> MCP serves it read-only (a base, its read-only flag or MCP read-only): agents get the reading tools only.</template>
+      <template v-if="st.view.read_only"> MCP serves it read-only (a base, its read-only flag or MCP read-only): agents get the reading tools only.</template>
       <button type="button" class="btn small" data-profile-builtin @click="startFromBuiltin">Start from the built-in profile</button></p>
     <ul v-if="st.view.warnings && st.view.warnings.length" class="srv-problems"><li v-for="w in st.view.warnings" :key="w">{{ w }}</li></ul>
 
@@ -274,7 +274,7 @@ export default {
           <label>Note of a query that writes
             <select v-model="st.form.savedQueries.writeNote" data-profile-sq-note><option value="default">Built-in: "CHANGES DATA ...; run it only when the user asked"</option><option value="none">None</option><option value="custom">My text</option></select></label>
           <label v-if="st.form.savedQueries.writeNote === 'custom'">Text ({effects} stands for what the query changes) <input v-model="st.form.savedQueries.writeNoteText" data-profile-sq-note-text></label>
-          <p v-if="st.view.savedQueries" class="srv-field-hint" data-profile-sq-chosen>Tools now: {{ chosenQueries.length ? chosenQueries.join(', ') : 'none' }}</p>
+          <p v-if="st.view.saved_queries" class="srv-field-hint" data-profile-sq-chosen>Tools now: {{ chosenQueries.length ? chosenQueries.join(', ') : 'none' }}</p>
         </template>
       </fieldset>
 
@@ -321,7 +321,7 @@ export default {
 
     <div v-if="st.previewError" class="notice srv-notice srv-error" role="alert"><div class="srv-notice-text"><span>{{ st.previewError.text }}</span><p v-if="st.previewError.help" class="srv-help">{{ st.previewError.help }}</p></div></div>
     <div v-if="st.preview" class="srv-profile-preview" data-profile-preview>
-      <div class="srv-head"><h3>What an agent sees on <span class="mono">{{ st.preview.endpoint }}</span> ({{ st.preview.readOnly ? 'may only read' : 'may write' }}; not saved yet)</h3><span class="spacer"></span><button type="button" class="btn small" @click="st.preview = null">Hide</button></div>
+      <div class="srv-head"><h3>What an agent sees on <span class="mono">{{ st.preview.endpoint }}</span> ({{ st.preview.read_only ? 'may only read' : 'may write' }}; not saved yet)</h3><span class="spacer"></span><button type="button" class="btn small" @click="st.preview = null">Hide</button></div>
       <ul v-if="(st.preview.notes || []).length || (st.preview.warnings || []).length" class="srv-problems"><li v-for="n in [...(st.preview.notes || []), ...(st.preview.warnings || [])]" :key="n">{{ n }}</li></ul>
       <p class="muted">Server: <span class="mono">{{ st.preview.serverInfo && st.preview.serverInfo.name }}</span></p>
       <h4>Instructions</h4>

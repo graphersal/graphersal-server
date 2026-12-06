@@ -40,16 +40,16 @@ test('the dialog offers the shared models the Store does not hold yet', () => {
   const shared = { models: [{ repo: 'acme/tiny' }, { repo: 'acme/other' }, { repo: 'acme/tiny' }, { blob: 'x' }] };
   assert.deepEqual(sharedModelRepos(shared), ['acme/other', 'acme/tiny']);
   assert.deepEqual(sharedModelRepos(null), []);
-  assert.deepEqual(attachModelChoices(shared, { store: { models: ['acme/tiny'], defaultModel: 'acme/tiny' } }), {
+  assert.deepEqual(attachModelChoices(shared, { store: { models: ['acme/tiny'], default_model: 'acme/tiny' } }), {
     models: ['acme/other'], held: ['acme/tiny'], current: 'acme/tiny', error: null,
   });
-  assert.deepEqual(attachModelChoices(shared, { storeError: 'gone' }).error, 'gone');
+  assert.deepEqual(attachModelChoices(shared, { store_error: 'gone' }).error, 'gone');
   assert.deepEqual(attachModelChoices({ models: [] }, { store: { models: [] } }).models, []);
 });
 
 test('the attach outcome says what changed and when it applies', () => {
   assert.equal(
-    attachModelOutcomeText('kb', { name: 'kb', model: 'acme/tiny', attached: true, defaultChanged: true, loaded: true, warnings: [] }),
+    attachModelOutcomeText('kb', { name: 'kb', model: 'acme/tiny', attached: true, default_changed: true, loaded: true, warnings: [] }),
     'Added acme/tiny to "kb"; it is the default model now. Its next queries can use it.',
   );
   assert.equal(
@@ -62,10 +62,10 @@ test('the attach outcome says what changed and when it applies', () => {
 
 test('the create body carries models and a default for a plain database only', () => {
   assert.deepEqual(createBody({ name: 'kb', models: ['acme/tiny', ' acme/tiny', ''], defaultModel: 'acme/tiny' }), {
-    body: { name: 'kb', models: ['acme/tiny'], defaultModel: 'acme/tiny' },
+    body: { name: 'kb', models: ['acme/tiny'], default_model: 'acme/tiny' },
   });
   assert.deepEqual(createBody({ name: 'kb', models: [], defaultModel: '' }), { body: { name: 'kb' } });
-  assert.deepEqual(createBody({ name: 'kb', defaultModel: 'acme/tiny' }).body, { name: 'kb', defaultModel: 'acme/tiny' });
+  assert.deepEqual(createBody({ name: 'kb', defaultModel: 'acme/tiny' }).body, { name: 'kb', default_model: 'acme/tiny' });
   assert.deepEqual(createBody({ name: 'b', role: 'base', models: ['acme/tiny'] }).problems, [CREATE_MODELS_REFUSED]);
   assert.deepEqual(createBody({ name: 'l', kind: 'layer', base: 'b', models: ['acme/tiny'] }).problems, [CREATE_MODELS_REFUSED]);
 });

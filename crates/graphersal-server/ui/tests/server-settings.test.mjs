@@ -38,8 +38,8 @@ function viewOf({ set = {}, pending = [], running = true } = {}) {
     path: '/srv/server.toml',
     revision: 'rev0',
     running,
-    restartPending: pending,
-    mcpExposeNew: false,
+    restart_pending: pending,
+    mcp_expose_new: false,
     keys: RUST_KEYS.map((key) => {
       const section = key.includes('.') ? key.slice(0, key.lastIndexOf('.')) : '';
       const def = key in defaults ? defaults[key] : null;
@@ -52,7 +52,7 @@ function viewOf({ set = {}, pending = [], running = true } = {}) {
         kind: kinds[key] || 'count',
         choices: key === 'defaults.damage_policy' ? ['maintenance', 'continue'] : key === 'http.public_scheme' ? ['http', 'https'] : null,
         applies: applies(key),
-        appliesText: '',
+        applies_text: '',
         running: def,
         pending: pending.includes(key),
         help: `help of ${key}`,
@@ -119,10 +119,10 @@ test('texts: restart pending and the outcome of a save', () => {
   assert.equal(pendingText(viewOf()), '');
   assert.deepEqual(pendingKeys(viewOf({ pending: ['listen', 7] })), ['listen']);
   assert.match(pendingText(viewOf({ pending: ['listen'] })), /^Restart pending: listen\. .*next start/);
-  const now = savedNotice({ changed: ['limits.upload_bytes'], applied: ['limits.upload_bytes'], restartPending: [] });
+  const now = savedNotice({ changed: ['limits.upload_bytes'], applied: ['limits.upload_bytes'], restart_pending: [] });
   assert.equal(now.tone, 'ok');
   assert.match(now.help, /Applied now: limits.upload_bytes/);
-  const later = savedNotice({ changed: ['listen', 'limits.query.timeout_ms'], applied: [], restartPending: ['listen'], rewritten: true });
+  const later = savedNotice({ changed: ['listen', 'limits.query.timeout_ms'], applied: [], restart_pending: ['listen'], rewritten: true });
   assert.equal(later.tone, 'warn');
   assert.match(later.help, /Restart pending: listen\./);
   assert.match(later.help, /Applies when used: limits.query.timeout_ms/);
@@ -138,7 +138,7 @@ test('a database: inherited or override per key, and what new databases get', ()
   assert.equal(rows.find((r) => r.key === 'timeout_ms').inherited, true);
   assert.equal(rows.find((r) => r.key === 'max_operations').inherited, false);
   assert.equal(rows.find((r) => r.key === 'max_map_size').inherited, true);
-  const defaults = { autoLoad: true, readOnly: false, chunkBytes: 65536, damagePolicy: 'continue', mcpExposeNew: false };
+  const defaults = { auto_load: true, read_only: false, chunk_bytes: 65536, damage_policy: 'continue', mcp_expose_new: false };
   assert.equal(newDatabaseText(defaults), 'A new database starts with the server defaults: auto-load on, read-only off, not offered to MCP.');
   assert.equal(newDatabaseText(defaults, 'store'), 'A new database gets the server defaults: chunk size 65536 bytes, damage policy continue.');
   assert.equal(newDatabaseText({ error: 'x' }), '');
@@ -146,13 +146,13 @@ test('a database: inherited or override per key, and what new databases get', ()
 });
 
 test('the create form starts from the server defaults and says no when a default is on', () => {
-  assert.deepEqual(newDatabaseDefaults({ newDatabases: { autoLoad: true, readOnly: null, mcp: true } }), { autoLoad: true, readOnly: false, mcp: true });
+  assert.deepEqual(newDatabaseDefaults({ new_databases: { auto_load: true, read_only: null, mcp: true } }), { autoLoad: true, readOnly: false, mcp: true });
   assert.deepEqual(newDatabaseDefaults({}), { autoLoad: false, readOnly: false, mcp: false });
   const on = { autoLoad: true, readOnly: true, mcp: true };
-  assert.deepEqual(createBody({ name: 'a', autoLoad: false, readOnly: false, mcp: false }, on).body, { name: 'a', autoLoad: false, readOnly: false, mcp: false });
-  assert.deepEqual(createBody({ name: 'a', autoLoad: true, readOnly: true, mcp: true }, on).body, { name: 'a', autoLoad: true, readOnly: true, mcp: true });
+  assert.deepEqual(createBody({ name: 'a', autoLoad: false, readOnly: false, mcp: false }, on).body, { name: 'a', auto_load: false, read_only: false, mcp: false });
+  assert.deepEqual(createBody({ name: 'a', autoLoad: true, readOnly: true, mcp: true }, on).body, { name: 'a', auto_load: true, read_only: true, mcp: true });
   // A base is read-only anyway: no flag.
-  assert.deepEqual(createBody({ name: 'b', role: 'base' }, on).body, { name: 'b', role: 'base', autoLoad: false, mcp: false });
+  assert.deepEqual(createBody({ name: 'b', role: 'base' }, on).body, { name: 'b', role: 'base', auto_load: false, mcp: false });
   // Without defaults (an older server): only what is checked.
   assert.deepEqual(createBody({ name: 'a' }).body, { name: 'a' });
 });
@@ -162,7 +162,7 @@ test('requests: the view, a change based on the revision, the MCP default', () =
   assert.deepEqual(configRequest.change({ listen: '127.0.0.1:0' }, 'r1'), {
     method: 'PUT', path: 'api/admin/config', body: { set: { listen: '127.0.0.1:0' } }, ifMatch: 'r1',
   });
-  assert.deepEqual(configRequest.exposeNew(1), { method: 'PUT', path: 'api/admin/mcp', body: { exposeNew: true } });
+  assert.deepEqual(configRequest.exposeNew(1), { method: 'PUT', path: 'api/admin/mcp', body: { expose_new: true } });
 });
 
 async function mockServer() {
@@ -178,14 +178,14 @@ async function mockServer() {
       };
       log.push({ method: req.method, ifMatch: req.headers['if-match'] || '', body });
       const view = () => ({ ...viewOf({ set: state.set, pending: 'listen' in state.set ? ['listen'] : [] }), revision: `rev${state.n}` });
-      if (req.url !== '/api/v1/admin/config') return send(404, { error: 'unknown endpoint' });
+      if (req.url !== '/api/v1/admin/config') return send(404, { detail: 'unknown endpoint' });
       if (req.method === 'GET') return send(200, view());
       const expected = (req.headers['if-match'] || '').replace(/"/g, '');
-      if (expected && expected !== `rev${state.n}`) return send(409, { error: 'server.toml changed', help: 'changed by someone else: reload', revision: `rev${state.n}` });
+      if (expected && expected !== `rev${state.n}`) return send(412, { detail: 'server.toml changed', help: 'changed by someone else: reload', details: { revision: `rev${state.n}` } });
       const parsed = JSON.parse(body);
       const changed = [];
       for (const [key, value] of Object.entries(parsed.set)) {
-        if (key === 'limits.upload_bytes' && value === 0) return send(400, { error: "'server.toml': limits.upload_bytes: must be at least 1 (default 4294967296)" });
+        if (key === 'limits.upload_bytes' && value === 0) return send(400, { detail: "'server.toml': limits.upload_bytes: must be at least 1 (default 4294967296)" });
         if (value === null) delete state.set[key]; else state.set[key] = value;
         changed.push(key);
       }
@@ -244,7 +244,7 @@ test('the templates: the Settings tab\'s server entries, the view and the top ba
 
 test('running line: a pending key, a --listen from the command line (not pending), nothing else', () => {
   const rows = settingRows({ keys: [
-    { key: 'listen', section: '', value: '127.0.0.1:8484', set: true, applies: 'restart', running: '127.0.0.1:18731', runningSource: 'command line', pending: false },
+    { key: 'listen', section: '', value: '127.0.0.1:8484', set: true, applies: 'restart', running: '127.0.0.1:18731', running_source: 'command line', pending: false },
     { key: 'http.allowed_hosts', section: 'http', value: ['db.example.com'], set: true, applies: 'restart', running: [], pending: true },
     { key: 'limits.upload_bytes', section: 'limits', value: 99, set: true, applies: 'now', running: 99, pending: false },
     { key: 'limits.memory_limit', section: 'limits', value: null, set: false, kind: 'memory', applies: 'now', running: null, pending: false },
