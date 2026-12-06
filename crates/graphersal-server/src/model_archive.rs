@@ -1,5 +1,5 @@
 //! A Model2Vec model directory as a tar archive (`models add model.tar`, the upload form of
-//! `POST /api/admin/models`): its detection and a SAFE unpack into a new directory in `tmp/`.
+//! `POST /api/v1/admin/models`): its detection and a SAFE unpack into a new directory in `tmp/`.
 //!
 //! The format is POSIX ustar (`tar -cf model.tar -C potion-base-8M .`, or `tar -cf model.tar
 //! potion-base-8M`; GNU tar and bsdtar write it, Windows 10+ ships bsdtar), uncompressed or

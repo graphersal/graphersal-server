@@ -11,7 +11,7 @@ What each version changes. The release workflow uses the page of the tagged vers
 - [0.4.0](0.4.0.md): on Graphersal 0.11.0 (each database's API versioned under
   `/db/<name>/api/v1/`, `POST /db/<name>/api/v1/gql`, three description files per database);
   the server's HTTP API versioned in its path (`/api/v1/`, the web
-  UI's routes under `/api/ui/`, the old `/api/...` paths as deprecated aliases); one migration
+  UI's routes under `/api/ui/`, the old `/api/...` paths as deprecated aliases, removed in 0.5.0); one migration
   path for a directory upgrade and a server backup restore; the compatibility policy and the
   check of the public HTTP API against the last release.
 - [0.3.3](0.3.3.md): on Graphersal 0.10.2 (GQL and Gremlin shortest path search, fast

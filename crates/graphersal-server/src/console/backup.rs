@@ -2,7 +2,7 @@
 //! [`crate::server_backup`]).
 //!
 //! `backup` on a stopped directory writes the archive itself (holding the server lock); on a
-//! running server's directory it downloads `GET /api/admin/server-backup` with the run's
+//! running server's directory it downloads `GET /api/v1/admin/server-backup` with the run's
 //! operator token (or a user's admin token, `--token`), so the server copies its configuration
 //! under its own locks. Either way the archive is written as `<FILE>.part` (mode `0600`) and
 //! renamed when complete. `restore` never goes through a server: it builds a new directory.

@@ -1,5 +1,5 @@
 //! The admin API's `help` texts as the console shows them: every admin route a help names
-//! (`GET /api/admin/databases lists ...`) becomes the console command doing the same
+//! (`GET /api/v1/admin/databases lists ...`) becomes the console command doing the same
 //! (`graphersal-server db list --dir DIR lists ...`). The HTTP API keeps its texts; this is a
 //! small mapping in the console layer only. A route without a console command stays as it is.
 //!
@@ -20,9 +20,8 @@ use super::render::BIN;
 
 /// The methods a help names a route with.
 const METHODS: [&str; 4] = ["GET", "POST", "PUT", "DELETE"];
-/// The admin API's prefixes: the versioned one the server's help texts name, and the former
-/// unversioned one (an older server's texts).
-const PREFIXES: [&str; 2] = ["/api/v1/admin/", "/api/admin/"];
+/// The admin API's prefix the server's help texts name.
+const PREFIX: &str = "/api/v1/admin/";
 
 /// `help` with every admin route it names replaced by its console command on the server
 /// directory `dir_arg` (already a shell word).
@@ -62,13 +61,12 @@ pub(crate) fn console_help(help: &str, dir_arg: &str) -> String {
     out
 }
 
-/// The first `METHOD /api/v1/admin/` (or `METHOD /api/admin/`) in `text`: its byte offset and the method.
+/// The first `METHOD /api/v1/admin/` in `text`: its byte offset and the method.
 fn next_route(text: &str) -> Option<(usize, &'static str)> {
     METHODS
         .iter()
-        .flat_map(|method| PREFIXES.iter().map(move |prefix| (method, prefix)))
-        .filter_map(|(method, prefix)| {
-            text.find(&format!("{method} {prefix}"))
+        .filter_map(|method| {
+            text.find(&format!("{method} {PREFIX}"))
                 .map(|at| (at, *method))
         })
         .min_by_key(|(at, _)| *at)
@@ -77,9 +75,7 @@ fn next_route(text: &str) -> Option<(usize, &'static str)> {
 /// The console command of the route `method path` (with its JSON `body`), `None` when the
 /// console has none.
 fn command(method: &str, path: &str, body: Option<&Value>, dir_arg: &str) -> Option<String> {
-    let path = PREFIXES
-        .iter()
-        .find_map(|prefix| path.strip_prefix(prefix))?;
+    let path = path.strip_prefix(PREFIX)?;
     let (path, query) = path.split_once('?').unwrap_or((path, ""));
     let param = |key: &str| {
         query
@@ -256,28 +252,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn versioned_admin_paths_become_console_commands_too() {
-        assert_eq!(
-            console_help("GET /api/v1/admin/imports lists the import inbox", "srv"),
-            console_help("GET /api/admin/imports lists the import inbox", "srv"),
-        );
-        assert_eq!(
-            console_help(
-                "unload it first: POST /api/v1/admin/databases/acme/unload",
-                "srv"
-            ),
-            console_help(
-                "unload it first: POST /api/admin/databases/acme/unload",
-                "srv"
-            ),
-        );
+    fn versioned_admin_paths_become_console_commands() {
         assert!(!console_help("GET /api/v1/admin/databases lists them", "srv").contains("/api/"),);
+        // The former unversioned form (removed in 0.5.0) is left as it is.
+        assert!(console_help("GET /api/admin/databases lists them", "srv").contains("/api/"));
     }
 
     #[test]
     fn the_inbox_listing_becomes_import_list() {
         assert_eq!(
-            console_help("GET /api/admin/imports lists the import inbox", "srv"),
+            console_help("GET /api/v1/admin/imports lists the import inbox", "srv"),
             "graphersal-server import srv --list lists the import inbox"
         );
     }
@@ -288,74 +272,74 @@ mod tests {
     fn every_admin_route_in_a_help_becomes_its_console_command() {
         let cases = [
             (
-                "GET /api/admin/databases lists the databases and aliases",
+                "GET /api/v1/admin/databases lists the databases and aliases",
                 "graphersal-server db list --dir srv lists the databases and aliases",
             ),
             (
-                "GET /api/admin/models lists the shared models; add one: POST /api/admin/models \
+                "GET /api/v1/admin/models lists the shared models; add one: POST /api/v1/admin/models \
                  {\"path\": \"<model directory or .gsnap>\"}",
                 "graphersal-server models list --dir srv lists the shared models; add one: \
                  graphersal-server models add SOURCE --dir srv",
             ),
             (
-                "GET /api/admin/databases/acme/backups lists its backups",
+                "GET /api/v1/admin/databases/acme/backups lists its backups",
                 "graphersal-server db backups acme --dir srv lists its backups",
             ),
             (
-                "unload it first: POST /api/admin/databases/acme/unload",
+                "unload it first: POST /api/v1/admin/databases/acme/unload",
                 "unload it first: graphersal-server db unload acme --dir srv",
             ),
             (
-                "unload it first: POST /api/admin/databases/acme/unload, then promote it again",
+                "unload it first: POST /api/v1/admin/databases/acme/unload, then promote it again",
                 "unload it first: graphersal-server db unload acme --dir srv, then promote it \
                  again",
             ),
             (
-                "remove the alias first: DELETE /api/admin/aliases/cur, or point it at another \
-                 database: PUT /api/admin/aliases/cur {\"target\": \"<database>\"}",
+                "remove the alias first: DELETE /api/v1/admin/aliases/cur, or point it at another \
+                 database: PUT /api/v1/admin/aliases/cur {\"target\": \"<database>\"}",
                 "remove the alias first: graphersal-server db alias remove cur --dir srv, or \
                  point it at another database: graphersal-server db alias set cur DATABASE \
                  --dir srv",
             ),
             (
                 "it is the base of the layers a, b: delete them first (DELETE \
-                 /api/admin/databases/a, DELETE /api/admin/databases/b)",
+                 /api/v1/admin/databases/a, DELETE /api/v1/admin/databases/b)",
                 "it is the base of the layers a, b: delete them first (graphersal-server db \
                  delete a --dir srv, graphersal-server db delete b --dir srv)",
             ),
             (
-                "choose another name: GET /api/admin/databases lists the taken names (databases \
+                "choose another name: GET /api/v1/admin/databases lists the taken names (databases \
                  and aliases share one namespace, case-insensitive)",
                 "choose another name: graphersal-server db list --dir srv lists the taken names \
                  (databases and aliases share one namespace, case-insensitive)",
             ),
             (
                 "the loaded layers l1 use it as their base: unload them first (POST \
-                 /api/admin/databases/l1/unload)",
+                 /api/v1/admin/databases/l1/unload)",
                 "the loaded layers l1 use it as their base: unload them first \
                  (graphersal-server db unload l1 --dir srv)",
             ),
             (
-                "export it materialized (GET /api/admin/databases/lay/export?materialize=true) \
-                 and import the file as a base (POST /api/admin/import?name=<new>&role=base)",
+                "export it materialized (GET /api/v1/admin/databases/lay/export?materialize=true) \
+                 and import the file as a base (POST /api/v1/admin/import?name=<new>&role=base)",
                 "export it materialized (graphersal-server db export lay --out FILE \
                  --materialize --dir srv) and import the file as a base (graphersal-server \
                  import srv FILE --name NEW --role base)",
             ),
             (
-                "add the model first: POST /api/admin/models {\"repo\": \"acme/tiny\"} (or a \
+                "add the model first: POST /api/v1/admin/models {\"repo\": \"acme/tiny\"} (or a \
                  \"path\")",
                 "add the model first: graphersal-server models add acme/tiny --dir srv (or a \
                  model directory or .gsnap)",
             ),
             (
-                "write into a layer over it instead: POST /api/admin/databases {\"name\": \
+                "write into a layer over it instead: POST /api/v1/admin/databases {\"name\": \
                  \"<new>\", \"base\": \"prod\"}",
                 "write into a layer over it instead: graphersal-server db create NEW --base \
                  prod --dir srv",
             ),
             (
-                "load it: POST /api/admin/databases/acme/load",
+                "load it: POST /api/v1/admin/databases/acme/load",
                 "load it: graphersal-server db load acme --dir srv",
             ),
         ];
@@ -368,59 +352,59 @@ mod tests {
     fn mcp_and_default_model_routes_become_their_console_commands() {
         let cases = [
             (
-                "GET /api/admin/mcp lists them",
+                "GET /api/v1/admin/mcp lists them",
                 "graphersal-server mcp status --dir srv lists them",
             ),
             (
-                "PUT /api/admin/mcp {\"enabled\": true}",
+                "PUT /api/v1/admin/mcp {\"enabled\": true}",
                 "graphersal-server mcp on --dir srv",
             ),
             (
-                "PUT /api/admin/mcp/databases/kb {\"exposed\": false}",
+                "PUT /api/v1/admin/mcp/databases/kb {\"exposed\": false}",
                 "graphersal-server mcp db kb off --dir srv",
             ),
             (
-                "PUT /api/admin/mcp/databases/kb {\"read_only\": true}",
+                "PUT /api/v1/admin/mcp/databases/kb {\"read_only\": true}",
                 "graphersal-server mcp db kb read-only on --dir srv",
             ),
             (
-                "GET /api/admin/mcp/profile",
+                "GET /api/v1/admin/mcp/profile",
                 "graphersal-server mcp profile show --dir srv",
             ),
             (
-                "GET /api/admin/mcp/databases/kb/profile",
+                "GET /api/v1/admin/mcp/databases/kb/profile",
                 "graphersal-server mcp profile show kb --dir srv",
             ),
             (
-                "PUT /api/admin/mcp/databases/kb/profile",
+                "PUT /api/v1/admin/mcp/databases/kb/profile",
                 "graphersal-server mcp profile set FILE kb --dir srv",
             ),
             (
-                "DELETE /api/admin/mcp/profile",
+                "DELETE /api/v1/admin/mcp/profile",
                 "graphersal-server mcp profile clear --dir srv",
             ),
             (
-                "POST /api/admin/mcp/preview {\"name\": \"kb\"}",
+                "POST /api/v1/admin/mcp/preview {\"name\": \"kb\"}",
                 "graphersal-server mcp profile preview kb --dir srv",
             ),
             (
-                "PUT /api/admin/databases/kb/default-model {\"model\": \"acme/tiny\"}",
+                "PUT /api/v1/admin/databases/kb/default-model {\"model\": \"acme/tiny\"}",
                 "graphersal-server models default kb acme/tiny --dir srv",
             ),
             (
-                "PUT /api/admin/databases/kb/default-model {\"model\": null}",
+                "PUT /api/v1/admin/databases/kb/default-model {\"model\": null}",
                 "graphersal-server models default kb --none --dir srv",
             ),
             (
-                "POST /api/admin/databases/kb/models {\"repo\": \"acme/tiny\"}",
+                "POST /api/v1/admin/databases/kb/models {\"repo\": \"acme/tiny\"}",
                 "graphersal-server models attach kb acme/tiny --dir srv",
             ),
             (
-                "POST /api/admin/databases/kb/models {\"repo\": \"<repo>\", \"default\": true}",
+                "POST /api/v1/admin/databases/kb/models {\"repo\": \"<repo>\", \"default\": true}",
                 "graphersal-server models attach kb REPO --default --dir srv",
             ),
             (
-                "PUT /api/admin/databases/kb/read-only {\"read_only\": false}",
+                "PUT /api/v1/admin/databases/kb/read-only {\"read_only\": false}",
                 "graphersal-server db read-only kb off --dir srv",
             ),
         ];
@@ -434,25 +418,25 @@ mod tests {
         for help in [
             "the server's upload limit is [limits] upload_bytes in server.toml",
             "create it first (graphersal store create srv/databases/b/store)",
-            "GET /api/admin/databases/acme answers its row",
-            "see PATCH /api/admin/databases",
+            "GET /api/v1/admin/databases/acme answers its row",
+            "see PATCH /api/v1/admin/databases",
             "",
         ] {
             assert_eq!(console_help(help, "srv"), help);
         }
         // The directory is passed as a shell word already.
         assert_eq!(
-            console_help("GET /api/admin/databases lists them", "'my srv'"),
+            console_help("GET /api/v1/admin/databases lists them", "'my srv'"),
             "graphersal-server db list --dir 'my srv' lists them"
         );
     }
 
     #[test]
     fn user_routes_in_a_help_become_user_commands() {
-        let help = "make another admin first: POST /api/admin/users {\"name\": \"<name>\", \
-                    \"admin\": true}, or PUT /api/admin/users/<user>/admin {\"admin\": true}; a \
-                    lost token is replaced (not revoked) with POST /api/admin/users/<name>/token; \
-                    GET /api/admin/users lists the users";
+        let help = "make another admin first: POST /api/v1/admin/users {\"name\": \"<name>\", \
+                    \"admin\": true}, or PUT /api/v1/admin/users/<user>/admin {\"admin\": true}; a \
+                    lost token is replaced (not revoked) with POST /api/v1/admin/users/<name>/token; \
+                    GET /api/v1/admin/users lists the users";
         assert_eq!(
             console_help(help, "srv"),
             "make another admin first: graphersal-server user add NAME --admin --dir srv, or \
@@ -461,7 +445,7 @@ mod tests {
              list --dir srv lists the users"
         );
         assert_eq!(
-            console_help("DELETE /api/admin/users/bob/token", "srv"),
+            console_help("DELETE /api/v1/admin/users/bob/token", "srv"),
             "graphersal-server user token bob --revoke --dir srv"
         );
     }

@@ -82,7 +82,7 @@ fn db_blobs(admin: &Admin, name: &str) -> Vec<(String, PathBuf, u64)> {
 fn route(admin: &Admin, method: Method, endpoint: &str, body: Option<Value>) -> (u16, Value) {
     let bytes = body.map(|b| b.to_string()).unwrap_or_default().into_bytes();
     let length = bytes.len();
-    let url = format!("/api/admin/{endpoint}");
+    let url = format!("/api/v1/admin/{endpoint}");
     let mut request = Request::new(method.clone(), &url, Cursor::new(bytes))
         .with_header("Content-Type", "application/json")
         .with_body_length(Some(length));
@@ -604,7 +604,7 @@ fn the_import_routes_take_a_named_model_from_the_shared_models() {
     let length = bytes.len();
     let mut request = Request::new(
         Method::Post,
-        "/api/admin/import?name=by-upload",
+        "/api/v1/admin/import?name=by-upload",
         Cursor::new(bytes),
     )
     .with_header("Content-Type", "application/octet-stream")
@@ -701,7 +701,7 @@ fn gstore_without_blob(temp: &TempDir) -> PathBuf {
 /// An upload to `endpoint` (with its query) of the admin route over `admin`.
 fn upload(admin: &Admin, endpoint: &str, bytes: Vec<u8>) -> (u16, Value) {
     let length = bytes.len();
-    let url = format!("/api/admin/{endpoint}");
+    let url = format!("/api/v1/admin/{endpoint}");
     let path = endpoint.split('?').next().unwrap();
     let mut request = Request::new(Method::Post, &url, Cursor::new(bytes))
         .with_header("Content-Type", "application/octet-stream")
@@ -1002,12 +1002,12 @@ fn a_model_upload_refuses_malicious_archives_and_other_files() {
     // The listener lets a model upload pass up to the upload limit.
     assert!(crate::admin_api::is_upload(
         &Method::Post,
-        "/api/admin/models",
+        "/api/v1/admin/models",
         Some("application/octet-stream")
     ));
     assert!(!crate::admin_api::is_upload(
         &Method::Post,
-        "/api/admin/models",
+        "/api/v1/admin/models",
         Some("application/json")
     ));
 }

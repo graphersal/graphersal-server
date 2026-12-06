@@ -1,5 +1,5 @@
 //! The API every principal may call (beside the admin API, which is for admins only):
-//! `GET /api/databases`, the databases and aliases the request's principal may reach, for the
+//! `GET /api/v1/databases`, the databases and aliases the request's principal may reach, for the
 //! web UI's "my databases" page (and its login page: anonymous sees the databases its anonymous
 //! grants open).
 //!
@@ -36,7 +36,7 @@ use crate::registry::DatabaseEntry;
 /// The path of the listing.
 pub(crate) const DATABASES: &str = "/api/databases";
 
-/// `GET /api/databases` for `principal` (module docs).
+/// `GET /api/v1/databases` for `principal` (module docs).
 pub(crate) fn databases(loader: &Loader, access: &Access, principal: &Principal) -> Response {
     let registry = loader.registry();
     let mut rows: Vec<Value> = registry

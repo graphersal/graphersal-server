@@ -11,8 +11,7 @@
 //! resolved per request, `409` for a database that is not loaded), the server's own UI at `/`
 //! (the embedded playground showing the `server` UI profile: its Databases, Backups, Import,
 //! Export and Models tabs, served from `/server-ui/`), `/api/info` and
-//! the admin API (`/api/v1/admin/...`, versioned in its path with the former `/api/...`
-//! paths as deprecated aliases; list, create, delete, clone, load, unload, read-only,
+//! the admin API (`/api/v1/admin/...`, versioned in its path; list, create, delete, clone, load, unload, read-only,
 //! auto-load, aliases, backup, backups, restore, export, import, models) over ONE admin core ([`ops::Admin`]) that the console's `db` and `models` commands
 //! ([`console`]) use too, on the directory itself or through the running server's API, and
 //! the shared embedding models ([`models`]: one copy of every model blob in `models/blobs/`,

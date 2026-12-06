@@ -1,7 +1,7 @@
 // Node tests of the Import tab's import inbox (ui/admin-api.js): `adminRequest.imports`, the
 // listing model `inboxRows`, the inbox name rule `inboxNameProblem` and `importRequest` with
 // `source: 'inbox'`, against a mock (node:http on port 0) shaped after book/src/reference/admin_api.md
-// (`GET /api/admin/imports`, `POST /api/admin/import {"inbox", ...}`).
+// (`GET /api/v1/admin/imports`, `POST /api/v1/admin/import {"inbox", ...}`).
 // Run: node --test crates/graphersal-server/ui/tests/*.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -36,12 +36,12 @@ async function mockServer() {
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(answer));
     };
-    if (url.pathname === '/api/admin/imports' && req.method === 'GET') return send(200, LISTING);
-    if (url.pathname === '/api/admin/import' && req.method === 'POST') {
+    if (url.pathname === '/api/v1/admin/imports' && req.method === 'GET') return send(200, LISTING);
+    if (url.pathname === '/api/v1/admin/import' && req.method === 'POST') {
       if (!!body.inbox === !!body.path) return send(400, { error: 'import: name the source with either "path" or "inbox", not both' });
       if (body.inbox.startsWith('.') || /[/\\]/.test(body.inbox)) return send(400, { error: `'imports/${body.inbox}': the name holds a path separator` });
       if (!LISTING.imports.some((e) => e.name === body.inbox)) {
-        return send(404, { error: `the import source ${DIR}/${body.inbox} does not exist`, help: 'GET /api/admin/imports lists the import inbox' });
+        return send(404, { error: `the import source ${DIR}/${body.inbox} does not exist`, help: 'GET /api/v1/admin/imports lists the import inbox' });
       }
       return send(201, { name: body.name, state: 'unloaded', kind: 'plain', role: 'normal', import: { format: 'graphson', modelsMissing: [], modelsResolved: [], skipped: 0, notes: [] } });
     }
@@ -107,7 +107,7 @@ test('the inbox is listed and a picked file imported through the admin client', 
     assert.deepEqual(sent.body, { inbox: 'people.json', name: 'people' });
     // A file gone meanwhile: the server's error and help are shown as sent.
     await assert.rejects(admin.importPath({ inbox: 'gone.json', name: 'gone' }),
-      (e) => e instanceof AdminError && e.status === 404 && /does not exist/.test(e.message) && /GET \/api\/admin\/imports/.test(e.help));
+      (e) => e instanceof AdminError && e.status === 404 && /does not exist/.test(e.message) && /GET \/api\/v1\/admin\/imports/.test(e.help));
   } finally {
     await mock.close();
   }

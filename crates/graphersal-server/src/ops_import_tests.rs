@@ -595,7 +595,7 @@ fn imports_over_http_by_upload_and_by_path() {
     let bytes = fs::read(&file).unwrap();
     let (status, answer) = upload(
         address,
-        "/api/admin/import?name=up&description=An+upload%21",
+        "/api/v1/admin/import?name=up&description=An+upload%21",
         bytes.len() as u64,
         Some(&mut bytes.as_slice()),
     );
@@ -608,7 +608,7 @@ fn imports_over_http_by_upload_and_by_path() {
     // Again: the name is taken (409; the body is drained, the server keeps answering).
     let (status, answer) = upload(
         address,
-        "/api/admin/import?name=up",
+        "/api/v1/admin/import?name=up",
         bytes.len() as u64,
         Some(&mut bytes.as_slice()),
     );
@@ -622,7 +622,7 @@ fn imports_over_http_by_upload_and_by_path() {
     ] {
         let (status, answer) = upload(
             address,
-            &format!("/api/admin/import{query}"),
+            &format!("/api/v1/admin/import{query}"),
             bytes.len() as u64,
             Some(&mut bytes.as_slice()),
         );
@@ -632,12 +632,12 @@ fn imports_over_http_by_upload_and_by_path() {
     let junk = b"\x00\x01\x02 junk";
     let (status, answer) = upload(
         address,
-        "/api/admin/import?name=junk",
+        "/api/v1/admin/import?name=junk",
         junk.len() as u64,
         Some(&mut junk.as_slice()),
     );
     assert_eq!(status, 415, "{answer}");
-    let (status, _) = upload(address, "/api/admin/import?name=empty", 0, None);
+    let (status, _) = upload(address, "/api/v1/admin/import?name=empty", 0, None);
     assert_eq!(status, 400);
     assert!(!dir.databases().join("junk").exists());
     assert_eq!(tmp_count(&dir), 0);
@@ -648,7 +648,7 @@ fn imports_over_http_by_upload_and_by_path() {
             address,
             crate::test_support::operator_token(address).as_deref(),
             "POST",
-            "/api/admin/import",
+            "/api/v1/admin/import",
             Some(&body),
         )
         .unwrap()
@@ -667,7 +667,7 @@ fn imports_over_http_by_upload_and_by_path() {
         address,
         crate::test_support::operator_token(address).as_deref(),
         "GET",
-        "/api/admin/import",
+        "/api/v1/admin/import",
         None,
     )
     .unwrap();
@@ -678,7 +678,7 @@ fn imports_over_http_by_upload_and_by_path() {
     stream
         .write_all(
             format!(
-                "POST /api/admin/import?name=evil HTTP/1.1\r\nHost: {address}\r\nOrigin: \
+                "POST /api/v1/admin/import?name=evil HTTP/1.1\r\nHost: {address}\r\nOrigin: \
                  http://evil.example\r\nConnection: close\r\nContent-Length: 4\r\n\r\nabcd"
             )
             .as_bytes(),
@@ -703,7 +703,7 @@ fn an_upload_over_64_mib_is_streamed() {
     assert!(length > crate::serve::MAX_DECLARED_BODY_BYTES as u64);
     let (status, answer) = upload(
         running.address(),
-        "/api/admin/import?name=big",
+        "/api/v1/admin/import?name=big",
         length,
         Some(&mut BigGraphson::new(n, pad)),
     );
@@ -732,7 +732,7 @@ fn uploads_over_the_limit_are_refused_with_413() {
     let body = vec![b' '; 2 << 20];
     let (status, answer) = upload(
         address,
-        "/api/admin/import?name=a",
+        "/api/v1/admin/import?name=a",
         body.len() as u64,
         Some(&mut body.as_slice()),
     );
@@ -742,7 +742,7 @@ fn uploads_over_the_limit_are_refused_with_413() {
         "{answer}"
     );
     // Declared absurdly large: answered without reading anything.
-    let (status, answer) = upload(address, "/api/admin/import?name=b", 1 << 50, None);
+    let (status, answer) = upload(address, "/api/v1/admin/import?name=b", 1 << 50, None);
     assert_eq!(status, 413, "{answer}");
     assert!(
         answer["help"]
@@ -765,7 +765,7 @@ fn uploads_over_the_limit_are_refused_with_413() {
         address,
         crate::test_support::operator_token(address).as_deref(),
         "GET",
-        "/api/admin/databases",
+        "/api/v1/admin/databases",
         None,
     )
     .unwrap();
@@ -790,7 +790,7 @@ fn an_import_on_a_taken_name_answers_the_help_by_upload_and_by_path() {
     let bytes = fs::read(&file).unwrap();
     let (status, answer) = upload(
         address,
-        "/api/admin/import?name=taken",
+        "/api/v1/admin/import?name=taken",
         bytes.len() as u64,
         Some(&mut bytes.as_slice()),
     );
@@ -799,7 +799,7 @@ fn an_import_on_a_taken_name_answers_the_help_by_upload_and_by_path() {
     for name in ["taken", "TAKEN"] {
         let (status, answer) = upload(
             address,
-            &format!("/api/admin/import?name={name}"),
+            &format!("/api/v1/admin/import?name={name}"),
             bytes.len() as u64,
             Some(&mut bytes.as_slice()),
         );
@@ -811,7 +811,7 @@ fn an_import_on_a_taken_name_answers_the_help_by_upload_and_by_path() {
         address,
         crate::test_support::operator_token(address).as_deref(),
         "POST",
-        "/api/admin/import",
+        "/api/v1/admin/import",
         Some(&json!({ "path": file.to_str().unwrap(), "name": "taken" })),
     )
     .unwrap();
@@ -1002,14 +1002,14 @@ fn an_import_reports_jobs_outside_the_backup_root_and_rebases_them_when_asked() 
     assert!(!outside.exists());
 }
 
-/// `POST /api/admin/import` with the JSON `body` over `admin`: the `201` answer.
+/// `POST /api/v1/admin/import` with the JSON `body` over `admin`: the `201` answer.
 fn import_route(admin: &Admin, body: Value) -> Value {
     use graphersal_serve::{Method, Request};
     let bytes = body.to_string().into_bytes();
     let length = bytes.len();
     let mut request = Request::new(
         Method::Post,
-        "/api/admin/import",
+        "/api/v1/admin/import",
         std::io::Cursor::new(bytes),
     )
     .with_header("Content-Type", "application/json")

@@ -24,7 +24,7 @@
 //!   `maintenance` with its damage report ([`crate::registry::DbState::Maintenance`]). Each
 //!   result is logged and audited ([`AuditEvent::DatabaseChecked`]) and kept in
 //!   [`RECOVERY_FILE`] (`recovery.json`, [`UncleanShutdown`]): `status`, `GET
-//!   /api/admin/server` (`uncleanShutdown`), the Databases tab and the database settings show
+//!   /api/v1/admin/server` (`uncleanShutdown`), the Databases tab and the database settings show
 //!   the last unclean shutdown until the next one replaces it. When `server.open` is missing
 //!   (a stale `server.run` of a server older than this version), the open set is unknown: the
 //!   check covers the `auto_load` databases only ([`UncleanShutdown::databases_known`] false).

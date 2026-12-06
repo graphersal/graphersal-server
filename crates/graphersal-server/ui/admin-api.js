@@ -11,17 +11,20 @@
 // routes. Paths are relative to the server root (the base the client is created with). The
 // builders name each endpoint by its unversioned path (`api/admin/...`, `api/login`); every
 // request goes out through `apiPath`: at its versioned path (`api/v1/...`, or `api/ui/...` for
-// the endpoints only this UI uses) when the server announces them (`apiPaths` of the root
-// `/api/info`, as graphersal's playground does with an engine's), else at the unversioned path
-// (a server of 0.3 and before).
+// the endpoints only this UI uses), with the prefixes the server announces (`apiPaths` of the
+// root `/api/info`, as graphersal's playground does with an engine's) or else the default ones
+// (the unversioned paths of 0.3 and before are no longer served).
 
-/** The prefixes the server announced (`setApiPaths`), or null: the unversioned paths. */
+/** The prefixes used when the server announced none. */
+const DEFAULT_PATHS = Object.freeze({ v1: '/api/v1', ui: '/api/ui' });
+
+/** The prefixes the server announced (`setApiPaths`), or null: `DEFAULT_PATHS`. */
 let announced = null;
 
 /**
  * The prefixes the root `/api/info` announces as `apiPaths` (`{v1: "/api/v1", ui: "/api/ui"}`),
  * kept for every later request (`apiPath`); anything else (absent, malformed) clears them, so
- * the requests use the unversioned paths of a server of 0.3 and before. The profile calls it
+ * the requests use the default prefixes. The profile calls it
  * with `api.info.host` (./shared.js `announceApi`); the modules never fetch the root info.
  */
 export function setApiPaths(paths) {
@@ -36,16 +39,16 @@ export function announcedApiPaths() {
 
 /**
  * The path a request of the builders (`api/<endpoint>`, relative to the root, optionally with a
- * query) is sent to. With prefixes (`paths`, by default the announced ones: `setApiPaths`) its
+ * query) is sent to. With prefixes (`paths`, by default the announced ones: `setApiPaths`, else the defaults) its
  * versioned form, as the server's table (`src/api_version.rs` `class_of`) places it: the
  * endpoints only this UI uses below `paths.ui` (the browser login and logout, the settings view
  * `GET api/admin/databases/<name>/settings`, the MCP profile editor's `api/admin/mcp/builtin`
  * and `api/admin/mcp/preview`), every other one below `paths.v1` (joined as given; a relative
- * builder path stays relative, so a proxy prefix keeps working). Without prefixes, `api/info`
+ * builder path stays relative, so a proxy prefix keeps working). `api/info`
  * (the version-neutral discovery endpoint), a path already versioned and a path outside `api/`:
  * unchanged.
  */
-export function apiPath(method, path, paths = announced) {
+export function apiPath(method, path, paths = announced || DEFAULT_PATHS) {
   if (!paths) return path;
   const m = /^(\/?)api\/([^?#]*)(.*)$/.exec(String(path));
   if (!m) return path;

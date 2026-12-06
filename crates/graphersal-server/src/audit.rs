@@ -302,7 +302,7 @@ pub enum AuditEvent {
         principal: String,
     },
     /// The server was asked to stop through its admin API (`graphersal-server stop`,
-    /// `POST /api/admin/shutdown`).
+    /// `POST /api/v1/admin/shutdown`).
     #[non_exhaustive]
     ShutdownRequested {},
     /// The server directory was upgraded to a newer format ([`crate::dir_format`]) by `serve`

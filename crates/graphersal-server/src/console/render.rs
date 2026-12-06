@@ -2382,7 +2382,7 @@ pub fn error_text(err: &ServerError) -> String {
 
 /// The text of a failed command on the server directory `dir` ([`error_text`]): a help naming
 /// admin API routes shows the console commands doing the same instead (`db list --dir DIR`
-/// for `GET /api/admin/databases`; the mapping is in `console/help.rs`).
+/// for `GET /api/v1/admin/databases`; the mapping is in `console/help.rs`).
 pub fn command_error_text(err: &ServerError, dir: &Path) -> String {
     match err {
         ServerError::Remote {

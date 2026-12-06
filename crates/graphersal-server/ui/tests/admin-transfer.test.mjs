@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {
-  adminRequest, createAdmin, AdminError, transferActions, backupRows, restoreOverAction, exportPath,
+  apiPath, adminRequest, createAdmin, AdminError, transferActions, backupRows, restoreOverAction, exportPath,
   uploadLimit, uploadSizeProblem, importRequest, isAbsolutePath, progressText, uploadImport,
   modelRows, missingRows, removeModelAction, addModelBody, needsModelHint, poolText, suggestName,
   confirmText, outcomeText, modelUploadRequest, modelFileFormat, MODEL_UPLOAD_FORMATS,
@@ -50,10 +50,10 @@ async function mockServer({ limit = 1 << 20 } = {}) {
       res.end(JSON.stringify(body));
     };
     if (req.headers.authorization !== 'Bearer t') return send(401, { error: 'a token is required' });
-    const path = decodeURIComponent(url.pathname).replace(/^\/api\/admin\//, '');
+    const path = decodeURIComponent(url.pathname).replace(/^\/api\/v1\/admin\//, '');
     const parts = path.split('/');
     const body = raw.length && req.headers['content-type'] === 'application/json' ? JSON.parse(raw.toString()) : {};
-    const unload = (n) => `unload it first: POST /api/admin/databases/${n}/unload`;
+    const unload = (n) => `unload it first: POST /api/v1/admin/databases/${n}/unload`;
 
     if (path === 'databases' && req.method === 'GET') {
       return send(200, { databases: [...dbs.keys()].sort().map(entry), aliases: {}, problems: [] });
@@ -73,7 +73,7 @@ async function mockServer({ limit = 1 << 20 } = {}) {
       }
       if (raw.length > limit) return send(413, { error: `the body is larger than ${limit} bytes` });
       const name = url.searchParams.get('name');
-      if (dbs.has(name)) return send(409, { error: `the name "${name}" is taken`, help: 'list the databases: GET /api/admin/databases' });
+      if (dbs.has(name)) return send(409, { error: `the name "${name}" is taken`, help: 'list the databases: GET /api/v1/admin/databases' });
       if (raw[0] === 0x4e) {
         add(name, { state: 'needs-model', reason: 'the snapshot names a model it does not carry', model: MODEL, description: url.searchParams.get('description') || '' });
         return send(201, { ...entry(name), import: { format: 'snapshot', modelsMissing: [MODEL], skipped: 0, notes: [`model ${MODEL} is missing`] } });
@@ -117,7 +117,7 @@ async function mockServer({ limit = 1 << 20 } = {}) {
       const i = models.findIndex((m) => m.repo === id || m.blob === id);
       if (i < 0) return send(404, { error: `no model ${id}` });
       if (models[i].users.length) {
-        return send(409, { error: `${id} is used by ${models[i].users.join(', ')}`, help: `delete those databases first: DELETE /api/admin/databases/${models[i].users[0]}` });
+        return send(409, { error: `${id} is used by ${models[i].users.join(', ')}`, help: `delete those databases first: DELETE /api/v1/admin/databases/${models[i].users[0]}` });
       }
       const [m] = models.splice(i, 1);
       return send(200, { model: id, removed: [m.blob], bytes: m.bytes });
@@ -136,7 +136,7 @@ async function mockServer({ limit = 1 << 20 } = {}) {
         const unknown = Object.keys(body).filter((k) => !['backup', 'name'].includes(k));
         if (unknown.length) return send(400, { error: `unknown field ${unknown[0]}` });
         const b = (backups.get(name) || []).find((x) => x.backup === body.backup.replace(/\.zip$/, ''));
-        if (!b) return send(404, { error: `no backup ${body.backup} of "${name}"`, help: `list them: GET /api/admin/databases/${name}/backups` });
+        if (!b) return send(404, { error: `no backup ${body.backup} of "${name}"`, help: `list them: GET /api/v1/admin/databases/${name}/backups` });
         const target = body.name || name;
         if (target === name) {
           if (dbs.has(name) && dbs.get(name).state === 'loaded') return send(409, { error: `"${name}" is loaded`, help: unload(name) });
@@ -144,7 +144,7 @@ async function mockServer({ limit = 1 << 20 } = {}) {
           add(name, {});
           return send(201, { ...entry(name), restoredFrom: { database: name, backup: b.backup }, replaced, ...(replaced ? { trash: `trash/${name}-2026-11-22T11-00-00Z` } : {}) });
         }
-        if (dbs.has(target)) return send(409, { error: `the name "${target}" is taken`, help: 'list the databases: GET /api/admin/databases' });
+        if (dbs.has(target)) return send(409, { error: `the name "${target}" is taken`, help: 'list the databases: GET /api/v1/admin/databases' });
         add(target, {});
         return send(201, { ...entry(target), restoredFrom: { database: name, backup: b.backup }, replaced: false });
       }
@@ -257,14 +257,14 @@ test('backup, list, restore into a new name and over an unloaded database; refus
     const over = restoreOverAction(acme);
     assert.equal(over.enabled, false);
     assert.match(over.title, /Unload it first/);
-    await assert.rejects(admin.restore('acme', rows[0].backup), (e) => e instanceof AdminError && e.status === 409 && /POST \/api\/admin\/databases\/acme\/unload/.test(e.help));
+    await assert.rejects(admin.restore('acme', rows[0].backup), (e) => e instanceof AdminError && e.status === 409 && /POST \/api\/v1\/admin\/databases\/acme\/unload/.test(e.help));
 
     // into a new name
     const copy = await admin.restore('acme', rows[0].backup, 'acme-restored');
     assert.equal(copy.name, 'acme-restored');
     assert.equal(dbs.get('acme-restored').state, 'unloaded');
     assert.equal(outcomeText('restore', 'acme-restored', copy), 'Restored "acme-restored" from acme/2026-11-22T10-00-01Z (unloaded).');
-    await assert.rejects(admin.restore('acme', rows[0].backup, 'acme-restored'), (e) => e.status === 409 && /GET \/api\/admin\/databases/.test(e.help));
+    await assert.rejects(admin.restore('acme', rows[0].backup, 'acme-restored'), (e) => e.status === 409 && /GET \/api\/v1\/admin\/databases/.test(e.help));
 
     // over the database itself once unloaded: replaced, the old directory in trash
     dbs.get('acme').state = 'unloaded';
@@ -290,7 +290,7 @@ test('backup, list, restore into a new name and over an unloaded database; refus
 test('export: the download carries the chosen options and the server file name', async () => {
   const { server, options } = await mockServer();
   try {
-    const get = (p) => fetch(new URL(p, options.base), { headers: options.headers });
+    const get = (p) => fetch(new URL(apiPath('GET', p), options.base), { headers: options.headers });
     let r = await get(exportPath('acme', { models: false }).path);
     assert.equal(r.status, 200);
     assert.equal(r.headers.get('x-graphersal-models'), 'excluded');
@@ -335,7 +335,7 @@ test('import by upload: progress events, the answer, needs-model with its hint, 
     assert.equal(sent, true);
     assert.equal(NodeXHR.last.headers['Content-Type'], 'application/octet-stream');
     assert.equal(NodeXHR.last.headers.Authorization, 'Bearer t', 'the host headers ride along');
-    const req = log.find((r) => r.path === '/api/admin/import');
+    const req = log.find((r) => r.path === '/api/v1/admin/import');
     assert.equal(req.bytes, file.length);
     assert.equal(outcomeText('import', 'uploaded', answer), 'Imported "uploaded" (snapshot, plain): unloaded.');
     assert.equal(progressText(50 * 1024, 100 * 1024), '50 KB of 100 KB (50 %)');
@@ -352,7 +352,7 @@ test('import by upload: progress events, the answer, needs-model with its hint, 
 
     // a taken name: the server's error and help
     await assert.rejects(uploadImport({ ...options, XHR: NodeXHR }, ok.upload, file).promise,
-      (e) => e instanceof AdminError && e.status === 409 && /taken/.test(e.message) && /GET \/api\/admin\/databases/.test(e.help));
+      (e) => e instanceof AdminError && e.status === 409 && /taken/.test(e.message) && /GET \/api\/v1\/admin\/databases/.test(e.help));
   } finally {
     server.close();
   }
@@ -437,7 +437,7 @@ test('models: list, the waiting databases, add by path and by repository, remove
 
     // remove: the UI disables a used model; the server refuses with help anyway
     assert.match(removeModelAction(rows[0]).title, /Used by acme/);
-    await assert.rejects(admin.removeModel(MODEL), (e) => e.status === 409 && /used by acme/.test(e.message) && /DELETE \/api\/admin\/databases\/acme/.test(e.help));
+    await assert.rejects(admin.removeModel(MODEL), (e) => e.status === 409 && /used by acme/.test(e.message) && /DELETE \/api\/v1\/admin\/databases\/acme/.test(e.help));
 
     // by repository: unknown to models/ -> 404 with help
     await assert.rejects(admin.addModel(addModelBody({ source: 'repo', repo: 'owner/other' }).body), (e) => e.status === 404 && e.help === 'add it from a path first');
@@ -511,7 +511,7 @@ test('model upload: the request from the form, progress, the waiting database re
     assert.deepEqual(progress.at(-1), [file.length, file.length]);
     assert.equal(sent, true);
     assert.equal(NodeXHR.last.headers['Content-Type'], 'application/octet-stream', 'never JSON: the upload form');
-    const req = log.find((r) => r.path === '/api/admin/models' && r.method === 'POST');
+    const req = log.find((r) => r.path === '/api/v1/admin/models' && r.method === 'POST');
     assert.equal(req.bytes, file.length);
     assert.equal(req.query, '?repo=owner%2Fother&license=MIT&format=tar');
 

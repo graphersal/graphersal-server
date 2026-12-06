@@ -193,10 +193,10 @@ function Run-Bin([string[]]$arguments, [string]$out, [string]$err) {
 
 # load NAME: loads the database NAME and waits until it is loaded.
 function Load([string]$name) {
-    Req POST "/api/admin/databases/$name/load"
+    Req POST "/api/v1/admin/databases/$name/load"
     Expect ($script:Status -eq 200 -or $script:Status -eq 202) "load ${name}: HTTP $($script:Status): $(Head400 $script:Body)"
     for ($i = 0; $i -lt 300; $i++) {
-        Req GET "/api/admin/databases/$name"
+        Req GET "/api/v1/admin/databases/$name"
         switch (J state) {
             "loaded" { return }
             "loading" { Start-Sleep -Milliseconds 200 }
@@ -351,7 +351,7 @@ try {
     Expect-Json login /
     Expect-Json uiProfile.name server
     Expect-Json uploadBytes null
-    Req GET /api/admin/databases -Auth ""
+    Req GET /api/v1/admin/databases -Auth ""
     Expect-Status 401
     Expect-Json login /
     Req GET /db/acme/api/info -Auth ""
@@ -362,20 +362,20 @@ try {
     Req GET /api/info
     Expect-Json principal.kind user
     Expect-Json principal.admin true
-    Req POST /api/login -Json '{"token": "0000"}' -Auth ""
+    Req POST /api/ui/login -Json '{"token": "0000"}' -Auth ""
     Expect-Status 401
     $adminToken = $script:AUTH
-    Req POST /api/login -Json "{`"token`": `"$adminToken`"}" -Auth ""
+    Req POST /api/ui/login -Json "{`"token`": `"$adminToken`"}" -Auth ""
     Expect-Status 200
     $setCookie = Header Set-Cookie
     Expect ($setCookie -match '^gs_session=([^;]+);.*; HttpOnly; SameSite=Strict; Path=/$') "login cookie: $setCookie"
     $cookie = $Matches[1]
-    Req GET /api/admin/databases -Auth "" -Session (New-CookieSession $cookie)
+    Req GET /api/v1/admin/databases -Auth "" -Session (New-CookieSession $cookie)
     Expect-Status 200
-    Req POST /api/logout -Auth "" -Session (New-CookieSession $cookie)
+    Req POST /api/ui/logout -Auth "" -Session (New-CookieSession $cookie)
     Expect-Status 200
     Expect-Json logged_out true
-    Req GET /api/admin/databases -Auth "" -Session (New-CookieSession $cookie)
+    Req GET /api/v1/admin/databases -Auth "" -Session (New-CookieSession $cookie)
     Expect-Status 401
     Ok
 
@@ -383,7 +383,7 @@ try {
     Req GET /api/v1/admin/databases
     Expect-Status 200
     Expect ((Header Deprecation) -eq "") "a v1 answer says Deprecation: $(Header Deprecation)"
-    Req GET /api/admin/databases
+    Req GET /api/v1/admin/databases
     Expect-Status 200
     Expect ((Header Deprecation) -eq "@1796169600") "the alias's Deprecation: $(Header Deprecation)"
     $link = ""
@@ -439,10 +439,10 @@ try {
     # --- databases ----------------------------------------------------------------------------
 
     $script:step = "server settings: a live key applies at once, a restart key is pending"
-    Req GET /api/admin/config
+    Req GET /api/v1/admin/config
     Expect-Status 200
     $rev = J revision
-    Req PUT /api/admin/config -Json '{"set": {"limits.upload_bytes": 3221225472, "limits.max_connections": 300}}' -Headers @{ "If-Match" = "`"$rev`"" }
+    Req PUT /api/v1/admin/config -Json '{"set": {"limits.upload_bytes": 3221225472, "limits.max_connections": 300}}' -Headers @{ "If-Match" = "`"$rev`"" }
     Expect-Status 200
     Expect-Json applied '["limits.upload_bytes"]'
     Expect-Json restartPending '["limits.max_connections"]'
@@ -453,23 +453,23 @@ try {
     Expect ((Text (W "config.out")) + (Text (W "config.err"))).Contains("restart pending") "config get: $(Text (W 'config.out'))"
     $code = Run-Bin @("config", "unset", "limits.max_connections", "--dir", $dir) "config.out" "config.err"
     Expect ($code -eq 0) "config unset: $(Text (W 'config.out')) $(Text (W 'config.err'))"
-    Req GET /api/admin/config
+    Req GET /api/v1/admin/config
     Expect-Json restartPending '[]'
     Ok
 
     $script:step = "create plain, base and layer"
-    Req POST /api/admin/databases -Json '{"name": "acme", "description": "smoke"}'
+    Req POST /api/v1/admin/databases -Json '{"name": "acme", "description": "smoke"}'
     Expect-Status 201
     Expect-Json kind plain
-    Req POST /api/admin/databases -Json '{"name": "product", "role": "base"}'
+    Req POST /api/v1/admin/databases -Json '{"name": "product", "role": "base"}'
     Expect-Status 201
     Expect-Json role base
     Expect-Json read_only true
-    Req POST /api/admin/databases -Json '{"name": "acme-l", "base": "product"}'
+    Req POST /api/v1/admin/databases -Json '{"name": "acme-l", "base": "product"}'
     Expect-Status 201
     Expect-Json kind layer
     Expect-Json base product
-    Req GET /api/admin/databases
+    Req GET /api/v1/admin/databases
     Expect-Status 200
     Expect-Json databases.0.name acme
     Ok
@@ -477,7 +477,7 @@ try {
     $script:step = "load"
     Load acme
     Load acme-l
-    Req GET /api/admin/databases/product
+    Req GET /api/v1/admin/databases/product
     Expect-Json pooled true
     Ok
 
@@ -541,7 +541,7 @@ try {
     Expect ($code -ne 0) "db delete of a loaded database succeeded"
     Expect (@(Get-Content (W "delete.err") | Where-Object { $_.StartsWith("Help: unload it first: graphersal-server db unload acme --dir ") }).Count -gt 0) `
         "the help is not the console command: $(Text (W 'delete.err'))"
-    Expect (-not (Text (W "delete.err")).Contains("/api/admin")) "the console help names a route"
+    Expect (-not (Text (W "delete.err")).Contains("/api/v1/admin")) "the console help names a route"
     Ok
 
     # The owner check of the server directory is unix only: just the token half here.
@@ -565,20 +565,20 @@ try {
     $userToken = $Matches[1]
     Req GET /db/acme/api/info -Auth $userToken
     Expect-Status 404
-    Req POST /api/admin/grants -Json '{"subject": "smokey", "database": "acme", "level": "read"}'
+    Req POST /api/v1/admin/grants -Json '{"subject": "smokey", "database": "acme", "level": "read"}'
     Expect-Status 200
     Expect-Json subject user:smokey
     Req GET /db/acme/api/info -Auth $userToken
     Expect-Status 200
-    Req GET /api/admin/users -Auth $userToken
+    Req GET /api/v1/admin/users -Auth $userToken
     Expect-Status 404
-    Req GET /api/admin/users/smokey
+    Req GET /api/v1/admin/users/smokey
     Expect-Status 200
     Expect-Json token_last4 $userToken.Substring(60, 4)
     $code = Run-Bin @("user", "list", "--dir", $dir) "users.out" "users.err"
     Expect ($code -eq 0) "user list: $(Text (W 'users.err'))"
     Expect ((Text (W "users.out")).Contains($userToken.Substring(60, 4))) "user list: $(Text (W 'users.out'))"
-    Req POST /api/admin/users/smokey/token
+    Req POST /api/v1/admin/users/smokey/token
     Expect-Status 200
     Req GET /api/info -Auth $userToken
     Expect-Status 401
@@ -606,60 +606,60 @@ try {
     Expect ($script:Result -eq "1") "acme counts $($script:Result) after the reader's refused write"
     Req GET /db/acme-l/api/info -Auth $readerToken
     Expect-Status 404
-    Req GET /api/databases -Auth $readerToken
+    Req GET /api/v1/databases -Auth $readerToken
     Expect-Status 200
     Expect-Json databases.0.name acme
     Expect-Json databases.0.level read
     Expect-Json databases.1 null
-    Req GET /api/admin/databases -Auth $readerToken
+    Req GET /api/v1/admin/databases -Auth $readerToken
     Expect-Status 404
     Ok
 
     $script:step = "the reserved name jobs is refused"
-    Req POST /api/admin/databases -Json '{"name": "jobs"}'
+    Req POST /api/v1/admin/databases -Json '{"name": "jobs"}'
     Expect-Status 400
     Expect-BodyContains "reserved"
     Ok
 
     $script:step = "alias flip"
-    Req PUT /api/admin/aliases/current -Json '{"target": "acme"}'
+    Req PUT /api/v1/admin/aliases/current -Json '{"target": "acme"}'
     Expect-Status 200
     Execute current 'g.v().has_label("person").count().next()'
     Expect ($script:Result -eq "1") "current -> acme counts $($script:Result)"
-    Req PUT /api/admin/aliases/current -Json '{"target": "acme-l"}'
+    Req PUT /api/v1/admin/aliases/current -Json '{"target": "acme-l"}'
     Expect-Status 200
     Execute current 'g.v().has_label("person").count().next()'
     Expect ($script:Result -eq "2") "current -> acme-l counts $($script:Result)"
     Ok
 
     $script:step = "a stale revision is refused (412), the current one passes"
-    Req GET /api/admin/aliases
+    Req GET /api/v1/admin/aliases
     Expect-Status 200
     $rev = J revision
     Expect ((Header ETag) -ceq "`"$rev`"") "ETag $(Header ETag), revision $rev"
-    Req PUT /api/admin/aliases/current -Json '{"target": "acme"}' -Headers @{ "If-Match" = "`"$rev`"" }
+    Req PUT /api/v1/admin/aliases/current -Json '{"target": "acme"}' -Headers @{ "If-Match" = "`"$rev`"" }
     Expect-Status 200
-    Req PUT /api/admin/aliases/current -Json '{"target": "acme-l"}' -Headers @{ "If-Match" = "`"$rev`"" }
+    Req PUT /api/v1/admin/aliases/current -Json '{"target": "acme-l"}' -Headers @{ "If-Match" = "`"$rev`"" }
     Expect-Status 412
     Expect-Json code 5009
     Expect-Json help "changed by someone else: reload"
     $new = J details.revision
-    Req GET /api/admin/aliases
+    Req GET /api/v1/admin/aliases
     Expect-Json aliases.current acme
-    Req DELETE /api/admin/aliases/current -Headers @{ "If-Match" = "`"$rev`"" }
+    Req DELETE /api/v1/admin/aliases/current -Headers @{ "If-Match" = "`"$rev`"" }
     Expect-Status 412
-    Req PUT /api/admin/aliases/current -Json '{"target": "acme-l"}' -Headers @{ "If-Match" = "`"$new`"" }
+    Req PUT /api/v1/admin/aliases/current -Json '{"target": "acme-l"}' -Headers @{ "If-Match" = "`"$new`"" }
     Expect-Status 200
     Ok
 
     $script:step = "read-only refuses a write"
-    Req PUT /api/admin/databases/acme/read-only -Json '{"read_only": true}'
+    Req PUT /api/v1/admin/databases/acme/read-only -Json '{"read_only": true}'
     Expect-Status 200
     Expect-Json read_only true
     Req POST /db/acme/api/execute -Json '{"script": "g.add_v(\"person\").iterate()"}'
     Expect (-not ($script:Status -eq 200 -and (J ok) -eq "true")) "a write on a read-only database succeeded"
     Expect-BodyContains "read-only"
-    Req PUT /api/admin/databases/acme/read-only -Json '{"read_only": false}'
+    Req PUT /api/v1/admin/databases/acme/read-only -Json '{"read_only": false}'
     Expect-Status 200
     Expect-Json read_only false
     Execute acme 'g.v().has_label("person").count().next()'
@@ -667,7 +667,7 @@ try {
     Ok
 
     $script:step = "database settings: view, a change based on the revision, 412, a limit applied at once (B7, S1)"
-    Req GET /api/admin/databases/acme/settings
+    Req GET /api/ui/admin/databases/acme/settings
     Expect-Status 200
     Expect-Json name acme
     Expect-Json database.state loaded
@@ -675,57 +675,57 @@ try {
     Expect-Json limits.loaded true
     $rev = J revision
     Expect ((Header ETag) -ceq "`"$rev`"") "ETag $(Header ETag), revision $rev"
-    Req PUT /api/admin/databases/acme/settings -Json '{"description": "smoke settings"}' -Headers @{ "If-Match" = "`"$rev`"" }
+    Req PUT /api/v1/admin/databases/acme/settings -Json '{"description": "smoke settings"}' -Headers @{ "If-Match" = "`"$rev`"" }
     Expect-Status 200
     Expect-Json database.description "smoke settings"
-    Req PUT /api/admin/databases/acme/settings -Json '{"auto_load": true}' -Headers @{ "If-Match" = "`"$rev`"" }
+    Req PUT /api/v1/admin/databases/acme/settings -Json '{"auto_load": true}' -Headers @{ "If-Match" = "`"$rev`"" }
     Expect-Status 412
     Expect-Json help "changed by someone else: reload"
-    Req PUT /api/admin/databases/acme/settings -Json '{"limits": {"max_operations": -1}}'
+    Req PUT /api/v1/admin/databases/acme/settings -Json '{"limits": {"max_operations": -1}}'
     Expect-Status 400
-    Req PUT /api/admin/databases/acme/settings -Json '{"limits": {"max_operations": 1000}}'
+    Req PUT /api/v1/admin/databases/acme/settings -Json '{"limits": {"max_operations": 1000}}'
     Expect-Status 200
     Expect-Json limits.reloadNeeded false
     $heavy = 'let n = 0; while n < 20000 { n += 1; } n'
     Req POST /db/acme/api/execute -Json (JsonOf @{ script = $heavy })
     Expect ((J ok) -eq "false") "the limit did not apply at once: $(Head400 $script:Body)"
     Expect-BodyContains "operations"
-    Req PUT /api/admin/databases/acme/settings -Json '{"limits": {"max_operations": null}}'
+    Req PUT /api/v1/admin/databases/acme/settings -Json '{"limits": {"max_operations": null}}'
     Expect-Status 200
     Execute acme $heavy
     Expect ($script:Result -eq "20000") "still limited after the override was cleared: $($script:Result)"
     Ok
 
     $script:step = "journal durability: written at once, in effect at the next load (S3)"
-    Req PUT /api/admin/databases/acme/settings -Json '{"durability": "sometimes"}'
+    Req PUT /api/v1/admin/databases/acme/settings -Json '{"durability": "sometimes"}'
     Expect-Status 400
     Expect-BodyContains "every-commit"
-    Req PUT /api/admin/databases/acme/settings -Json '{"durability": "interval-1000"}'
+    Req PUT /api/v1/admin/databases/acme/settings -Json '{"durability": "interval-1000"}'
     Expect-Status 200
     Expect-Json durability.value interval-1000
     Expect-Json durability.inEffect every-commit
     Expect-Json durability.reloadNeeded true
-    Req POST /api/admin/databases/acme/unload
+    Req POST /api/v1/admin/databases/acme/unload
     Expect-Status 200
     Load acme
-    Req GET /api/admin/databases/acme/settings
+    Req GET /api/ui/admin/databases/acme/settings
     Expect-Status 200
     Expect-Json durability.inEffect interval-1000
     Expect-Json durability.reloadNeeded false
     Execute acme 'g.v().has_label("person").count().next()'
     Expect ($script:Result -eq "1") "acme counts $($script:Result) after the reload"
-    Req PUT /api/admin/databases/product/settings -Json '{"durability": "os"}'
+    Req PUT /api/v1/admin/databases/product/settings -Json '{"durability": "os"}'
     Expect-Status 409
-    Req PUT /api/admin/databases/acme/settings -Json '{"durability": "every-commit"}'
+    Req PUT /api/v1/admin/databases/acme/settings -Json '{"durability": "every-commit"}'
     Expect-Status 200
     Expect-Json durability.reloadNeeded true
     Ok
 
     $script:step = "run administration (list and stop another client's query)"
-    Req GET /api/admin/runs
+    Req GET /api/v1/admin/runs
     Expect-Status 200
     Expect-Json textHeadChars 200
-    Req GET /db/acme/api/admin/runs
+    Req GET /db/acme/api/v1/admin/runs
     Expect-Status 404
     # A page's endless query, in the background; the admin sees it and stops it.
     $endless = Start-ThreadJob -ArgumentList $script:url, $script:AUTH, (W "endless.json") -ScriptBlock {
@@ -737,36 +737,36 @@ try {
     }
     $runId = ""
     for ($i = 0; $i -lt 300; $i++) {
-        Req GET /api/admin/databases/acme/runs
+        Req GET /api/v1/admin/databases/acme/runs
         Expect-Status 200
         $run = @($script:Json.runs | Where-Object { $_.PSObject.Properties["alias"] -and $_.alias -eq "endless" -and $_.state -eq "running" }) | Select-Object -First 1
         if ($run) { $runId = [string]$run.id; break }
         Start-Sleep -Milliseconds 100
     }
     Expect ($runId -ne "") "the endless query never showed: $(Head400 $script:Body)"
-    Req GET /api/admin/runs
+    Req GET /api/v1/admin/runs
     # The page's run key as graphersal-serve keeps it: the caller's identity, then its client id.
     Expect ($script:Body -match '"client":"[0-9]+:[^"/]+/page:smoke"') "the answer lacks the client <n>:<identity>/page:smoke: $(Head400 $script:Body)"
-    Req POST /api/admin/databases/acme/runs/cancel -Json "{`"id`": $runId}"
+    Req POST /api/v1/admin/databases/acme/runs/cancel -Json "{`"id`": $runId}"
     Expect-Status 200
     Expect-Json cancelled true
     $null = Wait-Job $endless -Timeout 120
     Expect ($endless.State -eq "Completed") "the endless query's request failed: $($endless.State) $(Receive-Job $endless 2>&1)"
     Remove-Job $endless
     Expect ((Text (W "endless.json")).Contains('"ok":false')) "the stopped query answered: $(Head400 (Text (W 'endless.json')))"
-    Req POST /api/admin/databases/acme/runs/cancel -Json "{`"id`": $runId}"
+    Req POST /api/v1/admin/databases/acme/runs/cancel -Json "{`"id`": $runId}"
     Expect-Json cancelled false
     Ok
 
     $script:step = "backup and restore into a new name"
-    Req POST /api/admin/databases/acme/backup
+    Req POST /api/v1/admin/databases/acme/backup
     Expect-Status 201
     $backup = J backup
     Expect (Test-Path (Join-Path $dir (J file))) "no backup file $(J file)"
-    Req GET /api/admin/databases/acme/backups
+    Req GET /api/v1/admin/databases/acme/backups
     Expect-Status 200
     Expect-Json backups.0.backup $backup
-    Req POST /api/admin/databases/acme/restore -Json "{`"backup`": `"$backup`", `"name`": `"acme-restored`"}"
+    Req POST /api/v1/admin/databases/acme/restore -Json "{`"backup`": `"$backup`", `"name`": `"acme-restored`"}"
     Expect-Status 201
     Expect-Json name acme-restored
     Expect-Json replaced false
@@ -776,7 +776,7 @@ try {
     Ok
 
     $script:step = "server backup (API download) restored into a new directory"
-    Req GET "/api/admin/server-backup?with_databases=1" -OutFile (W "server-backup.zip")
+    Req GET "/api/v1/admin/server-backup?with_databases=1" -OutFile (W "server-backup.zip")
     Expect-Status 200
     Expect ((Header X-Graphersal-Server-Backup) -ceq "with-databases") "X-Graphersal-Server-Backup: $(Header X-Graphersal-Server-Backup)"
     Expect ((Get-Item (W "server-backup.zip")).Length -gt 0) "empty server backup"
@@ -791,11 +791,11 @@ try {
     Ok
 
     $script:step = "export and re-import by upload"
-    Req GET /api/admin/databases/acme/export -OutFile (W "acme.gsnap")
+    Req GET /api/v1/admin/databases/acme/export -OutFile (W "acme.gsnap")
     Expect-Status 200
     Expect ((Header X-Graphersal-Snapshot) -ceq "full") "X-Graphersal-Snapshot: $(Header X-Graphersal-Snapshot)"
     Expect ((Get-Item (W "acme.gsnap")).Length -gt 0) "empty export"
-    Req POST "/api/admin/import?name=acme-imported&description=re-imported" -InFile (W "acme.gsnap")
+    Req POST "/api/v1/admin/import?name=acme-imported&description=re-imported" -InFile (W "acme.gsnap")
     Expect-Status 201
     Expect-Json import.format snapshot
     Expect-Json state unloaded
@@ -806,13 +806,13 @@ try {
 
     $script:step = "import from the inbox"
     Copy-Item (W "acme.gsnap") (Join-Path (Join-Path $dir "imports") "acme-inbox.gsnap")
-    Req GET /api/admin/imports
+    Req GET /api/v1/admin/imports
     Expect-Status 200
     Expect-Json imports.0.name acme-inbox.gsnap
     Expect-Json imports.0.kind snapshot
-    Req POST /api/admin/import -Json '{"inbox": "../server.toml", "name": "evil"}'
+    Req POST /api/v1/admin/import -Json '{"inbox": "../server.toml", "name": "evil"}'
     Expect-Status 400
-    Req POST /api/admin/import -Json '{"inbox": "acme-inbox.gsnap", "name": "acme-inbox"}'
+    Req POST /api/v1/admin/import -Json '{"inbox": "acme-inbox.gsnap", "name": "acme-inbox"}'
     Expect-Status 201
     Expect-Json import.format snapshot
     Load acme-inbox
@@ -821,16 +821,16 @@ try {
     Ok
 
     $script:step = "promote + layer sees base data"
-    Req POST /api/admin/databases/acme-restored/promote
+    Req POST /api/v1/admin/databases/acme-restored/promote
     Expect-Status 409
     Expect-BodyContains "unload"
-    Req POST /api/admin/databases/acme-restored/unload
+    Req POST /api/v1/admin/databases/acme-restored/unload
     Expect-Status 200
-    Req POST /api/admin/databases/acme-restored/promote
+    Req POST /api/v1/admin/databases/acme-restored/promote
     Expect-Status 200
     Expect-Json role base
     Expect-Json read_only true
-    Req POST /api/admin/databases -Json '{"name": "restored-l", "base": "acme-restored"}'
+    Req POST /api/v1/admin/databases -Json '{"name": "restored-l", "base": "acme-restored"}'
     Expect-Status 201
     Load restored-l
     Execute restored-l 'g.v().has_label("person").count().next()'
@@ -838,14 +838,14 @@ try {
     Execute restored-l 'g.add_v("person").property("name", "dan").iterate()'
     Execute restored-l 'g.v().has_label("person").count().next()'
     Expect ($script:Result -eq "2") "restored-l counts $($script:Result) after its own write, expected 2"
-    Req POST "/api/admin/import?name=acme-base&role=base" -InFile (W "acme.gsnap")
+    Req POST "/api/v1/admin/import?name=acme-base&role=base" -InFile (W "acme.gsnap")
     Expect-Status 201
     Expect-Json role base
     Expect-Json read_only true
     Ok
 
     $script:step = "models list"
-    Req GET /api/admin/models
+    Req GET /api/v1/admin/models
     Expect-Status 200
     Expect ((J models) -eq "[]") "models: $(J models)"
     Expect ((J missing) -eq "[]") "missing: $(J missing)"
@@ -883,33 +883,33 @@ try {
     # Windows' own tar.exe (bsdtar, Windows 10 1803 and later).
     & tar -cf (W "tiny-model.tar") --format ustar -C $work tiny-model
     Expect ($LASTEXITCODE -eq 0) "cannot write the model archive"
-    Req POST "/api/admin/models?repo=smoke%2Ftiny&license=mit&format=tar" -InFile (W "tiny-model.tar")
+    Req POST "/api/v1/admin/models?repo=smoke%2Ftiny&license=mit&format=tar" -InFile (W "tiny-model.tar")
     Expect-Status 201
     Expect-Json added.0.repo smoke/tiny
-    Req GET /api/admin/models
+    Req GET /api/v1/admin/models
     Expect-Json models.0.repo smoke/tiny
     # The same model as a gzip-compressed tar (format detected): the same blob, added again.
     & tar -czf (W "tiny-model.tar.gz") --format ustar -C $work tiny-model
     Expect ($LASTEXITCODE -eq 0) "cannot gzip the archive"
-    Req POST "/api/admin/models?repo=smoke%2Ftiny&license=mit" -InFile (W "tiny-model.tar.gz")
+    Req POST "/api/v1/admin/models?repo=smoke%2Ftiny&license=mit" -InFile (W "tiny-model.tar.gz")
     Expect-Status 201
     Expect-Json added.0.repo smoke/tiny
     Ok
 
     $script:step = "a database created with a shared model, a model attached as the default"
-    Req POST /api/admin/databases -Json '{"name": "kb-model", "models": ["smoke/tiny"], "default_model": "smoke/tiny"}'
+    Req POST /api/v1/admin/databases -Json '{"name": "kb-model", "models": ["smoke/tiny"], "default_model": "smoke/tiny"}'
     Expect-Status 201
-    Req GET /api/admin/databases/kb-model/settings
+    Req GET /api/ui/admin/databases/kb-model/settings
     Expect-Json store.default_model smoke/tiny
-    Req POST /api/admin/databases -Json '{"name": "kb-attach"}'
+    Req POST /api/v1/admin/databases -Json '{"name": "kb-attach"}'
     Expect-Status 201
-    Req POST /api/admin/databases/kb-attach/models -Json '{"repo": "smoke/tiny", "default": true}'
+    Req POST /api/v1/admin/databases/kb-attach/models -Json '{"repo": "smoke/tiny", "default": true}'
     Expect-Status 200
     Expect-Json attached true
     Expect-Json default_model smoke/tiny
-    Req POST /api/admin/databases/kb-attach/models -Json '{"repo": "smoke/none"}'
+    Req POST /api/v1/admin/databases/kb-attach/models -Json '{"repo": "smoke/none"}'
     Expect-Status 404
-    Req GET /api/admin/databases/kb-attach/settings
+    Req GET /api/ui/admin/databases/kb-attach/settings
     Expect-Json store.default_model smoke/tiny
     Ok
 
@@ -989,9 +989,9 @@ try {
     Expect ($code -eq 0) "mcp db product off: $(Text (W 'mcp.err'))"
     Tool list_graphs '{}'
     Expect (-not $script:ToolText.Contains('"product"')) "product still listed: $($script:ToolText)"
-    Req PUT /api/admin/mcp/databases/product -Json '{"exposed": true}'
+    Req PUT /api/v1/admin/mcp/databases/product -Json '{"exposed": true}'
     Expect-Status 200
-    Req GET /api/admin/mcp
+    Req GET /api/v1/admin/mcp
     Expect-Status 200
     Expect-Json serving true
     Expect ([int](J usage.calls.refused) -ge 1) "no refused request counted: $($script:Body)"
@@ -1009,7 +1009,7 @@ try {
     Expect ($script:ToolText -match '"n": *2') "gql on live: $($script:ToolText)"
     Tool gql '{"query": "MATCH (p:person) RETURN count(p) AS n"}'
     Expect (-not $script:ToolText.StartsWith("note:")) "the note came twice: $($script:ToolText)"
-    Req POST /api/admin/aliases/live/rename -Json '{"name": "acme-l"}'
+    Req POST /api/v1/admin/aliases/live/rename -Json '{"name": "acme-l"}'
     Expect-Status 409
     Req GET /db/current/api/info
     Expect-Status 404
@@ -1020,28 +1020,28 @@ try {
     # --- unload, delete, stop -----------------------------------------------------------------
 
     $script:step = "unload"
-    Req DELETE /api/admin/databases/acme-imported
+    Req DELETE /api/v1/admin/databases/acme-imported
     Expect-Status 409
-    Req POST /api/admin/databases/acme-imported/unload
+    Req POST /api/v1/admin/databases/acme-imported/unload
     Expect-Status 200
     Expect-Json unloaded true
-    Req GET /api/admin/databases/acme-imported
+    Req GET /api/v1/admin/databases/acme-imported
     Expect-Json state unloaded
     Req GET /db/acme-imported/api/info
     Expect-Status 409
     Ok
 
     $script:step = "delete"
-    Req DELETE /api/admin/databases/acme-imported
+    Req DELETE /api/v1/admin/databases/acme-imported
     Expect-Status 200
     Expect (Test-Path -PathType Container (Join-Path $dir (J trash))) "no trash directory $(J trash)"
     Expect (-not (Test-Path (Join-Path (Join-Path $dir "databases") "acme-imported"))) "databases/acme-imported is still there"
-    Req GET /api/admin/databases/acme-imported
+    Req GET /api/v1/admin/databases/acme-imported
     Expect-Status 404
     Ok
 
     $script:step = "sessions: a browser login and an MCP session before a restart"
-    Req POST /api/login -Json "{`"token`": `"$adminToken`"}" -Auth ""
+    Req POST /api/ui/login -Json "{`"token`": `"$adminToken`"}" -Auth ""
     Expect-Status 200
     $setCookie = Header Set-Cookie
     Expect ($setCookie -match '^gs_session=([^;]+);') "login cookie: $setCookie"
@@ -1074,7 +1074,7 @@ try {
     $env:GRAPHERSAL_HF_ENDPOINT = "http://127.0.0.1:$hubPort"
     Start-Server "server2.out"
     Remove-Item Env:GRAPHERSAL_HF_ENDPOINT
-    Req GET /api/admin/databases -Auth "" -Session (New-CookieSession $keptCookie)
+    Req GET /api/v1/admin/databases -Auth "" -Session (New-CookieSession $keptCookie)
     Expect-Status 200
     # The session keeps its selection: acme is not loaded after the restart, and the call names it.
     Tool gql '{"query": "MATCH (p:person) RETURN count(p) AS n"}'
@@ -1083,17 +1083,17 @@ try {
     Ok
 
     $script:step = "model download from Hugging Face (the stand-in), then stop"
-    Req POST /api/admin/models/download -Json '{"repo": "acme/tiny"}'
+    Req POST /api/v1/admin/models/download -Json '{"repo": "acme/tiny"}'
     Expect-Status 202
     for ($i = 0; $i -lt 300; $i++) {
-        Req GET /api/admin/models/download
+        Req GET /api/v1/admin/models/download
         if ((J download.state) -ne "running") { break }
         Start-Sleep -Milliseconds 100
     }
     Expect-Json download.state done
     Expect-Json download.report.license mit
     Expect-Json download.added.added.0.repo acme/tiny
-    Req GET /api/admin/models
+    Req GET /api/v1/admin/models
     Expect-BodyContains '"repo":"acme/tiny"'
     Stop-Server
     Expect (-not (Text $script:log).Contains("panicked")) "the log shows a panic"

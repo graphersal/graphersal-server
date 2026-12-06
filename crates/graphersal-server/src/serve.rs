@@ -107,7 +107,7 @@ use crate::run_file::RunInfo;
 use crate::sessions::FileSessions;
 
 /// Largest declared body (`Content-Length`) a request may name (as the graphersal CLI's dev
-/// server), except an upload (`POST /api/admin/import` or `POST /api/admin/models` with a body
+/// server), except an upload (`POST /api/v1/admin/import` or `POST /api/v1/admin/models` with a body
 /// that is not JSON),
 /// which may declare up to `server.toml`'s `[limits] upload_bytes` (its route streams the body
 /// into `tmp/`). A request declaring more is answered `413` without its body being read, and
@@ -209,7 +209,7 @@ pub struct ServeOptions {
     pub idle_timeout_secs: Option<u64>,
     /// The reader threads of every loaded database, overriding `[limits] readers`.
     pub readers: Option<crate::limits::Readers>,
-    /// What `POST /api/admin/shutdown` calls to have this server stopped (`None`: the route
+    /// What `POST /api/v1/admin/shutdown` calls to have this server stopped (`None`: the route
     /// answers `409`).
     pub stop_hook: Option<StopHook>,
     /// Whether the process exits right after [`Running::stop`]
@@ -221,7 +221,7 @@ pub struct ServeOptions {
     pub(crate) body_deadline: Option<Duration>,
 }
 
-/// How the admin route `POST /api/admin/shutdown` (`graphersal-server stop`) asks the process
+/// How the admin route `POST /api/v1/admin/shutdown` (`graphersal-server stop`) asks the process
 /// that owns a [`Running`] server to stop it: the hook is called once per request, after which
 /// that process calls [`Running::stop`] (the same graceful path as Ctrl+C). The route never
 /// stops the server itself: it runs on one of the server's own threads, which a stop waits for.
@@ -297,7 +297,7 @@ impl ServeOptions {
         self
     }
 
-    /// The options with the hook `POST /api/admin/shutdown` calls ([`StopHook`]).
+    /// The options with the hook `POST /api/v1/admin/shutdown` calls ([`StopHook`]).
     pub fn with_stop_hook(mut self, hook: StopHook) -> Self {
         self.stop_hook = Some(hook);
         self
@@ -721,7 +721,7 @@ impl Running {
 
     /// The unclean shutdown of the last server found at this start (round 3 B-CRASH,
     /// [`crate::recovery`]): the databases being checked; `None` when it stopped cleanly. The
-    /// checks run in the background: `GET /api/admin/server` (`unclean_shutdown`) and
+    /// checks run in the background: `GET /api/v1/admin/server` (`unclean_shutdown`) and
     /// `recovery.json` have their results.
     pub fn unclean_shutdown(&self) -> Option<&crate::recovery::UncleanShutdown> {
         self.unclean.as_ref()

@@ -86,7 +86,7 @@ async function mockServer() {
     };
     const stale = (current) => ifMatch && ifMatch !== current;
     const url = new URL(req.url, 'http://h');
-    if (req.method === 'GET' && url.pathname === '/api/admin/databases') {
+    if (req.method === 'GET' && url.pathname === '/api/v1/admin/databases') {
       return send(200, {
         databases: [{ name: 'acme', state: 'unloaded', readOnly: state.readOnly, revision: `d${state.dbRev}` }],
         aliases: state.aliases,
@@ -94,7 +94,7 @@ async function mockServer() {
         problems: [],
       });
     }
-    if (req.method === 'PUT' && url.pathname === '/api/admin/aliases/live') {
+    if (req.method === 'PUT' && url.pathname === '/api/v1/admin/aliases/live') {
       if (stale(`a${state.aliasesRev}`)) {
         return send(409, { error: 'the aliases changed by someone else since you read them', help: HELP, revision: `a${state.aliasesRev}` });
       }
@@ -102,7 +102,7 @@ async function mockServer() {
       state.aliasesRev++;
       return send(200, { alias: 'live', target: body.target });
     }
-    if (req.method === 'PUT' && url.pathname === '/api/admin/databases/acme/read-only') {
+    if (req.method === 'PUT' && url.pathname === '/api/v1/admin/databases/acme/read-only') {
       if (stale(`d${state.dbRev}`)) {
         return send(409, { error: "the settings of database 'acme' changed by someone else", help: HELP, revision: `d${state.dbRev}` });
       }

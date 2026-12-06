@@ -2,7 +2,7 @@
 // ui/server-settings-api.js, ui/settings-tab.js): the modes and their refusal are the server's
 // (src/durability.rs), the form's value and body, the view of a settings answer (in effect,
 // reload needed, a base), the server default's check, and a round against a mock of
-// `PUT /api/admin/databases/<name>/settings` (node:http on port 0).
+// `PUT /api/v1/admin/databases/<name>/settings` (node:http on port 0).
 // Run: node --test crates/graphersal-server/ui/tests/*.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

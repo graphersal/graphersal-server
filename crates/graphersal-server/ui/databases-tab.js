@@ -1,4 +1,4 @@
-// The Databases tab of the `server` profile: the database list from `GET /api/admin/databases`
+// The Databases tab of the `server` profile: the database list from `GET /api/v1/admin/databases`
 // (state, kind and role, read-only and auto-load toggles, size and memory when the server sends
 // them, a link to each one's playground `db/<name>/`), the row actions (load with a poll until it
 // ends, unload, clone, promote to a base, delete; Backups… and Export… open those tabs for the

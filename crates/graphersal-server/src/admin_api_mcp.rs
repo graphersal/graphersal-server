@@ -1,4 +1,4 @@
-//! The admin API's MCP routes (`/api/admin/mcp...`, round 3 B6; [`crate::mcp_control`]): the
+//! The admin API's MCP routes (`/api/v1/admin/mcp...`, round 3 B6; [`crate::mcp_control`]): the
 //! switches of `mcp.toml` and the usage statistics; the web UI's MCP tab and the console's
 //! `mcp` commands use them.
 //!

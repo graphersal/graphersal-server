@@ -3,7 +3,7 @@
 //! [`crate::durability`]) and the per-database query limit overrides of `[limits.query]`),
 //! changed together in ONE write under the registry's write
 //! lock, based on the database's revision ([`crate::revision`]); the admin API's
-//! `GET|PUT /api/admin/databases/<name>/settings`, the console's `db info` / `db set` and the
+//! `GET|PUT /api/v1/admin/databases/<name>/settings`, the console's `db info` / `db set` and the
 //! web UI's Settings tab use it.
 //!
 //! When a change applies: the description and auto-load at once (auto-load is read at the next

@@ -1,6 +1,6 @@
 // Node tests of the server settings (round 4 B-SETTINGS): the model ui/server-settings-api.js
-// (rows and sections of `GET /api/admin/config`, the input checks, the texts, the requests with
-// the revision as If-Match), a round against a stateful mock of `/api/admin/config` (shaped
+// (rows and sections of `GET /api/v1/admin/config`, the input checks, the texts, the requests with
+// the revision as If-Match), a round against a stateful mock of `/api/v1/admin/config` (shaped
 // after book/src/reference/admin_api.md "Server settings": a key set, reset, a stale revision
 // refused), the database settings' inherited/override marks, the create form's defaults, and
 // the templates (the Settings tab's "Server defaults" and "Server" entries, the top bar's
@@ -178,7 +178,7 @@ async function mockServer() {
       };
       log.push({ method: req.method, ifMatch: req.headers['if-match'] || '', body });
       const view = () => ({ ...viewOf({ set: state.set, pending: 'listen' in state.set ? ['listen'] : [] }), revision: `rev${state.n}` });
-      if (req.url !== '/api/admin/config') return send(404, { error: 'unknown endpoint' });
+      if (req.url !== '/api/v1/admin/config') return send(404, { error: 'unknown endpoint' });
       if (req.method === 'GET') return send(200, view());
       const expected = (req.headers['if-match'] || '').replace(/"/g, '');
       if (expected && expected !== `rev${state.n}`) return send(409, { error: 'server.toml changed', help: 'changed by someone else: reload', revision: `rev${state.n}` });

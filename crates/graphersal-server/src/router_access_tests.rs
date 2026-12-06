@@ -238,13 +238,13 @@ fn the_admin_api_and_runs_are_for_admins_only() {
     let fx = fixture("access-admin");
     let (alice, bob, carol) = (fx.alice.as_str(), fx.bob.as_str(), fx.carol.as_str());
     for url in [
-        "/api/admin/databases",
-        "/api/admin/runs",
-        "/api/admin/databases/w/runs",
-        "/api/admin/aliases",
-        "/api/admin/models",
-        "/api/admin/databases/w/export",
-        "/api/admin/nothing-here",
+        "/api/v1/admin/databases",
+        "/api/v1/admin/runs",
+        "/api/v1/admin/databases/w/runs",
+        "/api/v1/admin/aliases",
+        "/api/v1/admin/models",
+        "/api/v1/admin/databases/w/export",
+        "/api/v1/admin/nothing-here",
     ] {
         assert_unauthorized(&get(&fx, Who::Anonymous, url), url);
         for user in [bob, carol] {
@@ -258,20 +258,20 @@ fn the_admin_api_and_runs_are_for_admins_only() {
         }
     }
     for who in [Who::Bearer(alice), Who::Bearer(OPERATOR)] {
-        assert_eq!(get(&fx, who, "/api/admin/databases").status(), 200);
-        assert_eq!(get(&fx, who, "/api/admin/runs").status(), 200);
+        assert_eq!(get(&fx, who, "/api/v1/admin/databases").status(), 200);
+        assert_eq!(get(&fx, who, "/api/v1/admin/runs").status(), 200);
     }
     // A writer cannot unload, cancel runs, or change flags.
     for (method, url, body) in [
-        (Method::Post, "/api/admin/databases/w/unload", None),
+        (Method::Post, "/api/v1/admin/databases/w/unload", None),
         (
             Method::Post,
-            "/api/admin/databases/w/runs/cancel",
+            "/api/v1/admin/databases/w/runs/cancel",
             Some(json!({"id": 1})),
         ),
         (
             Method::Put,
-            "/api/admin/databases/w/auto-load",
+            "/api/v1/admin/databases/w/auto-load",
             Some(json!({"auto_load": true})),
         ),
     ] {
@@ -290,7 +290,7 @@ fn the_admin_api_and_runs_are_for_admins_only() {
     assert!(fx.loader.context("w").is_some(), "still loaded");
     // Wrong credentials are refused, never treated as anonymous.
     assert_unauthorized(
-        &get(&fx, Who::Bearer("nope"), "/api/admin/databases"),
+        &get(&fx, Who::Bearer("nope"), "/api/v1/admin/databases"),
         "bad",
     );
     assert_unauthorized(&get(&fx, Who::Bearer("nope"), "/api/info"), "bad info");
@@ -299,7 +299,7 @@ fn the_admin_api_and_runs_are_for_admins_only() {
         &fx,
         Who::Bearer(alice),
         Method::Put,
-        "/api/admin/databases/w/auto-load",
+        "/api/v1/admin/databases/w/auto-load",
         Some(json!({"auto_load": true})),
         &[],
     );
@@ -638,15 +638,20 @@ fn browser_login_and_logout() {
     let bob = fx.bob.as_str();
     // Wrong token, wrong method, wrong body.
     assert_unauthorized(
-        &post(&fx, Who::Anonymous, "/api/login", json!({"token": "nope"})),
+        &post(
+            &fx,
+            Who::Anonymous,
+            "/api/ui/login",
+            json!({"token": "nope"}),
+        ),
         "login",
     );
-    assert_eq!(get(&fx, Who::Anonymous, "/api/login").status(), 405);
+    assert_eq!(get(&fx, Who::Anonymous, "/api/ui/login").status(), 405);
     assert_eq!(
-        post(&fx, Who::Anonymous, "/api/login", json!({"secret": bob})).status(),
+        post(&fx, Who::Anonymous, "/api/ui/login", json!({"secret": bob})).status(),
         400
     );
-    let answer = post(&fx, Who::Anonymous, "/api/login", json!({"token": bob}));
+    let answer = post(&fx, Who::Anonymous, "/api/ui/login", json!({"token": bob}));
     assert_eq!(
         answer.status(),
         200,
@@ -672,7 +677,7 @@ fn browser_login_and_logout() {
     assert_eq!(get(&fx, Who::Cookie(&id), "/db/w/api/info").status(), 200);
     assert_eq!(get(&fx, Who::Cookie(&id), "/db/h/api/info").status(), 404);
     assert_eq!(
-        get(&fx, Who::Cookie(&id), "/api/admin/databases").status(),
+        get(&fx, Who::Cookie(&id), "/api/v1/admin/databases").status(),
         404
     );
     // A stale cookie does not lock the browser out of the login.
@@ -680,7 +685,7 @@ fn browser_login_and_logout() {
         &fx,
         Who::Cookie("stale"),
         Method::Post,
-        "/api/login",
+        "/api/ui/login",
         Some(json!({"token": bob})),
         &[],
     );
@@ -690,7 +695,7 @@ fn browser_login_and_logout() {
         &fx,
         Who::Cookie(&id),
         Method::Post,
-        "/api/logout",
+        "/api/ui/logout",
         None,
         &[],
     );
@@ -720,12 +725,12 @@ fn browser_login_and_logout() {
         &fx,
         Who::Cookie(&id),
         Method::Post,
-        "/api/logout",
+        "/api/ui/logout",
         None,
         &[],
     );
     assert_eq!(json_of(&out)["logged_out"], false);
-    assert_eq!(get(&fx, Who::Anonymous, "/api/logout").status(), 405);
+    assert_eq!(get(&fx, Who::Anonymous, "/api/ui/logout").status(), 405);
     // The login events are audited.
     let lines = fx.audit.lines();
     for needle in ["user:bob: ", "login"] {
@@ -785,7 +790,12 @@ fn the_root_info_is_minimal_for_anonymous_and_names_the_principal() {
 
 /// A browser login with `token`: the session id of its cookie.
 fn login(fx: &Fixture, token: &str) -> String {
-    let answer = post(fx, Who::Anonymous, "/api/login", json!({ "token": token }));
+    let answer = post(
+        fx,
+        Who::Anonymous,
+        "/api/ui/login",
+        json!({ "token": token }),
+    );
     assert_eq!(answer.status(), 200, "login");
     header(&answer, "Set-Cookie")
         .and_then(|c| c.strip_prefix("gs_session="))
@@ -824,9 +834,9 @@ fn the_users_api_is_for_admins_and_manages_users_and_grants() {
     let fx = fixture("access-users-api");
     let (alice, bob) = (fx.alice.as_str(), fx.bob.as_str());
     for url in [
-        "/api/admin/users",
-        "/api/admin/users/bob",
-        "/api/admin/grants",
+        "/api/v1/admin/users",
+        "/api/v1/admin/users/bob",
+        "/api/v1/admin/grants",
     ] {
         assert_unauthorized(&get(&fx, Who::Anonymous, url), url);
         let refused = expect(get(&fx, Who::Bearer(bob), url), 404);
@@ -836,7 +846,7 @@ fn the_users_api_is_for_admins_and_manages_users_and_grants() {
         &post(
             &fx,
             Who::Anonymous,
-            "/api/admin/users",
+            "/api/v1/admin/users",
             json!({"name": "eve"}),
         ),
         "anonymous add",
@@ -845,7 +855,7 @@ fn the_users_api_is_for_admins_and_manages_users_and_grants() {
         post(
             &fx,
             Who::Bearer(bob),
-            "/api/admin/users",
+            "/api/v1/admin/users",
             json!({"name": "eve"}),
         ),
         404,
@@ -853,7 +863,7 @@ fn the_users_api_is_for_admins_and_manages_users_and_grants() {
     assert!(fx.access.file().user("eve").is_none());
 
     // The listing: roles, the token's last 4 characters (never a hash), the grants.
-    let list = expect(get(&fx, Who::Bearer(alice), "/api/admin/users"), 200);
+    let list = expect(get(&fx, Who::Bearer(alice), "/api/v1/admin/users"), 200);
     let row = |list: &Value, name: &str| {
         list["users"]
             .as_array()
@@ -884,7 +894,7 @@ fn the_users_api_is_for_admins_and_manages_users_and_grants() {
         post(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/users",
+            "/api/v1/admin/users",
             json!({"name": "Dave"}),
         ),
         201,
@@ -903,7 +913,7 @@ fn the_users_api_is_for_admins_and_manages_users_and_grants() {
         post(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/users",
+            "/api/v1/admin/users",
             json!({"name": "dave"}),
         ),
         409,
@@ -916,7 +926,7 @@ fn the_users_api_is_for_admins_and_manages_users_and_grants() {
         post(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/users",
+            "/api/v1/admin/users",
             json!({"name": "anonymous"}),
         ),
         409,
@@ -925,7 +935,7 @@ fn the_users_api_is_for_admins_and_manages_users_and_grants() {
         post(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/users",
+            "/api/v1/admin/users",
             json!({"name": "no way"}),
         ),
         400,
@@ -937,7 +947,7 @@ fn the_users_api_is_for_admins_and_manages_users_and_grants() {
         post(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/grants",
+            "/api/v1/admin/grants",
             json!({"subject": "dave", "database": "W", "level": "read"}),
         ),
         200,
@@ -970,7 +980,12 @@ fn the_users_api_is_for_admins_and_manages_users_and_grants() {
         ),
     ] {
         expect(
-            post(&fx, Who::Bearer(alice), "/api/admin/grants", body.clone()),
+            post(
+                &fx,
+                Who::Bearer(alice),
+                "/api/v1/admin/grants",
+                body.clone(),
+            ),
             status,
         );
     }
@@ -979,14 +994,14 @@ fn the_users_api_is_for_admins_and_manages_users_and_grants() {
         post(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/grants",
+            "/api/v1/admin/grants",
             json!({"subject": "anonymous", "database": "r", "level": "read"}),
         ),
         200,
     );
     assert_eq!(get(&fx, Who::Anonymous, "/db/r/api/info").status(), 200);
     let revoked = expect(
-        delete(&fx, Who::Bearer(alice), "/api/admin/grants/anonymous/r"),
+        delete(&fx, Who::Bearer(alice), "/api/v1/admin/grants/anonymous/r"),
         200,
     );
     assert_eq!(
@@ -995,13 +1010,17 @@ fn the_users_api_is_for_admins_and_manages_users_and_grants() {
     );
     assert_unauthorized(&get(&fx, Who::Anonymous, "/db/r/api/info"), "revoked");
     let none = expect(
-        delete(&fx, Who::Bearer(alice), "/api/admin/grants/anonymous/r"),
+        delete(&fx, Who::Bearer(alice), "/api/v1/admin/grants/anonymous/r"),
         200,
     );
     assert_eq!(none["revoked"], false);
     // A percent-encoded subject.
     let revoked = expect(
-        delete(&fx, Who::Bearer(alice), "/api/admin/grants/user%3Adave/w"),
+        delete(
+            &fx,
+            Who::Bearer(alice),
+            "/api/v1/admin/grants/user%3Adave/w",
+        ),
         200,
     );
     assert_eq!(revoked["revoked"], true, "{revoked}");
@@ -1015,21 +1034,21 @@ fn the_users_api_is_for_admins_and_manages_users_and_grants() {
         put(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/users/dave/admin",
+            "/api/v1/admin/users/dave/admin",
             json!({"admin": true}),
         ),
         200,
     );
     assert_eq!(user["admin"], true);
     assert_eq!(
-        get(&fx, Who::Bearer(&token), "/api/admin/users").status(),
+        get(&fx, Who::Bearer(&token), "/api/v1/admin/users").status(),
         200
     );
     let user = expect(
         put(
             &fx,
             Who::Bearer(&token),
-            "/api/admin/users/dave/roles",
+            "/api/v1/admin/users/dave/roles",
             json!({"roles": ["analyst"]}),
         ),
         200,
@@ -1037,14 +1056,14 @@ fn the_users_api_is_for_admins_and_manages_users_and_grants() {
     assert_eq!(user["roles"], json!(["analyst"]));
     assert_eq!(user["admin"], false);
     assert_eq!(
-        get(&fx, Who::Bearer(&token), "/api/admin/users").status(),
+        get(&fx, Who::Bearer(&token), "/api/v1/admin/users").status(),
         404
     );
     expect(
         put(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/users/nobody/admin",
+            "/api/v1/admin/users/nobody/admin",
             json!({"admin": true}),
         ),
         404,
@@ -1054,7 +1073,7 @@ fn the_users_api_is_for_admins_and_manages_users_and_grants() {
             &fx,
             Who::Bearer(alice),
             Method::Patch,
-            "/api/admin/users/dave",
+            "/api/v1/admin/users/dave",
             None,
             &[],
         ),
@@ -1093,7 +1112,7 @@ fn a_token_change_or_removal_ends_browser_and_mcp_sessions() {
         post(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/users/bob/token",
+            "/api/v1/admin/users/bob/token",
             json!({}),
         ),
         200,
@@ -1127,7 +1146,7 @@ fn a_token_change_or_removal_ends_browser_and_mcp_sessions() {
     let cookie = login(&fx, &new_token);
     let session = mcp_initialize(&fx, Who::Bearer(&new_token), "/mcp");
     let answer = expect(
-        delete(&fx, Who::Bearer(alice), "/api/admin/users/bob/token"),
+        delete(&fx, Who::Bearer(alice), "/api/v1/admin/users/bob/token"),
         200,
     );
     assert_eq!(answer["has_token"], false);
@@ -1149,7 +1168,7 @@ fn a_token_change_or_removal_ends_browser_and_mcp_sessions() {
         post(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/users/bob/token",
+            "/api/v1/admin/users/bob/token",
             json!({}),
         ),
         200,
@@ -1159,14 +1178,20 @@ fn a_token_change_or_removal_ends_browser_and_mcp_sessions() {
         .to_string();
     let cookie = login(&fx, &newest);
     mcp_initialize(&fx, Who::Bearer(&newest), "/mcp");
-    let removed = expect(delete(&fx, Who::Bearer(alice), "/api/admin/users/bob"), 200);
+    let removed = expect(
+        delete(&fx, Who::Bearer(alice), "/api/v1/admin/users/bob"),
+        200,
+    );
     assert_eq!(
         removed,
         json!({"name": "bob", "removed": true, "grants_removed": 2, "mcp_sessions_ended": 1})
     );
     assert_eq!(get(&fx, Who::Cookie(&cookie), "/api/info").status(), 401);
     assert!(fx.access.file().grants().is_empty());
-    expect(delete(&fx, Who::Bearer(alice), "/api/admin/users/bob"), 404);
+    expect(
+        delete(&fx, Who::Bearer(alice), "/api/v1/admin/users/bob"),
+        404,
+    );
     // Other users' sessions are untouched.
     let carol = login(&fx, &fx.carol);
     assert_eq!(get(&fx, Who::Cookie(&carol), "/api/info").status(), 200);
@@ -1178,20 +1203,20 @@ fn the_last_admin_is_never_removed_demoted_or_locked_out() {
     let alice = fx.alice.as_str();
     // Two admins (init's `admin` and alice): one may go.
     expect(
-        delete(&fx, Who::Bearer(alice), "/api/admin/users/admin"),
+        delete(&fx, Who::Bearer(alice), "/api/v1/admin/users/admin"),
         200,
     );
     for (method, url, body) in [
-        (Method::Delete, "/api/admin/users/alice", None),
-        (Method::Delete, "/api/admin/users/alice/token", None),
+        (Method::Delete, "/api/v1/admin/users/alice", None),
+        (Method::Delete, "/api/v1/admin/users/alice/token", None),
         (
             Method::Put,
-            "/api/admin/users/alice/admin",
+            "/api/v1/admin/users/alice/admin",
             Some(json!({"admin": false})),
         ),
         (
             Method::Put,
-            "/api/admin/users/alice/roles",
+            "/api/v1/admin/users/alice/roles",
             Some(json!({"roles": []})),
         ),
     ] {
@@ -1226,7 +1251,7 @@ fn the_last_admin_is_never_removed_demoted_or_locked_out() {
         post(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/users/alice/token",
+            "/api/v1/admin/users/alice/token",
             json!({}),
         ),
         200,
@@ -1238,24 +1263,24 @@ fn the_last_admin_is_never_removed_demoted_or_locked_out() {
         put(
             &fx,
             Who::Bearer(&token),
-            "/api/admin/users/carol/admin",
+            "/api/v1/admin/users/carol/admin",
             json!({"admin": true}),
         ),
         200,
     );
     expect(
-        delete(&fx, Who::Bearer(&token), "/api/admin/users/alice"),
+        delete(&fx, Who::Bearer(&token), "/api/v1/admin/users/alice"),
         200,
     );
 }
 
 // ---------------------------------------------------------------------------------------------
-// "My databases" (B4): `GET /api/databases` and the profile per principal
+// "My databases" (B4): `GET /api/v1/databases` and the profile per principal
 // ---------------------------------------------------------------------------------------------
 
-/// The `(name, level, alias_of)` of each row of `GET /api/databases` as `who`.
+/// The `(name, level, alias_of)` of each row of `GET /api/v1/databases` as `who`.
 fn listed(fx: &Fixture, who: Who<'_>) -> Vec<(String, String, Option<String>)> {
-    let answer = expect(get(fx, who, "/api/databases"), 200);
+    let answer = expect(get(fx, who, "/api/v1/databases"), 200);
     answer["databases"]
         .as_array()
         .unwrap()
@@ -1307,7 +1332,7 @@ fn my_databases_lists_only_what_the_principal_may_reach() {
     assert_eq!(listed(&fx, Who::Cookie(&session)).len(), 3);
     // carol has no grant: an empty list, never a hidden name.
     assert!(listed(&fx, Who::Bearer(&fx.carol)).is_empty());
-    let carol = get(&fx, Who::Bearer(&fx.carol), "/api/databases");
+    let carol = get(&fx, Who::Bearer(&fx.carol), "/api/v1/databases");
     let text = String::from_utf8_lossy(carol.body()).into_owned();
     for hidden in ["\"h\"", "\"hid\"", "\"w\"", "\"r\""] {
         assert!(!text.contains(hidden), "{hidden} leaks: {text}");
@@ -1341,10 +1366,10 @@ fn my_databases_lists_only_what_the_principal_may_reach() {
     assert!(listed(&fx, Who::Bearer(&fx.bob)).contains(&row("w", "read", None)));
     // Wrong credentials are 401, never anonymous; a write method is 405.
     assert_unauthorized(
-        &get(&fx, Who::Bearer("not-a-token"), "/api/databases"),
+        &get(&fx, Who::Bearer("not-a-token"), "/api/v1/databases"),
         "wrong token",
     );
-    let post = post(&fx, Who::Bearer(&fx.bob), "/api/databases", json!({}));
+    let post = post(&fx, Who::Bearer(&fx.bob), "/api/v1/databases", json!({}));
     assert_eq!(post.status(), 405);
 }
 
@@ -1429,8 +1454,8 @@ fn access_off_makes_every_request_an_admin() {
     let info = expect(get(&fx, Who::Anonymous, "/api/info"), 200);
     assert_eq!(info["uiProfile"]["startTab"], "databases", "{info}");
     assert!(info.get("uploadBytes").is_some(), "{info}");
-    expect(get(&fx, Who::Anonymous, "/api/admin/databases"), 200);
-    expect(get(&fx, Who::Anonymous, "/api/admin/users"), 200);
+    expect(get(&fx, Who::Anonymous, "/api/v1/admin/databases"), 200);
+    expect(get(&fx, Who::Anonymous, "/api/v1/admin/users"), 200);
     for db in ["w", "r", "h", "hid"] {
         expect(get(&fx, Who::Anonymous, &format!("/db/{db}/api/info")), 200);
     }
@@ -1438,14 +1463,14 @@ fn access_off_makes_every_request_an_admin() {
     execute(&fx, Who::Anonymous, "h", WRITE);
     execute(&fx, Who::Bearer(&fx.carol), "h", WRITE);
     assert_eq!(person_count(&fx, "h"), before + 2);
-    let listed = expect(get(&fx, Who::Anonymous, "/api/databases"), 200);
+    let listed = expect(get(&fx, Who::Anonymous, "/api/v1/databases"), 200);
     assert_eq!(listed["databases"].as_array().unwrap().len(), 5, "{listed}");
     // The audit still records, with `everyone` as the actor.
     let answer = send(
         &fx,
         Who::Anonymous,
         Method::Put,
-        "/api/admin/databases/w/auto-load",
+        "/api/v1/admin/databases/w/auto-load",
         Some(json!({"auto_load": true})),
         &[],
     );
@@ -1486,7 +1511,12 @@ fn access_off_makes_every_request_an_admin() {
     let tools = mcp_tool_names(&fx, Who::Anonymous, "/db/h/mcp", &db);
     assert!(tools.iter().any(|t| t == "set_schema"), "{tools:?}");
     // Login still works (nobody needs it) and answers the user it logged in.
-    let answer = post(&fx, Who::Anonymous, "/api/login", json!({"token": fx.bob}));
+    let answer = post(
+        &fx,
+        Who::Anonymous,
+        "/api/ui/login",
+        json!({"token": fx.bob}),
+    );
     assert_eq!(expect(answer, 200)["principal"]["id"], "bob");
 }
 
@@ -1506,7 +1536,7 @@ fn access_on_is_the_default_mode() {
 
 /// The `Set-Cookie` of a login of `token` and of a logout with the cookie it set.
 fn login_and_logout_cookies(fx: &Fixture, token: &str) -> (String, String) {
-    let answer = post(fx, Who::Anonymous, "/api/login", json!({"token": token}));
+    let answer = post(fx, Who::Anonymous, "/api/ui/login", json!({"token": token}));
     assert_eq!(answer.status(), 200);
     let set = header(&answer, "Set-Cookie").unwrap().to_string();
     let id = set
@@ -1514,7 +1544,7 @@ fn login_and_logout_cookies(fx: &Fixture, token: &str) -> (String, String) {
         .and_then(|rest| rest.split(';').next())
         .unwrap()
         .to_string();
-    let answer = post(fx, Who::Cookie(&id), "/api/logout", json!({}));
+    let answer = post(fx, Who::Cookie(&id), "/api/ui/logout", json!({}));
     assert_eq!(answer.status(), 200);
     assert_eq!(json_of(&answer)["logged_out"], true);
     (set, header(&answer, "Set-Cookie").unwrap().to_string())
@@ -1634,22 +1664,22 @@ fn the_import_inbox_is_listed_and_imported_by_admins_only_and_stays_inside() {
 
     // Admins only: anonymous 401, a user without the admin role 404, the listing and the
     // import alike.
-    assert_unauthorized(&get(&fx, Who::Anonymous, "/api/admin/imports"), "list");
+    assert_unauthorized(&get(&fx, Who::Anonymous, "/api/v1/admin/imports"), "list");
     assert_eq!(
-        get(&fx, Who::Bearer(bob), "/api/admin/imports").status(),
+        get(&fx, Who::Bearer(bob), "/api/v1/admin/imports").status(),
         404
     );
     let by_bob = post(
         &fx,
         Who::Bearer(bob),
-        "/api/admin/import",
+        "/api/v1/admin/import",
         json!({"inbox": "people.json", "name": "bobs"}),
     );
     assert_eq!(by_bob.status(), 404);
     assert!(!fx.loader.registry().dir().databases().join("bobs").exists());
 
     // The listing.
-    let listing = expect(get(&fx, Who::Bearer(alice), "/api/admin/imports"), 200);
+    let listing = expect(get(&fx, Who::Bearer(alice), "/api/v1/admin/imports"), 200);
     assert_eq!(listing["dir"], imports.to_string_lossy().as_ref());
     let rows = listing["imports"].as_array().unwrap();
     assert_eq!(rows.len(), 1, "{listing}");
@@ -1662,7 +1692,7 @@ fn the_import_inbox_is_listed_and_imported_by_admins_only_and_stays_inside() {
         &fx,
         Who::Bearer(alice),
         Method::Post,
-        "/api/admin/imports",
+        "/api/v1/admin/imports",
         None,
         &[],
     );
@@ -1673,7 +1703,7 @@ fn the_import_inbox_is_listed_and_imported_by_admins_only_and_stays_inside() {
         post(
             &fx,
             Who::Bearer(OPERATOR),
-            "/api/admin/import",
+            "/api/v1/admin/import",
             json!({"inbox": "people.json", "name": "people"}),
         ),
         201,
@@ -1699,7 +1729,7 @@ fn the_import_inbox_is_listed_and_imported_by_admins_only_and_stays_inside() {
         let answer = post(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/import",
+            "/api/v1/admin/import",
             json!({"inbox": name, "name": "evil"}),
         );
         assert_eq!(answer.status(), 400, "{name:?}: {:?}", json_of(&answer));
@@ -1708,7 +1738,7 @@ fn the_import_inbox_is_listed_and_imported_by_admins_only_and_stays_inside() {
         post(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/import",
+            "/api/v1/admin/import",
             json!({"inbox": "nope.json", "name": "evil"}),
         ),
         404,
@@ -1724,20 +1754,20 @@ fn the_import_inbox_is_listed_and_imported_by_admins_only_and_stays_inside() {
         json!({"inbox": "people.json", "path": outside.to_str().unwrap(), "name": "evil"}),
         json!({"name": "evil"}),
     ] {
-        let answer = post(&fx, Who::Bearer(alice), "/api/admin/import", body);
+        let answer = post(&fx, Who::Bearer(alice), "/api/v1/admin/import", body);
         assert_eq!(answer.status(), 400);
     }
     // A link leading outside the inbox: not listed, refused (409).
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(&outside, imports.join("escape.json")).unwrap();
-        let listing = expect(get(&fx, Who::Bearer(alice), "/api/admin/imports"), 200);
+        let listing = expect(get(&fx, Who::Bearer(alice), "/api/v1/admin/imports"), 200);
         assert_eq!(listing["imports"].as_array().unwrap().len(), 1, "{listing}");
         let answer = expect(
             post(
                 &fx,
                 Who::Bearer(alice),
-                "/api/admin/import",
+                "/api/v1/admin/import",
                 json!({"inbox": "escape.json", "name": "evil"}),
             ),
             409,
@@ -1803,7 +1833,7 @@ fn a_grant_on_an_alias_reaches_its_current_target_only_through_the_alias() {
         post(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/grants",
+            "/api/v1/admin/grants",
             json!({"subject": "carol", "database": "HID", "level": "read"}),
         ),
         200,
@@ -1844,9 +1874,9 @@ fn a_grant_on_an_alias_reaches_its_current_target_only_through_the_alias() {
         listed(&fx, Who::Bearer(carol)),
         [row("hid", "read", Some("h"))]
     );
-    let mine = expect(get(&fx, Who::Bearer(carol), "/api/databases"), 200);
+    let mine = expect(get(&fx, Who::Bearer(carol), "/api/v1/databases"), 200);
     assert_eq!(mine["databases"][0]["kind"], "alias", "{mine}");
-    let bob_mine = expect(get(&fx, Who::Bearer(&fx.bob), "/api/databases"), 200);
+    let bob_mine = expect(get(&fx, Who::Bearer(&fx.bob), "/api/v1/databases"), 200);
     let kinds: Vec<(&str, &str)> = bob_mine["databases"]
         .as_array()
         .unwrap()
@@ -1925,7 +1955,7 @@ fn a_grant_on_an_alias_reaches_its_current_target_only_through_the_alias() {
         put(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/aliases/hid",
+            "/api/v1/admin/aliases/hid",
             json!({"target": "w"}),
         ),
         200,
@@ -1936,7 +1966,7 @@ fn a_grant_on_an_alias_reaches_its_current_target_only_through_the_alias() {
     let (after, error) = mcp_person_count(&fx, Who::Bearer(carol), &session);
     assert!(!error, "{after}");
     assert_eq!(after, format!("[{in_w}]"), "the session follows the flip");
-    let users = expect(get(&fx, Who::Bearer(alice), "/api/admin/users"), 200);
+    let users = expect(get(&fx, Who::Bearer(alice), "/api/v1/admin/users"), 200);
     let marked: Vec<&Value> = users["grants"]
         .as_array()
         .unwrap()
@@ -1976,7 +2006,7 @@ fn a_grant_on_an_alias_reaches_its_current_target_only_through_the_alias() {
         post(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/aliases/hid/rename",
+            "/api/v1/admin/aliases/hid/rename",
             json!({"name": "seen"}),
         ),
         200,
@@ -1993,7 +2023,7 @@ fn a_grant_on_an_alias_reaches_its_current_target_only_through_the_alias() {
 
     // A removal drops the grant: a later alias of that name gives carol nothing.
     let removed = expect(
-        delete(&fx, Who::Bearer(alice), "/api/admin/aliases/seen"),
+        delete(&fx, Who::Bearer(alice), "/api/v1/admin/aliases/seen"),
         200,
     );
     assert_eq!(removed["grants_removed"], 1, "{removed}");
@@ -2002,7 +2032,7 @@ fn a_grant_on_an_alias_reaches_its_current_target_only_through_the_alias() {
         put(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/aliases/seen",
+            "/api/v1/admin/aliases/seen",
             json!({"target": "w"}),
         ),
         200,
@@ -2039,7 +2069,10 @@ fn an_alias_grant_and_a_real_grant_add_up_capped_by_the_database_mode() {
             "{name}"
         );
     }
-    let users = expect(get(&fx, Who::Bearer(&fx.alice), "/api/admin/grants"), 200);
+    let users = expect(
+        get(&fx, Who::Bearer(&fx.alice), "/api/v1/admin/grants"),
+        200,
+    );
     let star = users["grants"]
         .as_array()
         .unwrap()
@@ -2056,7 +2089,7 @@ fn unload_as_admin(fx: &Fixture, name: &str) {
         post(
             fx,
             Who::Bearer(&fx.alice),
-            &format!("/api/admin/databases/{name}/unload"),
+            &format!("/api/v1/admin/databases/{name}/unload"),
             json!({}),
         ),
         200,
@@ -2068,7 +2101,7 @@ fn load_as_admin(fx: &Fixture, name: &str) {
     let answer = post(
         fx,
         Who::Bearer(&fx.alice),
-        &format!("/api/admin/databases/{name}/load"),
+        &format!("/api/v1/admin/databases/{name}/load"),
         json!({}),
     );
     assert!(
@@ -2108,7 +2141,7 @@ fn deleting_a_database_drops_its_grants_and_neither_a_new_one_nor_a_restore_revi
         post(
             &fx,
             Who::Bearer(&alice),
-            "/api/admin/grants",
+            "/api/v1/admin/grants",
             json!({"subject": "carol", "database": "h", "level": "write"}),
         ),
         200,
@@ -2123,21 +2156,21 @@ fn deleting_a_database_drops_its_grants_and_neither_a_new_one_nor_a_restore_revi
         post(
             &fx,
             Who::Bearer(&alice),
-            "/api/admin/databases/h/backup",
+            "/api/v1/admin/databases/h/backup",
             json!({}),
         ),
         201,
     );
     let backup = backup["backup"].as_str().unwrap().to_string();
     expect(
-        delete(&fx, Who::Bearer(&alice), "/api/admin/aliases/hid"),
+        delete(&fx, Who::Bearer(&alice), "/api/v1/admin/aliases/hid"),
         200,
     );
     unload_as_admin(&fx, "h");
 
     // The delete drops carol's grant (audited) and says so.
     let deleted = expect(
-        delete(&fx, Who::Bearer(&alice), "/api/admin/databases/h"),
+        delete(&fx, Who::Bearer(&alice), "/api/v1/admin/databases/h"),
         200,
     );
     assert_eq!(deleted["grants_removed"], 1, "{deleted}");
@@ -2155,7 +2188,7 @@ fn deleting_a_database_drops_its_grants_and_neither_a_new_one_nor_a_restore_revi
         post(
             &fx,
             Who::Bearer(&alice),
-            "/api/admin/databases",
+            "/api/v1/admin/databases",
             json!({"name": "h"}),
         ),
         201,
@@ -2174,7 +2207,7 @@ fn deleting_a_database_drops_its_grants_and_neither_a_new_one_nor_a_restore_revi
     // Deleted again and restored from the old backup: the grant does not come back.
     unload_as_admin(&fx, "h");
     let deleted = expect(
-        delete(&fx, Who::Bearer(&alice), "/api/admin/databases/h"),
+        delete(&fx, Who::Bearer(&alice), "/api/v1/admin/databases/h"),
         200,
     );
     assert_eq!(deleted["grants_removed"], 0, "{deleted}");
@@ -2182,7 +2215,7 @@ fn deleting_a_database_drops_its_grants_and_neither_a_new_one_nor_a_restore_revi
         post(
             &fx,
             Who::Bearer(&alice),
-            "/api/admin/databases/h/restore",
+            "/api/v1/admin/databases/h/restore",
             json!({"backup": backup}),
         ),
         201,
@@ -2213,7 +2246,7 @@ fn grants_left_on_a_name_are_listed_revocable_and_removed_when_the_name_is_taken
         fx.access.grant(&operator, grant).unwrap();
     }
     // Listed as `missing`, and revocable.
-    let grants = expect(get(&fx, Who::Bearer(&alice), "/api/admin/grants"), 200);
+    let grants = expect(get(&fx, Who::Bearer(&alice), "/api/v1/admin/grants"), 200);
     let missing: Vec<&str> = grants["grants"]
         .as_array()
         .unwrap()
@@ -2226,7 +2259,7 @@ fn grants_left_on_a_name_are_listed_revocable_and_removed_when_the_name_is_taken
         delete(
             &fx,
             Who::Bearer(&alice),
-            "/api/admin/grants/user:carol/kept",
+            "/api/v1/admin/grants/user:carol/kept",
         ),
         200,
     );
@@ -2237,7 +2270,7 @@ fn grants_left_on_a_name_are_listed_revocable_and_removed_when_the_name_is_taken
         post(
             &fx,
             Who::Bearer(&alice),
-            "/api/admin/databases",
+            "/api/v1/admin/databases",
             json!({"name": "gone"}),
         ),
         201,
@@ -2256,7 +2289,7 @@ fn grants_left_on_a_name_are_listed_revocable_and_removed_when_the_name_is_taken
         put(
             &fx,
             Who::Bearer(&alice),
-            "/api/admin/aliases/gone-alias",
+            "/api/v1/admin/aliases/gone-alias",
             json!({"target": "w"}),
         ),
         200,
@@ -2271,7 +2304,7 @@ fn grants_left_on_a_name_are_listed_revocable_and_removed_when_the_name_is_taken
         put(
             &fx,
             Who::Bearer(&alice),
-            "/api/admin/aliases/gone-alias",
+            "/api/v1/admin/aliases/gone-alias",
             json!({"target": "r"}),
         ),
         200,
@@ -2286,7 +2319,7 @@ fn grants_left_on_a_name_are_listed_revocable_and_removed_when_the_name_is_taken
         post(
             &fx,
             Who::Bearer(&alice),
-            "/api/admin/aliases/gone-alias/rename",
+            "/api/v1/admin/aliases/gone-alias/rename",
             json!({"name": "gone-rename"}),
         ),
         200,
@@ -2330,20 +2363,20 @@ fn every_answer_says_no_store_exactly_once() {
     for (who, url) in [
         (Who::Bearer(OPERATOR), "/api/info"),
         (Who::Anonymous, "/api/info"),
-        (Who::Bearer(&bob), "/api/databases"),
-        (Who::Anonymous, "/api/databases"),
-        (Who::Bearer(&alice), "/api/admin/databases"),
-        (Who::Bearer(&alice), "/api/admin/databases/w"),
-        (Who::Bearer(&alice), "/api/admin/aliases"),
-        (Who::Bearer(&alice), "/api/admin/users"),
-        (Who::Bearer(&alice), "/api/admin/grants"),
-        (Who::Bearer(&alice), "/api/admin/models"),
-        (Who::Bearer(&alice), "/api/admin/imports"),
-        (Who::Bearer(&alice), "/api/admin/runs"),
-        (Who::Bearer(&alice), "/api/admin/databases/w/backups"),
-        (Who::Bearer(&alice), "/api/admin/nope"),
-        (Who::Bearer(&bob), "/api/admin/users"),
-        (Who::Anonymous, "/api/admin/users"),
+        (Who::Bearer(&bob), "/api/v1/databases"),
+        (Who::Anonymous, "/api/v1/databases"),
+        (Who::Bearer(&alice), "/api/v1/admin/databases"),
+        (Who::Bearer(&alice), "/api/v1/admin/databases/w"),
+        (Who::Bearer(&alice), "/api/v1/admin/aliases"),
+        (Who::Bearer(&alice), "/api/v1/admin/users"),
+        (Who::Bearer(&alice), "/api/v1/admin/grants"),
+        (Who::Bearer(&alice), "/api/v1/admin/models"),
+        (Who::Bearer(&alice), "/api/v1/admin/imports"),
+        (Who::Bearer(&alice), "/api/v1/admin/runs"),
+        (Who::Bearer(&alice), "/api/v1/admin/databases/w/backups"),
+        (Who::Bearer(&alice), "/api/v1/admin/nope"),
+        (Who::Bearer(&bob), "/api/v1/admin/users"),
+        (Who::Anonymous, "/api/v1/admin/users"),
         (Who::Bearer(&bob), "/db/w/api/info"),
         (Who::Bearer(&bob), "/db/cur/api/info"),
         (Who::Anonymous, "/db/w/api/info"),
@@ -2355,11 +2388,11 @@ fn every_answer_says_no_store_exactly_once() {
         answers.push((format!("GET {url}"), get(&fx, who, url)));
     }
     answers.push((
-        "POST /api/admin/users".to_string(),
+        "POST /api/v1/admin/users".to_string(),
         post(
             &fx,
             Who::Bearer(&alice),
-            "/api/admin/users",
+            "/api/v1/admin/users",
             json!({ "name": "dave" }),
         ),
     ));
@@ -2368,11 +2401,11 @@ fn every_answer_says_no_store_exactly_once() {
         post(&fx, Who::Bearer(&alice), "/api/info", json!({})),
     ));
     answers.push((
-        "POST /api/login (wrong token)".to_string(),
+        "POST /api/ui/login (wrong token)".to_string(),
         post(
             &fx,
             Who::Anonymous,
-            "/api/login",
+            "/api/ui/login",
             json!({ "token": "nope" }),
         ),
     ));
@@ -2397,7 +2430,7 @@ fn every_answer_says_no_store_exactly_once() {
         assert_eq!(values, ["no-store"], "{what} ({})", answer.status());
     }
     // The answers above are what the UI reads: a user added meanwhile shows on the next read.
-    let users = json_of(&get(&fx, Who::Bearer(&alice), "/api/admin/users"));
+    let users = json_of(&get(&fx, Who::Bearer(&alice), "/api/v1/admin/users"));
     assert!(users.to_string().contains("\"dave\""), "{users}");
 }
 
@@ -2409,7 +2442,7 @@ fn every_answer_says_no_store_exactly_once() {
 fn mcp_switches_turn_off_hide_and_force_read_only() {
     let fx = fixture("access-mcp-switches");
     let (alice, bob) = (Who::Bearer(fx.alice.as_str()), Who::Bearer(fx.bob.as_str()));
-    let state = expect(get(&fx, alice, "/api/admin/mcp"), 200);
+    let state = expect(get(&fx, alice, "/api/v1/admin/mcp"), 200);
     assert_eq!(state["enabled"], true);
     assert_eq!(state["serving"], true);
     assert_eq!(state["endpoint_built"], true);
@@ -2423,20 +2456,32 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
     assert_eq!(names, ["h", "r", "w", "cur", "hid"]);
     let r0 = state["revision"].as_str().unwrap().to_string();
     // Only admins see the routes.
-    assert_eq!(get(&fx, bob, "/api/admin/mcp").status(), 404);
+    assert_eq!(get(&fx, bob, "/api/v1/admin/mcp").status(), 404);
     let session = mcp_initialize(&fx, bob, "/mcp");
     let mounted = mcp_initialize(&fx, alice, "/db/w/mcp");
     let list = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"});
 
     // Off: both endpoints 503 with help, a stale revision is refused, back on: the sessions go on.
     let off = expect(
-        put_if(&fx, alice, "/api/admin/mcp", json!({"enabled": false}), &r0),
+        put_if(
+            &fx,
+            alice,
+            "/api/v1/admin/mcp",
+            json!({"enabled": false}),
+            &r0,
+        ),
         200,
     );
     assert_eq!(off["enabled"], false);
     assert_eq!(off["serving"], false);
     let stale = expect(
-        put_if(&fx, alice, "/api/admin/mcp", json!({"enabled": true}), &r0),
+        put_if(
+            &fx,
+            alice,
+            "/api/v1/admin/mcp",
+            json!({"enabled": true}),
+            &r0,
+        ),
         412,
     );
     assert_eq!(stale["details"]["revision"], off["revision"]);
@@ -2450,7 +2495,7 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
     let text = std::fs::read_to_string(fx.loader.registry().dir().mcp_settings_path()).unwrap();
     assert!(text.contains("enabled = false"), "{text}");
     expect(
-        put(&fx, alice, "/api/admin/mcp", json!({"enabled": true})),
+        put(&fx, alice, "/api/v1/admin/mcp", json!({"enabled": true})),
         200,
     );
     assert_eq!(
@@ -2467,7 +2512,7 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
         put(
             &fx,
             alice,
-            "/api/admin/mcp/databases/W",
+            "/api/v1/admin/mcp/databases/W",
             json!({"exposed": false}),
         ),
         200,
@@ -2511,7 +2556,7 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
         put(
             &fx,
             alice,
-            "/api/admin/mcp/databases/cur",
+            "/api/v1/admin/mcp/databases/cur",
             json!({"exposed": false}),
         ),
         200,
@@ -2525,7 +2570,7 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
         put(
             &fx,
             alice,
-            "/api/admin/mcp/databases/w",
+            "/api/v1/admin/mcp/databases/w",
             json!({"exposed": true, "read_only": true}),
         ),
         200,
@@ -2581,7 +2626,7 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
         put(
             &fx,
             alice,
-            "/api/admin/mcp/databases/w",
+            "/api/v1/admin/mcp/databases/w",
             json!({"read_only": false}),
         ),
         200,
@@ -2591,7 +2636,7 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
         put(
             &fx,
             alice,
-            "/api/admin/aliases/ww",
+            "/api/v1/admin/aliases/ww",
             json!({"target": "w", "mcp": true}),
         ),
         200,
@@ -2600,7 +2645,7 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
         put(
             &fx,
             alice,
-            "/api/admin/mcp/databases/ww",
+            "/api/v1/admin/mcp/databases/ww",
             json!({"read_only": true}),
         ),
         200,
@@ -2640,12 +2685,12 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
         post(
             &fx,
             alice,
-            "/api/admin/aliases/ww/rename",
+            "/api/v1/admin/aliases/ww/rename",
             json!({"name": "wv"}),
         ),
         200,
     );
-    let state = expect(get(&fx, alice, "/api/admin/mcp"), 200);
+    let state = expect(get(&fx, alice, "/api/v1/admin/mcp"), 200);
     let find = |name: &str| {
         state["databases"]
             .as_array()
@@ -2656,8 +2701,8 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
     };
     assert_eq!(find("wv").unwrap()["read_only"], true);
     assert!(find("ww").is_none());
-    expect(delete(&fx, alice, "/api/admin/aliases/wv"), 200);
-    let state = expect(get(&fx, alice, "/api/admin/mcp"), 200);
+    expect(delete(&fx, alice, "/api/v1/admin/aliases/wv"), 200);
+    let state = expect(get(&fx, alice, "/api/v1/admin/mcp"), 200);
     assert!(
         !state["databases"].to_string().contains("\"wv\""),
         "{state}"
@@ -2668,7 +2713,7 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
         put(
             &fx,
             alice,
-            "/api/admin/mcp/databases/nope",
+            "/api/v1/admin/mcp/databases/nope",
             json!({"exposed": false}),
         ),
         404,
@@ -2681,21 +2726,24 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
         "{unknown}"
     );
     expect(
-        put(&fx, alice, "/api/admin/mcp/databases/w", json!({})),
+        put(&fx, alice, "/api/v1/admin/mcp/databases/w", json!({})),
         400,
     );
     expect(
         put_if(
             &fx,
             alice,
-            "/api/admin/mcp/databases/w",
+            "/api/v1/admin/mcp/databases/w",
             json!({"exposed": false}),
             &r0,
         ),
         412,
     );
-    assert_eq!(get(&fx, alice, "/api/admin/mcp/other").status(), 404);
-    assert_eq!(post(&fx, alice, "/api/admin/mcp", json!({})).status(), 405);
+    assert_eq!(get(&fx, alice, "/api/v1/admin/mcp/other").status(), 404);
+    assert_eq!(
+        post(&fx, alice, "/api/v1/admin/mcp", json!({})).status(),
+        405
+    );
 }
 
 /// Round 3 B6: the usage statistics count open sessions (by user, by database), tool calls per
@@ -2728,17 +2776,17 @@ fn mcp_usage_statistics_count_sessions_calls_and_errors() {
     let (text, error) = mcp_tool(&fx, alice, "/db/w/mcp", &mounted, "gql", query);
     assert!(!error, "{text}");
     expect(
-        put(&fx, alice, "/api/admin/mcp", json!({"enabled": false})),
+        put(&fx, alice, "/api/v1/admin/mcp", json!({"enabled": false})),
         200,
     );
     let list = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"});
     assert_eq!(mcp(&fx, bob, "/mcp", Some(&session), list).status(), 503);
     expect(
-        put(&fx, alice, "/api/admin/mcp", json!({"enabled": true})),
+        put(&fx, alice, "/api/v1/admin/mcp", json!({"enabled": true})),
         200,
     );
 
-    let state = expect(get(&fx, alice, "/api/admin/mcp"), 200);
+    let state = expect(get(&fx, alice, "/api/v1/admin/mcp"), 200);
     let usage = &state["usage"];
     assert_eq!(
         usage["calls"],
@@ -2808,7 +2856,7 @@ fn mcp_usage_statistics_count_sessions_calls_and_errors() {
         &[("Mcp-Session-Id", session.as_str())],
     );
     assert!(ended.status() < 300, "{}", ended.status());
-    let state = expect(get(&fx, alice, "/api/admin/mcp"), 200);
+    let state = expect(get(&fx, alice, "/api/v1/admin/mcp"), 200);
     assert_eq!(state["usage"]["sessions"]["open"], 1);
 }
 
@@ -2844,13 +2892,14 @@ const HEAVY: &str = "let n = 0; while n < 20000 { n += 1; } n";
 fn database_settings_show_everything_and_change_with_revisions_validation_and_audit() {
     let fx = fixture("access-settings");
     let alice = Who::Bearer(&fx.alice);
-    let url = "/api/admin/databases/w/settings";
+    let url = "/api/v1/admin/databases/w/settings";
+    let view_url = "/api/ui/admin/databases/w/settings";
     // Admins only.
-    assert_eq!(get(&fx, Who::Bearer(&fx.bob), url).status(), 404);
-    assert_unauthorized(&get(&fx, Who::Anonymous, url), "anonymous settings");
+    assert_eq!(get(&fx, Who::Bearer(&fx.bob), view_url).status(), 404);
+    assert_unauthorized(&get(&fx, Who::Anonymous, view_url), "anonymous settings");
 
     // The view of `r` (alias `cur`, bob reads it).
-    let view = expect(get(&fx, alice, "/api/admin/databases/r/settings"), 200);
+    let view = expect(get(&fx, alice, "/api/ui/admin/databases/r/settings"), 200);
     assert_eq!(view["name"], "r");
     assert!(view.get("requested").is_none(), "{view}");
     assert_eq!(view["aliases"], json!(["cur"]));
@@ -2920,16 +2969,16 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
         post(
             &fx,
             alice,
-            "/api/admin/grants",
+            "/api/v1/admin/grants",
             json!({"subject": "carol", "database": "cur", "level": "read"}),
         ),
         200,
     );
     expect(
-        post(&fx, alice, "/api/admin/databases/r/backup", json!({})),
+        post(&fx, alice, "/api/v1/admin/databases/r/backup", json!({})),
         201,
     );
-    let via = expect(get(&fx, alice, "/api/admin/databases/cur/settings"), 200);
+    let via = expect(get(&fx, alice, "/api/ui/admin/databases/cur/settings"), 200);
     assert_eq!(via["name"], "r");
     assert_eq!(via["requested"], "cur");
     assert!(
@@ -2941,12 +2990,12 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
     assert_eq!(via["backups"]["count"], 1);
     assert!(via["backups"]["latest"]["backup"].is_string(), "{via}");
     assert_eq!(
-        get(&fx, alice, "/api/admin/databases/nope/settings").status(),
+        get(&fx, alice, "/api/ui/admin/databases/nope/settings").status(),
         404
     );
 
     // ETag = the revision; a description change based on it.
-    let answer = get(&fx, alice, url);
+    let answer = get(&fx, alice, view_url);
     let w = json_of(&answer);
     let revision = w["revision"].as_str().unwrap().to_string();
     assert_eq!(
@@ -2986,7 +3035,7 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
         &[("If-Match", &crate::revision::etag(&revision))],
     );
     assert_eq!(stale.status(), 412);
-    let now = expect(get(&fx, alice, url), 200);
+    let now = expect(get(&fx, alice, view_url), 200);
     assert_eq!(now["database"]["description"], "Acme's graph");
     assert_eq!(now["database"]["auto_load"], false);
 
@@ -3044,7 +3093,7 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
     let answer = run_as_operator(&fx, "w", HEAVY);
     assert!(refused_with(&answer, "operations"), "at once: {answer}");
     unload_as_admin(&fx, "w");
-    let unloaded = expect(get(&fx, alice, url), 200);
+    let unloaded = expect(get(&fx, alice, view_url), 200);
     assert_eq!(unloaded["limits"]["loaded"], false);
     assert!(
         limit_row(&unloaded, "max_operations")
@@ -3054,7 +3103,7 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
     load_as_admin(&fx, "w");
     let answer = run_as_operator(&fx, "w", HEAVY);
     assert!(refused_with(&answer, "operations"), "{answer}");
-    let loaded = expect(get(&fx, alice, url), 200);
+    let loaded = expect(get(&fx, alice, view_url), 200);
     assert_eq!(loaded["limits"]["reload_needed"], false);
     assert_eq!(limit_row(&loaded, "max_operations")["in_effect"], 1000);
     // Cleared: the server's default (none) applies at once.
@@ -3078,7 +3127,7 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
     );
 
     // Validation: like server.toml's parser, before anything is written.
-    let revision_before = expect(get(&fx, alice, url), 200)["revision"].clone();
+    let revision_before = expect(get(&fx, alice, view_url), 200)["revision"].clone();
     for (body, needle) in [
         (json!({}), "nothing to change"),
         (json!({"limits": {"max_operations": -1}}), "whole number"),
@@ -3099,7 +3148,7 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
         );
     }
     assert_eq!(
-        expect(get(&fx, alice, url), 200)["revision"],
+        expect(get(&fx, alice, view_url), 200)["revision"],
         revision_before
     );
     // A change takes the real name; an alias names its database in the help.
@@ -3107,7 +3156,7 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
         put(
             &fx,
             alice,
-            "/api/admin/databases/cur/settings",
+            "/api/v1/admin/databases/cur/settings",
             json!({"description": "x"}),
         ),
         404,
@@ -3151,26 +3200,26 @@ fn a_base_keeps_read_only_and_shows_its_layers_in_the_settings() {
     let alice = Who::Bearer(&fx.alice);
     unload_as_admin(&fx, "h");
     expect(
-        post(&fx, alice, "/api/admin/databases/h/promote", json!({})),
+        post(&fx, alice, "/api/v1/admin/databases/h/promote", json!({})),
         200,
     );
     expect(
         post(
             &fx,
             alice,
-            "/api/admin/databases",
+            "/api/v1/admin/databases",
             json!({"name": "l1", "kind": "layer", "base": "h"}),
         ),
         201,
     );
-    let base = expect(get(&fx, alice, "/api/admin/databases/h/settings"), 200);
+    let base = expect(get(&fx, alice, "/api/ui/admin/databases/h/settings"), 200);
     assert_eq!(base["database"]["role"], "base");
     assert_eq!(base["layers"], json!(["l1"]));
     let refusal = expect(
         put(
             &fx,
             alice,
-            "/api/admin/databases/h/settings",
+            "/api/v1/admin/databases/h/settings",
             json!({"read_only": false, "description": "not written"}),
         ),
         409,
@@ -3179,19 +3228,19 @@ fn a_base_keeps_read_only_and_shows_its_layers_in_the_settings() {
         refusal["help"].as_str().unwrap().contains("layer over it"),
         "{refusal}"
     );
-    let base = expect(get(&fx, alice, "/api/admin/databases/h/settings"), 200);
+    let base = expect(get(&fx, alice, "/api/ui/admin/databases/h/settings"), 200);
     assert_eq!(base["database"]["description"], "");
     // Other settings of a base change freely.
     expect(
         put(
             &fx,
             alice,
-            "/api/admin/databases/h/settings",
+            "/api/v1/admin/databases/h/settings",
             json!({"description": "frozen", "limits": {"timeout_ms": 0}}),
         ),
         200,
     );
-    let layer = expect(get(&fx, alice, "/api/admin/databases/l1/settings"), 200);
+    let layer = expect(get(&fx, alice, "/api/ui/admin/databases/l1/settings"), 200);
     assert_eq!(layer["database"]["kind"], "layer");
     assert_eq!(layer["database"]["base"], "h");
     assert!(layer["store"]["layer_base"].is_string(), "{layer}");
@@ -3204,8 +3253,9 @@ fn a_base_keeps_read_only_and_shows_its_layers_in_the_settings() {
 fn database_durability_is_written_at_once_and_applies_at_the_next_load() {
     let fx = fixture("access-settings-durability");
     let alice = Who::Bearer(&fx.alice);
-    let url = "/api/admin/databases/w/settings";
-    let view = expect(get(&fx, alice, url), 200);
+    let url = "/api/v1/admin/databases/w/settings";
+    let view_url = "/api/ui/admin/databases/w/settings";
+    let view = expect(get(&fx, alice, view_url), 200);
     assert_eq!(
         view["durability"],
         json!({
@@ -3267,12 +3317,12 @@ fn database_durability_is_written_at_once_and_applies_at_the_next_load() {
         fx.audit.lines()
     );
     unload_as_admin(&fx, "w");
-    let view = expect(get(&fx, alice, url), 200);
+    let view = expect(get(&fx, alice, view_url), 200);
     assert_eq!(view["durability"]["loaded"], false);
     assert_eq!(view["durability"]["in_effect"], Value::Null);
     assert_eq!(view["durability"]["reload_needed"], false);
     load_as_admin(&fx, "w");
-    let view = expect(get(&fx, alice, url), 200);
+    let view = expect(get(&fx, alice, view_url), 200);
     assert_eq!(view["durability"]["in_effect"], "interval-250");
     assert_eq!(view["durability"]["reload_needed"], false);
     // Back to the default: the key leaves the file.
@@ -3289,10 +3339,11 @@ fn database_durability_is_written_at_once_and_applies_at_the_next_load() {
     // A base refuses another mode (409 with help), takes the default.
     unload_as_admin(&fx, "h");
     expect(
-        post(&fx, alice, "/api/admin/databases/h/promote", json!({})),
+        post(&fx, alice, "/api/v1/admin/databases/h/promote", json!({})),
         200,
     );
-    let base_url = "/api/admin/databases/h/settings";
+    let base_url = "/api/v1/admin/databases/h/settings";
+    let base_view_url = "/api/ui/admin/databases/h/settings";
     let refusal = expect(put(&fx, alice, base_url, json!({"durability": "os"})), 409);
     assert!(
         refusal["detail"]
@@ -3309,12 +3360,12 @@ fn database_durability_is_written_at_once_and_applies_at_the_next_load() {
         put(&fx, alice, base_url, json!({"durability": "every-commit"})),
         200,
     );
-    let base = expect(get(&fx, alice, base_url), 200);
+    let base = expect(get(&fx, alice, base_view_url), 200);
     assert_eq!(base["durability"]["locked"], true);
     assert!(base["durability"]["help"].is_string(), "{base}");
 
     // The listing names what a new database starts with.
-    let list = expect(get(&fx, alice, "/api/admin/databases"), 200);
+    let list = expect(get(&fx, alice, "/api/v1/admin/databases"), 200);
     assert_eq!(list["new_databases"]["durability"], "every-commit");
 }
 
@@ -3326,19 +3377,19 @@ fn the_mcp_state_names_why_a_name_is_read_only_anyway() {
     let alice = Who::Bearer(&fx.alice);
     unload_as_admin(&fx, "h");
     expect(
-        post(&fx, alice, "/api/admin/databases/h/promote", json!({})),
+        post(&fx, alice, "/api/v1/admin/databases/h/promote", json!({})),
         200,
     );
     expect(
         put(
             &fx,
             alice,
-            "/api/admin/mcp/databases/r",
+            "/api/v1/admin/mcp/databases/r",
             json!({"read_only": true}),
         ),
         200,
     );
-    let state = expect(get(&fx, alice, "/api/admin/mcp"), 200);
+    let state = expect(get(&fx, alice, "/api/v1/admin/mcp"), 200);
     let row = |name: &str| {
         state["databases"]
             .as_array()
@@ -3362,21 +3413,21 @@ fn the_mcp_state_names_why_a_name_is_read_only_anyway() {
     assert_eq!(row("w")["effective_read_only"], false);
 }
 
-/// `GET /api/admin/server-backup`: the operator and admin users only (anonymous `401`, other
+/// `GET /api/v1/admin/server-backup`: the operator and admin users only (anonymous `401`, other
 /// users the unknown-endpoint `404`, `everyone` of a server without access control `403`: the
 /// archive holds the token hashes); a ZIP download, audited.
 #[test]
 fn the_server_backup_download_is_for_admins_only_and_audited() {
     let fx = fixture("server-backup-access");
     assert_unauthorized(
-        &get(&fx, Who::Anonymous, "/api/admin/server-backup"),
+        &get(&fx, Who::Anonymous, "/api/v1/admin/server-backup"),
         "anonymous",
     );
     for who in [Who::Bearer(&fx.bob), Who::Bearer(&fx.carol)] {
-        assert_eq!(get(&fx, who, "/api/admin/server-backup").status(), 404);
+        assert_eq!(get(&fx, who, "/api/v1/admin/server-backup").status(), 404);
     }
     for who in [Who::Bearer(OPERATOR), Who::Bearer(&fx.alice)] {
-        let answer = get(&fx, who, "/api/admin/server-backup");
+        let answer = get(&fx, who, "/api/v1/admin/server-backup");
         assert_eq!(
             answer.status(),
             200,
@@ -3399,7 +3450,7 @@ fn the_server_backup_download_is_for_admins_only_and_audited() {
     let full = get(
         &fx,
         Who::Bearer(&fx.alice),
-        "/api/admin/server-backup?with_databases=1",
+        "/api/v1/admin/server-backup?with_databases=1",
     );
     assert_eq!(
         full.status(),
@@ -3417,7 +3468,7 @@ fn the_server_backup_download_is_for_admins_only_and_audited() {
         get(
             &fx,
             Who::Bearer(&fx.alice),
-            "/api/admin/server-backup?full=1"
+            "/api/v1/admin/server-backup?full=1"
         )
         .status(),
         400
@@ -3427,7 +3478,7 @@ fn the_server_backup_download_is_for_admins_only_and_audited() {
             &fx,
             Who::Bearer(&fx.alice),
             Method::Post,
-            "/api/admin/server-backup",
+            "/api/v1/admin/server-backup",
             None,
             &[]
         )
@@ -3452,7 +3503,7 @@ fn the_server_backup_download_is_for_admins_only_and_audited() {
         Vec::new(),
         modes(false, false, super::DEFAULT_COOKIE_MAX_AGE_SECS),
     );
-    let refused = get(&open, Who::Anonymous, "/api/admin/server-backup");
+    let refused = get(&open, Who::Anonymous, "/api/v1/admin/server-backup");
     assert_eq!(refused.status(), 403);
     assert!(
         json_of(&refused)["detail"]
@@ -3461,7 +3512,12 @@ fn the_server_backup_download_is_for_admins_only_and_audited() {
             .contains("token hashes")
     );
     assert_eq!(
-        get(&open, Who::Bearer(&open.alice), "/api/admin/server-backup").status(),
+        get(
+            &open,
+            Who::Bearer(&open.alice),
+            "/api/v1/admin/server-backup"
+        )
+        .status(),
         200
     );
 }
@@ -3528,7 +3584,7 @@ fn the_server_description_is_public_and_names_the_request_url() {
         assert_eq!(info["database_openapi"], "/db/{name}/openapi.json");
     }
     // My databases names each database's description.
-    let mine = json_of(&get(&fx, Who::Bearer(&fx.bob), "/api/databases"));
+    let mine = json_of(&get(&fx, Who::Bearer(&fx.bob), "/api/v1/databases"));
     let rows = mine["databases"].as_array().unwrap();
     assert!(!rows.is_empty());
     for row in rows {
@@ -3817,14 +3873,14 @@ fn server_settings_are_for_admins_audited_and_based_on_the_files_revision() {
     let fx = fixture("access-config");
     let alice = Who::Bearer(&fx.alice);
     assert_eq!(
-        get(&fx, Who::Bearer(&fx.bob), "/api/admin/config").status(),
+        get(&fx, Who::Bearer(&fx.bob), "/api/v1/admin/config").status(),
         404
     );
     assert_unauthorized(
-        &get(&fx, Who::Anonymous, "/api/admin/config"),
+        &get(&fx, Who::Anonymous, "/api/v1/admin/config"),
         "anonymous config",
     );
-    let view = expect(get(&fx, alice, "/api/admin/config"), 200);
+    let view = expect(get(&fx, alice, "/api/v1/admin/config"), 200);
     let revision = view["revision"].as_str().unwrap().to_string();
     // No live settings in this router (the unit fixture): nothing pending, nothing applied.
     assert_eq!(view["restart_pending"], json!([]));
@@ -3833,7 +3889,7 @@ fn server_settings_are_for_admins_audited_and_based_on_the_files_revision() {
         put_if(
             &fx,
             alice,
-            "/api/admin/config",
+            "/api/v1/admin/config",
             json!({"set": {"limits.query.timeout_ms": 250, "jobs.backup_root": "vault"}}),
             &revision,
         ),
@@ -3857,7 +3913,7 @@ fn server_settings_are_for_admins_audited_and_based_on_the_files_revision() {
         "{lines:?}"
     );
     // The database settings see the new server default at once (read at every load).
-    let settings = expect(get(&fx, alice, "/api/admin/databases/w/settings"), 200);
+    let settings = expect(get(&fx, alice, "/api/ui/admin/databases/w/settings"), 200);
     let row = settings["limits"]["keys"]
         .as_array()
         .unwrap()
@@ -3874,14 +3930,14 @@ fn server_settings_are_for_admins_audited_and_based_on_the_files_revision() {
         put_if(
             &fx,
             alice,
-            "/api/admin/config",
+            "/api/v1/admin/config",
             json!({"set": {"limits.query.timeout_ms": 1}}),
             &revision,
         ),
         412,
     );
     assert_eq!(stale["details"]["revision"], changed["revision"]);
-    let view = expect(get(&fx, alice, "/api/admin/config"), 200);
+    let view = expect(get(&fx, alice, "/api/v1/admin/config"), 200);
     let timeout = view["keys"]
         .as_array()
         .unwrap()
@@ -3891,11 +3947,11 @@ fn server_settings_are_for_admins_audited_and_based_on_the_files_revision() {
         .clone();
     assert_eq!(timeout["value"], json!(250));
     expect(
-        put(&fx, alice, "/api/admin/config", json!({"set": {"x": 1}})),
+        put(&fx, alice, "/api/v1/admin/config", json!({"set": {"x": 1}})),
         400,
     );
     expect(
-        put(&fx, alice, "/api/admin/config", json!({"sett": {}})),
+        put(&fx, alice, "/api/v1/admin/config", json!({"sett": {}})),
         400,
     );
 }
@@ -3917,7 +3973,7 @@ fn a_layer_reset_over_http_discards_the_changes_and_keeps_grants_aliases_and_mcp
         post(
             &fx,
             alice,
-            "/api/admin/databases",
+            "/api/v1/admin/databases",
             json!({"name": "b0", "role": "base"}),
         ),
         201,
@@ -3926,7 +3982,7 @@ fn a_layer_reset_over_http_discards_the_changes_and_keeps_grants_aliases_and_mcp
         post(
             &fx,
             alice,
-            "/api/admin/databases",
+            "/api/v1/admin/databases",
             json!({"name": "l0", "kind": "layer", "base": "b0", "description": "scratch"}),
         ),
         201,
@@ -3935,20 +3991,25 @@ fn a_layer_reset_over_http_discards_the_changes_and_keeps_grants_aliases_and_mcp
         post(
             &fx,
             alice,
-            "/api/admin/databases",
+            "/api/v1/admin/databases",
             json!({"name": "l9", "kind": "layer", "base": "b0"}),
         ),
         201,
     );
     expect(
-        put(&fx, alice, "/api/admin/aliases/lx", json!({"target": "l0"})),
+        put(
+            &fx,
+            alice,
+            "/api/v1/admin/aliases/lx",
+            json!({"target": "l0"}),
+        ),
         200,
     );
     expect(
         post(
             &fx,
             alice,
-            "/api/admin/grants",
+            "/api/v1/admin/grants",
             json!({"subject": "user:bob", "database": "l0", "level": "write"}),
         ),
         200,
@@ -3957,7 +4018,7 @@ fn a_layer_reset_over_http_discards_the_changes_and_keeps_grants_aliases_and_mcp
         post(
             &fx,
             alice,
-            "/api/admin/grants",
+            "/api/v1/admin/grants",
             json!({"subject": "user:carol", "database": "lx", "level": "read"}),
         ),
         200,
@@ -3966,7 +4027,7 @@ fn a_layer_reset_over_http_discards_the_changes_and_keeps_grants_aliases_and_mcp
         put(
             &fx,
             alice,
-            "/api/admin/mcp/databases/l0",
+            "/api/v1/admin/mcp/databases/l0",
             json!({"exposed": true}),
         ),
         200,
@@ -3976,7 +4037,7 @@ fn a_layer_reset_over_http_discards_the_changes_and_keeps_grants_aliases_and_mcp
             post(
                 &fx,
                 alice,
-                &format!("/api/admin/databases/{db}/load"),
+                &format!("/api/v1/admin/databases/{db}/load"),
                 json!({}),
             ),
             202,
@@ -3987,7 +4048,7 @@ fn a_layer_reset_over_http_discards_the_changes_and_keeps_grants_aliases_and_mcp
     execute(&fx, Who::Bearer(&fx.bob), "l0", WRITE);
     execute(&fx, alice, "l9", WRITE);
     assert_eq!(mounted_count(&fx, alice, "l0"), 2);
-    let grants_before = expect(get(&fx, alice, "/api/admin/grants"), 200)["grants"].clone();
+    let grants_before = expect(get(&fx, alice, "/api/v1/admin/grants"), 200)["grants"].clone();
     let mcp_row = |state: &Value, name: &str| {
         state["databases"]
             .as_array()
@@ -3997,7 +4058,7 @@ fn a_layer_reset_over_http_discards_the_changes_and_keeps_grants_aliases_and_mcp
             .cloned()
             .unwrap_or(Value::Null)
     };
-    let mcp_before = mcp_row(&expect(get(&fx, alice, "/api/admin/mcp"), 200), "l0");
+    let mcp_before = mcp_row(&expect(get(&fx, alice, "/api/v1/admin/mcp"), 200), "l0");
     assert_eq!(mcp_before["exposed"], true, "{mcp_before}");
 
     // Refusals: not an admin, no confirmation, plain and base databases.
@@ -4005,14 +4066,19 @@ fn a_layer_reset_over_http_discards_the_changes_and_keeps_grants_aliases_and_mcp
         post(
             &fx,
             Who::Bearer(&fx.bob),
-            "/api/admin/databases/l0/reset-layer",
+            "/api/v1/admin/databases/l0/reset-layer",
             json!({"confirm": true})
         )
         .status(),
         404
     );
     let unconfirmed = expect(
-        post(&fx, alice, "/api/admin/databases/l0/reset-layer", json!({})),
+        post(
+            &fx,
+            alice,
+            "/api/v1/admin/databases/l0/reset-layer",
+            json!({}),
+        ),
         400,
     );
     assert!(
@@ -4023,7 +4089,7 @@ fn a_layer_reset_over_http_discards_the_changes_and_keeps_grants_aliases_and_mcp
         post(
             &fx,
             alice,
-            "/api/admin/databases/w/reset-layer",
+            "/api/v1/admin/databases/w/reset-layer",
             json!({"confirm": true}),
         ),
         409,
@@ -4040,7 +4106,7 @@ fn a_layer_reset_over_http_discards_the_changes_and_keeps_grants_aliases_and_mcp
         post(
             &fx,
             alice,
-            "/api/admin/databases/b0/reset-layer",
+            "/api/v1/admin/databases/b0/reset-layer",
             json!({"confirm": true}),
         ),
         409,
@@ -4055,7 +4121,7 @@ fn a_layer_reset_over_http_discards_the_changes_and_keeps_grants_aliases_and_mcp
             &fx,
             alice,
             Method::Get,
-            "/api/admin/databases/l0/reset-layer",
+            "/api/v1/admin/databases/l0/reset-layer",
             None,
             &[]
         )
@@ -4068,7 +4134,7 @@ fn a_layer_reset_over_http_discards_the_changes_and_keeps_grants_aliases_and_mcp
         post(
             &fx,
             alice,
-            "/api/admin/databases/l0/reset-layer",
+            "/api/v1/admin/databases/l0/reset-layer",
             json!({"confirm": true}),
         ),
         200,
@@ -4086,17 +4152,17 @@ fn a_layer_reset_over_http_discards_the_changes_and_keeps_grants_aliases_and_mcp
     assert_eq!(mounted_count(&fx, alice, "l9"), 1);
     // Kept: the grants (bob's on the layer, carol's via the alias), the alias, MCP.
     assert_eq!(
-        expect(get(&fx, alice, "/api/admin/grants"), 200)["grants"],
+        expect(get(&fx, alice, "/api/v1/admin/grants"), 200)["grants"],
         grants_before
     );
     execute(&fx, Who::Bearer(&fx.bob), "l0", WRITE);
     assert_eq!(mounted_count(&fx, Who::Bearer(&fx.carol), "lx"), 1);
     assert_eq!(
-        expect(get(&fx, alice, "/api/admin/aliases"), 200)["aliases"]["lx"],
+        expect(get(&fx, alice, "/api/v1/admin/aliases"), 200)["aliases"]["lx"],
         "l0"
     );
     assert_eq!(
-        mcp_row(&expect(get(&fx, alice, "/api/admin/mcp"), 200), "l0")["exposed"],
+        mcp_row(&expect(get(&fx, alice, "/api/v1/admin/mcp"), 200), "l0")["exposed"],
         true
     );
     // Audited.
@@ -4125,7 +4191,7 @@ fn access_off_refuses_new_users_and_tokens_to_everyone() {
         modes(false, false, super::DEFAULT_COOKIE_MAX_AGE_SECS),
     );
     for who in [Who::Anonymous, Who::Bearer(&fx.carol), Who::Bearer("nope")] {
-        let created = post(&fx, who, "/api/admin/users", json!({"name": "eve"}));
+        let created = post(&fx, who, "/api/v1/admin/users", json!({"name": "eve"}));
         assert_eq!(created.status(), 403, "{}", json_of(&created));
         assert!(
             json_of(&created)["detail"]
@@ -4134,8 +4200,8 @@ fn access_off_refuses_new_users_and_tokens_to_everyone() {
                 .contains("also with access control off")
         );
         for url in [
-            "/api/admin/users/alice/token",
-            "/api/admin/users/alice/token/",
+            "/api/v1/admin/users/alice/token",
+            "/api/v1/admin/users/alice/token/",
         ] {
             let issued = post(&fx, who, url, json!({}));
             assert_eq!(issued.status(), 403, "{url}: {}", json_of(&issued));
@@ -4149,11 +4215,11 @@ fn access_off_refuses_new_users_and_tokens_to_everyone() {
     );
     // Reading the users stays open to everyone (access control is off), and an admin's
     // token still makes users.
-    expect(get(&fx, Who::Anonymous, "/api/admin/users"), 200);
+    expect(get(&fx, Who::Anonymous, "/api/v1/admin/users"), 200);
     let created = post(
         &fx,
         Who::Bearer(&fx.alice),
-        "/api/admin/users",
+        "/api/v1/admin/users",
         json!({"name": "eve"}),
     );
     assert_eq!(created.status(), 201, "{}", json_of(&created));
@@ -4162,7 +4228,7 @@ fn access_off_refuses_new_users_and_tokens_to_everyone() {
     let issued = post(
         &on,
         Who::Bearer(OPERATOR),
-        "/api/admin/users/bob/token",
+        "/api/v1/admin/users/bob/token",
         json!({}),
     );
     assert_eq!(issued.status(), 200, "{}", json_of(&issued));
@@ -4222,7 +4288,7 @@ fn a_reader_cannot_see_or_cancel_another_identitys_runs() {
         let deadline = std::time::Instant::now() + WAIT;
         loop {
             let runs = expect(
-                get(&fx, Who::Bearer(OPERATOR), "/api/admin/databases/r/runs"),
+                get(&fx, Who::Bearer(OPERATOR), "/api/v1/admin/databases/r/runs"),
                 200,
             );
             if runs["runs"]
@@ -4260,7 +4326,7 @@ fn a_reader_cannot_see_or_cancel_another_identitys_runs() {
             "no shared empty key"
         );
         let runs = expect(
-            get(&fx, Who::Bearer(OPERATOR), "/api/admin/databases/r/runs"),
+            get(&fx, Who::Bearer(OPERATOR), "/api/v1/admin/databases/r/runs"),
             200,
         );
         assert!(
@@ -4384,8 +4450,8 @@ fn every_page_refuses_framing() {
         (Who::Anonymous, "/server-ui/databases-tab.js"),
         (Who::Bearer(OPERATOR), "/db/w/"),
         (Who::Bearer(OPERATOR), "/db/w/api/info"),
-        (Who::Bearer(OPERATOR), "/api/admin/databases"),
-        (Who::Anonymous, "/api/admin/databases"),
+        (Who::Bearer(OPERATOR), "/api/v1/admin/databases"),
+        (Who::Anonymous, "/api/v1/admin/databases"),
     ] {
         let answer = get(&fx, who, url);
         assert_eq!(header(&answer, "X-Frame-Options"), Some("DENY"), "{url}");
@@ -4415,11 +4481,11 @@ fn the_model_download_routes_are_for_admins_only() {
     let (alice, bob) = (fx.alice.as_str(), fx.bob.as_str());
     for (url, body) in [
         (
-            "/api/admin/models/download",
+            "/api/v1/admin/models/download",
             Some(json!({"repo": "acme/tiny"})),
         ),
-        ("/api/admin/models/download/cancel", Some(json!({}))),
-        ("/api/admin/models/download", None),
+        ("/api/v1/admin/models/download/cancel", Some(json!({}))),
+        ("/api/v1/admin/models/download", None),
     ] {
         let send_as = |who: Who<'_>| match &body {
             Some(body) => post(&fx, who, url, body.clone()),
@@ -4429,14 +4495,14 @@ fn the_model_download_routes_are_for_admins_only() {
         assert_eq!(send_as(Who::Bearer(bob)).status(), 404, "{url}");
     }
     let state = expect(
-        get(&fx, Who::Bearer(alice), "/api/admin/models/download"),
+        get(&fx, Who::Bearer(alice), "/api/v1/admin/models/download"),
         200,
     );
     assert_eq!(state["download"], Value::Null, "{state}");
     let refused = post(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/models/download",
+        "/api/v1/admin/models/download",
         json!({"repo": "not a repo"}),
     );
     assert_eq!(refused.status(), 400, "{}", json_of(&refused));
@@ -4449,7 +4515,7 @@ fn the_model_download_routes_are_for_admins_only() {
     let unknown = post(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/models/download",
+        "/api/v1/admin/models/download",
         json!({"repo": "acme/tiny", "endpoint": "http://evil.example"}),
     );
     assert_eq!(unknown.status(), 400, "a client never names the endpoint");
@@ -4457,7 +4523,7 @@ fn the_model_download_routes_are_for_admins_only() {
         post(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/models/download/cancel",
+            "/api/v1/admin/models/download/cancel",
             json!({}),
         ),
         200,
@@ -4465,7 +4531,7 @@ fn the_model_download_routes_are_for_admins_only() {
     assert_eq!(cancel, json!({"cancelled": false, "download": null}));
     assert_eq!(
         expect(
-            get(&fx, Who::Bearer(alice), "/api/admin/models/download"),
+            get(&fx, Who::Bearer(alice), "/api/v1/admin/models/download"),
             200
         )["download"],
         Value::Null,
@@ -4542,14 +4608,14 @@ fn mcp_profiles_apply_per_name_at_once_follow_aliases_and_are_checked() {
     let refused = put(
         &fx,
         Who::Bearer(bob),
-        "/api/admin/mcp/databases/w/profile",
+        "/api/v1/admin/mcp/databases/w/profile",
         json!({"profile": profile}),
     );
     assert_eq!(refused.status(), 404);
     let set = put(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/mcp/databases/w/profile",
+        "/api/v1/admin/mcp/databases/w/profile",
         json!({"profile": profile}),
     );
     assert_eq!(set.status(), 200, "{}", String::from_utf8_lossy(set.body()));
@@ -4603,7 +4669,7 @@ fn mcp_profiles_apply_per_name_at_once_follow_aliases_and_are_checked() {
     let put_r = put(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/mcp/databases/r/profile",
+        "/api/v1/admin/mcp/databases/r/profile",
         json!({"profile": profile}),
     );
     assert_eq!(put_r.status(), 200);
@@ -4634,7 +4700,7 @@ fn mcp_profiles_apply_per_name_at_once_follow_aliases_and_are_checked() {
     let alias = get(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/mcp/databases/cur/profile",
+        "/api/v1/admin/mcp/databases/cur/profile",
     );
     assert_eq!(json_of(&alias)["source"], "database");
     let cur = mcp_initialize(&fx, Who::Bearer(bob), "/db/cur/mcp");
@@ -4647,7 +4713,7 @@ fn mcp_profiles_apply_per_name_at_once_follow_aliases_and_are_checked() {
         put(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/mcp/databases/cur/profile",
+            "/api/v1/admin/mcp/databases/cur/profile",
             json!({"profile": own})
         )
         .status(),
@@ -4661,7 +4727,7 @@ fn mcp_profiles_apply_per_name_at_once_follow_aliases_and_are_checked() {
     let renamed = post(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/aliases/cur/rename",
+        "/api/v1/admin/aliases/cur/rename",
         json!({"name": "now"}),
     );
     assert_eq!(
@@ -4673,19 +4739,19 @@ fn mcp_profiles_apply_per_name_at_once_follow_aliases_and_are_checked() {
     let moved = get(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/mcp/databases/now/profile",
+        "/api/v1/admin/mcp/databases/now/profile",
     );
     assert_eq!(json_of(&moved)["source"], "own");
     assert_eq!(json_of(&moved)["profile"], own);
     assert_eq!(
-        delete(&fx, Who::Bearer(alice), "/api/admin/aliases/now").status(),
+        delete(&fx, Who::Bearer(alice), "/api/v1/admin/aliases/now").status(),
         200
     );
     assert_eq!(
         get(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/mcp/databases/now/profile"
+            "/api/v1/admin/mcp/databases/now/profile"
         )
         .status(),
         404
@@ -4693,7 +4759,7 @@ fn mcp_profiles_apply_per_name_at_once_follow_aliases_and_are_checked() {
     let again = put(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/aliases/now",
+        "/api/v1/admin/aliases/now",
         json!({"target": "r"}),
     );
     assert_eq!(
@@ -4706,7 +4772,7 @@ fn mcp_profiles_apply_per_name_at_once_follow_aliases_and_are_checked() {
         json_of(&get(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/mcp/databases/now/profile"
+            "/api/v1/admin/mcp/databases/now/profile"
         ))["source"],
         "database"
     );
@@ -4715,7 +4781,7 @@ fn mcp_profiles_apply_per_name_at_once_follow_aliases_and_are_checked() {
     let typo = put(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/mcp/databases/w/profile",
+        "/api/v1/admin/mcp/databases/w/profile",
         json!({"profile": {"tools": {"inclde": ["gql"]}}}),
     );
     assert_eq!(typo.status(), 400);
@@ -4724,7 +4790,7 @@ fn mcp_profiles_apply_per_name_at_once_follow_aliases_and_are_checked() {
     let file = put(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/mcp/databases/w/profile",
+        "/api/v1/admin/mcp/databases/w/profile",
         json!({"profile": {"instructions": {"mode": "replace", "file": "notes.md"}}}),
     );
     assert_eq!(file.status(), 400);
@@ -4732,7 +4798,7 @@ fn mcp_profiles_apply_per_name_at_once_follow_aliases_and_are_checked() {
         put(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/mcp/databases/zz/profile",
+            "/api/v1/admin/mcp/databases/zz/profile",
             json!({"profile": {}})
         )
         .status(),
@@ -4742,7 +4808,7 @@ fn mcp_profiles_apply_per_name_at_once_follow_aliases_and_are_checked() {
     let stale = put_if(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/mcp/databases/w/profile",
+        "/api/v1/admin/mcp/databases/w/profile",
         json!({"profile": {}}),
         "0000000000000000",
     );
@@ -4754,7 +4820,7 @@ fn mcp_profiles_apply_per_name_at_once_follow_aliases_and_are_checked() {
     let set = put(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/mcp/profile",
+        "/api/v1/admin/mcp/profile",
         json!({"profile": default}),
     );
     assert_eq!(set.status(), 200, "{}", String::from_utf8_lossy(set.body()));
@@ -4764,7 +4830,7 @@ fn mcp_profiles_apply_per_name_at_once_follow_aliases_and_are_checked() {
             .iter()
             .any(|l| l.contains("server default MCP profile set"))
     );
-    let state = json_of(&get(&fx, Who::Bearer(alice), "/api/admin/mcp"));
+    let state = json_of(&get(&fx, Who::Bearer(alice), "/api/v1/admin/mcp"));
     assert_eq!(state["default_profile"], true);
     let row = |name: &str| {
         state["databases"]
@@ -4815,14 +4881,14 @@ fn mcp_profiles_apply_per_name_at_once_follow_aliases_and_are_checked() {
     );
     // Cleared: back to the built-in profile at once.
     assert_eq!(
-        delete(&fx, Who::Bearer(alice), "/api/admin/mcp/profile").status(),
+        delete(&fx, Who::Bearer(alice), "/api/v1/admin/mcp/profile").status(),
         200
     );
     assert!(mcp_tool_list(&fx, Who::Bearer(bob), "/mcp", &session).len() > 10);
     let cleared = delete(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/mcp/databases/w/profile",
+        "/api/v1/admin/mcp/databases/w/profile",
     );
     assert_eq!(json_of(&cleared)["source"], "builtin");
     assert_eq!(
@@ -4851,7 +4917,7 @@ fn saved_query_tools_of_a_profile_are_listed_run_and_previewed() {
     let view = json_of(&get(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/mcp/databases/w/profile",
+        "/api/v1/admin/mcp/databases/w/profile",
     ));
     let saved = view["saved_queries"].as_array().unwrap();
     assert_eq!(saved.len(), 3, "{saved:?}");
@@ -4866,7 +4932,7 @@ fn saved_query_tools_of_a_profile_are_listed_run_and_previewed() {
     let preview = post(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/mcp/preview",
+        "/api/ui/admin/mcp/preview",
         json!({"name": "w", "profile": profile}),
     );
     assert_eq!(
@@ -4886,7 +4952,7 @@ fn saved_query_tools_of_a_profile_are_listed_run_and_previewed() {
         put(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/mcp/databases/w/profile",
+            "/api/v1/admin/mcp/databases/w/profile",
             json!({"profile": profile})
         )
         .status(),
@@ -4915,7 +4981,7 @@ fn saved_query_tools_of_a_profile_are_listed_run_and_previewed() {
     let bad = post(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/mcp/preview",
+        "/api/ui/admin/mcp/preview",
         json!({"profile": {"resources": ["schemaa"]}}),
     );
     assert_eq!(bad.status(), 400);
@@ -4925,13 +4991,13 @@ fn saved_query_tools_of_a_profile_are_listed_run_and_previewed() {
             .unwrap()
             .contains("did you mean \"schema\"")
     );
-    let builtin = json_of(&get(&fx, Who::Bearer(alice), "/api/admin/mcp/builtin"));
+    let builtin = json_of(&get(&fx, Who::Bearer(alice), "/api/ui/admin/mcp/builtin"));
     assert_eq!(builtin["instructions"], graphersal_mcp::instructions());
     // A reader's preview of a read-only name.
     let reader = json_of(&post(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/mcp/preview",
+        "/api/ui/admin/mcp/preview",
         json!({"name": "r", "level": "read", "profile": {"tools": {"include": ["gql", "set_schema"]}}}),
     ));
     assert_eq!(names_of(reader["tools"].as_array().unwrap()), ["gql"]);
@@ -4979,7 +5045,7 @@ fn a_cli_mcp_config_imports_and_answers_as_graphersal_mcp_does() {
     let set = put(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/mcp/databases/w/profile",
+        "/api/v1/admin/mcp/databases/w/profile",
         json!({"profile": profile}),
     );
     assert_eq!(set.status(), 200, "{}", String::from_utf8_lossy(set.body()));
@@ -5112,7 +5178,7 @@ fn mcp_directory_gives_each_databases_guidance_after_use_graph() {
         let set = put(
             &fx,
             Who::Bearer(alice),
-            &format!("/api/admin/mcp/databases/{name}/profile"),
+            &format!("/api/v1/admin/mcp/databases/{name}/profile"),
             json!({ "profile": profile }),
         );
         assert_eq!(set.status(), 200, "{}", String::from_utf8_lossy(set.body()));
@@ -5229,14 +5295,14 @@ fn mcp_directory_gives_each_databases_guidance_after_use_graph() {
     let preview = json_of(&post(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/mcp/preview",
+        "/api/ui/admin/mcp/preview",
         json!({"name": "r", "level": "read"}),
     ));
     assert_eq!(preview["directory_block"], json!(r_block));
     let preview = json_of(&post(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/mcp/preview",
+        "/api/ui/admin/mcp/preview",
         json!({"name": "w", "endpoint": "server", "level": "write"}),
     ));
     assert_eq!(preview["endpoint"], "/mcp");
@@ -5245,7 +5311,7 @@ fn mcp_directory_gives_each_databases_guidance_after_use_graph() {
         json_of(&post(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/mcp/preview",
+            "/api/ui/admin/mcp/preview",
             json!({})
         ))["directory_block"]
             .is_null()
@@ -5284,7 +5350,7 @@ fn mcp_directory_shows_a_databases_guidance_once_until_it_changes() {
         let set = put(
             &fx,
             Who::Bearer(alice),
-            &format!("/api/admin/mcp/databases/{name}/profile"),
+            &format!("/api/v1/admin/mcp/databases/{name}/profile"),
             json!({ "profile": profile(&format!("About {name}.")) }),
         );
         assert_eq!(set.status(), 200);
@@ -5307,7 +5373,7 @@ fn mcp_directory_shows_a_databases_guidance_once_until_it_changes() {
         put(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/mcp/databases/w/profile",
+            "/api/v1/admin/mcp/databases/w/profile",
             json!({"profile": profile("New notes on w.")}),
         )
         .status(),
@@ -5325,7 +5391,7 @@ fn mcp_directory_shows_a_databases_guidance_once_until_it_changes() {
     let grant = post(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/grants",
+        "/api/v1/admin/grants",
         json!({"subject": "user:bob", "database": "w", "level": "read"}),
     );
     assert_eq!(
@@ -5358,7 +5424,7 @@ fn mcp_directory_shows_a_databases_guidance_once_until_it_changes() {
     let flip = put(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/aliases/cur",
+        "/api/v1/admin/aliases/cur",
         json!({"target": "w"}),
     );
     assert_eq!(
@@ -5413,7 +5479,7 @@ fn mcp_directory_guidance_obeys_the_answer_limit() {
         put(
             &fx,
             Who::Bearer(alice),
-            "/api/admin/mcp/databases/h/profile",
+            "/api/v1/admin/mcp/databases/h/profile",
             json!({ "profile": profile }),
         )
         .status(),
@@ -5447,7 +5513,7 @@ fn mcp_directory_guidance_obeys_the_answer_limit() {
 fn attaching_a_model_to_a_database_is_for_admins_only() {
     let fx = fixture("access-model-attach");
     let (alice, bob) = (fx.alice.as_str(), fx.bob.as_str());
-    let url = "/api/admin/databases/w/models";
+    let url = "/api/v1/admin/databases/w/models";
     let body = json!({"repo": "acme/tiny", "default": true});
     assert_unauthorized(&post(&fx, Who::Anonymous, url, body.clone()), url);
     assert_eq!(post(&fx, Who::Bearer(bob), url, body.clone()).status(), 404);
@@ -5469,14 +5535,14 @@ fn attaching_a_model_to_a_database_is_for_admins_only() {
     let refused = post(
         &fx,
         Who::Bearer(bob),
-        "/api/admin/databases",
+        "/api/v1/admin/databases",
         json!({"name": "n", "models": ["acme/tiny"]}),
     );
     assert_eq!(refused.status(), 404);
     let refused = post(
         &fx,
         Who::Bearer(alice),
-        "/api/admin/databases",
+        "/api/v1/admin/databases",
         json!({"name": "n", "models": ["acme/tiny"]}),
     );
     assert_eq!(refused.status(), 404, "{}", json_of(&refused));
@@ -5849,14 +5915,14 @@ fn every_error_answer_is_a_problem_document() {
     let fx = fixture("problem-documents");
     let (alice, bob) = (Who::Bearer(&fx.alice), Who::Bearer(&fx.bob));
     expect(
-        post(&fx, alice, "/api/admin/databases", json!({"name": "u"})),
+        post(&fx, alice, "/api/v1/admin/databases", json!({"name": "u"})),
         201,
     );
     expect(
         post(
             &fx,
             alice,
-            "/api/admin/databases",
+            "/api/v1/admin/databases",
             json!({"name": "frozen", "role": "base"}),
         ),
         201,
@@ -6096,7 +6162,7 @@ fn a_loading_database_is_503_with_retry_after() {
     let fx = fixture("problem-loading");
     let alice = Who::Bearer(&fx.alice);
     expect(
-        post(&fx, alice, "/api/admin/databases", json!({"name": "u"})),
+        post(&fx, alice, "/api/v1/admin/databases", json!({"name": "u"})),
         201,
     );
     fx.loader

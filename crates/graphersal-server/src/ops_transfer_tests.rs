@@ -579,21 +579,21 @@ fn backup_restore_and_export_over_http() {
     add_plain(&dir, "acme", 2);
     let running = start(&dir);
     let address = running.address();
-    let (status, _) = call(address, "POST", "/api/admin/databases/acme/load", None);
+    let (status, _) = call(address, "POST", "/api/v1/admin/databases/acme/load", None);
     assert_eq!(status, 202);
     assert_eq!(
         running.loader().wait("acme", WAIT).unwrap(),
         DbState::Loaded
     );
 
-    let (status, backup) = call(address, "POST", "/api/admin/databases/acme/backup", None);
+    let (status, backup) = call(address, "POST", "/api/v1/admin/databases/acme/backup", None);
     assert_eq!(status, 201, "{backup}");
     let name = backup["backup"].as_str().unwrap().to_string();
     assert_eq!(backup["database"], "acme");
     assert_eq!(backup["file"], format!("backups/acme/{name}.zip"));
     assert!(backup["bytes"].as_u64().unwrap() > 0);
     assert_eq!(backup["kind"], "plain");
-    let (status, list) = call(address, "GET", "/api/admin/databases/acme/backups", None);
+    let (status, list) = call(address, "GET", "/api/v1/admin/databases/acme/backups", None);
     assert_eq!(status, 200);
     assert_eq!(list["database"], "acme");
     assert_eq!(list["backups"][0]["backup"], json!(name));
@@ -602,7 +602,7 @@ fn backup_restore_and_export_over_http() {
     let (status, refused) = call(
         address,
         "POST",
-        "/api/admin/databases/acme/restore",
+        "/api/v1/admin/databases/acme/restore",
         Some(json!({ "backup": name })),
     );
     assert_eq!(status, 409, "{refused}");
@@ -616,7 +616,7 @@ fn backup_restore_and_export_over_http() {
     let (status, entry) = call(
         address,
         "POST",
-        "/api/admin/databases/acme/restore",
+        "/api/v1/admin/databases/acme/restore",
         Some(json!({ "backup": name, "name": "acme-r" })),
     );
     assert_eq!(status, 201, "{entry}");
@@ -630,7 +630,7 @@ fn backup_restore_and_export_over_http() {
     let (status, missing) = call(
         address,
         "POST",
-        "/api/admin/databases/acme/restore",
+        "/api/v1/admin/databases/acme/restore",
         Some(json!({ "backup": "nope", "name": "x" })),
     );
     assert_eq!(status, 404, "{missing}");
@@ -638,14 +638,14 @@ fn backup_restore_and_export_over_http() {
     let (status, _) = call(
         address,
         "POST",
-        "/api/admin/databases/acme/restore",
+        "/api/v1/admin/databases/acme/restore",
         Some(json!({ "backup": name, "extra": 1 })),
     );
     assert_eq!(status, 400);
 
     // Export: a download of the loaded database.
     let file = temp.path().join("acme.gsnap");
-    let answer = download(address, "/api/admin/databases/acme/export", &file);
+    let answer = download(address, "/api/v1/admin/databases/acme/export", &file);
     assert_eq!(answer.status, 200);
     assert_eq!(
         answer.header("Content-Disposition"),
@@ -664,12 +664,12 @@ fn backup_restore_and_export_over_http() {
     assert_eq!(graph.read().vertex_count(), 2);
     let answer = download(
         address,
-        "/api/admin/databases/acme/export?models=false&materialize=true",
+        "/api/v1/admin/databases/acme/export?models=false&materialize=true",
         &file,
     );
     assert_eq!(answer.status, 200);
     assert_eq!(answer.header("X-Graphersal-Models"), Some("excluded"));
-    let answer = download(address, "/api/admin/databases/acme/export?x=1", &file);
+    let answer = download(address, "/api/v1/admin/databases/acme/export?x=1", &file);
     assert_eq!(answer.status, 400);
     assert!(
         answer.error["detail"]
@@ -677,9 +677,9 @@ fn backup_restore_and_export_over_http() {
             .unwrap()
             .contains("unknown parameter")
     );
-    let answer = download(address, "/api/admin/databases/nope/export", &file);
+    let answer = download(address, "/api/v1/admin/databases/nope/export", &file);
     assert_eq!(answer.status, 404);
-    let (status, _) = call(address, "POST", "/api/admin/databases/acme/export", None);
+    let (status, _) = call(address, "POST", "/api/v1/admin/databases/acme/export", None);
     assert_eq!(status, 405);
     // The exports in tmp/ are gone after their answers.
     assert_eq!(tmp_count(&dir), 0);

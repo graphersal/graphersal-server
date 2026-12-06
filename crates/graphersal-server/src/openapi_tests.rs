@@ -208,7 +208,7 @@ fn the_server_description_is_a_valid_openapi_document() {
             ["admin", "any", "public", "probe"].contains(&access),
             "{method} {path}: x-graphersal-access {access:?}"
         );
-        if path.starts_with("/api/admin/") {
+        if path.starts_with("/api/v1/admin/") {
             assert_eq!(access, "admin", "{method} {path}");
             assert!(
                 operation.get("security").is_none(),
@@ -261,8 +261,8 @@ fn a_database_description_names_the_mount_security_and_the_access_answers() {
     for path in [
         "/healthz",
         "/readyz",
-        "/api/admin/runs",
-        "/api/admin/runs/cancel",
+        "/api/v1/admin/runs",
+        "/api/v1/admin/runs/cancel",
     ] {
         assert!(spec["paths"].get(path).is_none(), "{path} is not mounted");
     }

@@ -5,9 +5,9 @@
 //!
 //! Each loaded database's context has its own run registry (graphersal-serve's `Runs`): a run
 //! id is unique within its database only, so a cancel names the database. The admin API offers
-//! it under `/api/admin/` (the server's admin surface, gated like every admin route by the
+//! it under `/api/v1/admin/` (the server's admin surface, gated like every admin route by the
 //! `Host`/`Origin` checks); the databases' own mounts keep graphersal-serve's
-//! `/db/<name>/api/admin/runs` off (`ContextBuilder::admin_runs` is not set), so the query
+//! `/db/<name>/api/v1/admin/runs` off (`ContextBuilder::admin_runs` is not set), so the query
 //! texts of other clients are readable only through the server's admin surface.
 
 use std::time::{Duration, SystemTime};

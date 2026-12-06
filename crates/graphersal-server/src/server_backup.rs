@@ -1,6 +1,6 @@
 //! The backup of a whole server directory (round 3 B-CONF): its configuration, and with
 //! `--with-databases` every database's data, in ONE ZIP archive; and its restore into a NEW
-//! server directory (`graphersal-server backup` / `restore`, `GET /api/admin/server-backup`).
+//! server directory (`graphersal-server backup` / `restore`, `GET /api/v1/admin/server-backup`).
 //!
 //! The archive (a ZIP of stored entries with zip64 records, written and read by the
 //! crate's own minimal ZIP code) holds, in this order:

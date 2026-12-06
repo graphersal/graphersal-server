@@ -36,7 +36,7 @@ async function mockServer() {
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(body));
     };
-    const path = decodeURIComponent(url.pathname).replace(/^\/api\/admin\//, '');
+    const path = decodeURIComponent(url.pathname).replace(/^\/api\/v1\/admin\//, '');
     const parts = path.split('/');
     if (path === 'runs' && req.method === 'GET') {
       const all = [...loaded].sort().flatMap((name) => runs[name] || []);
@@ -44,7 +44,7 @@ async function mockServer() {
     }
     if (parts[0] === 'databases' && parts[2] === 'runs') {
       const name = parts[1];
-      if (!known.has(name)) return send(404, { error: `no database '${name}'`, help: 'GET /api/admin/databases lists the databases and aliases' });
+      if (!known.has(name)) return send(404, { error: `no database '${name}'`, help: 'GET /api/v1/admin/databases lists the databases and aliases' });
       if (parts.length === 3 && req.method === 'GET') {
         return send(200, { database: name, loaded: loaded.has(name), runs: runs[name] || [], textHeadChars: 200 });
       }

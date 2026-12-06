@@ -14,7 +14,7 @@ import {
 } from '../admin-api.js';
 import { databaseRows } from '../databases.js';
 
-const MODEL_HELP = 'import it as an ordinary database, add its model (POST /api/admin/models), then promote it';
+const MODEL_HELP = 'import it as an ordinary database, add its model (POST /api/v1/admin/models), then promote it';
 
 /**
  * The promote and import routes. Uploads starting with `L` are layer snapshots, with `N` name a
@@ -54,7 +54,7 @@ async function mockServer() {
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(body));
     };
-    const path = decodeURIComponent(url.pathname).replace(/^\/api\/admin\//, '');
+    const path = decodeURIComponent(url.pathname).replace(/^\/api\/v1\/admin\//, '');
     const parts = path.split('/');
 
     if (path === 'databases' && req.method === 'GET') {
@@ -79,11 +79,11 @@ async function mockServer() {
       if (!dbs.has(name)) return send(404, { error: `no database named "${name}"` });
       const d = dbs.get(name);
       if (d.state === 'loaded' || d.state === 'loading') {
-        return send(409, { error: `"${name}" is ${d.state}`, help: `unload it first: POST /api/admin/databases/${name}/unload, then promote it again` });
+        return send(409, { error: `"${name}" is ${d.state}`, help: `unload it first: POST /api/v1/admin/databases/${name}/unload, then promote it again` });
       }
       if (d.kind === 'layer') return send(409, { error: `"${name}" is a layer`, help: `export it with materialize=true and import the file with role=base` });
       if (d.role === 'base') return send(409, { error: `"${name}" is already a base` });
-      if (d.state === 'needs-model') return send(409, { error: `"${name}" needs a model`, help: 'add the model first: POST /api/admin/models' });
+      if (d.state === 'needs-model') return send(409, { error: `"${name}" needs a model`, help: 'add the model first: POST /api/v1/admin/models' });
       Object.assign(d, { role: 'base', readOnly: true });
       return send(200, entry(name));
     }
@@ -178,7 +178,7 @@ test('promote against the mock: an unloaded plain database becomes a base; refus
     assert.equal(answer.role, 'base');
     assert.equal(answer.readOnly, true);
     const sent = log.find((l) => l.path.endsWith('/promote'));
-    assert.deepEqual([sent.method, sent.path, sent.bytes, sent.type], ['POST', '/api/admin/databases/acme/promote', 0, ''], 'no body, no content type');
+    assert.deepEqual([sent.method, sent.path, sent.bytes, sent.type], ['POST', '/api/v1/admin/databases/acme/promote', 0, ''], 'no body, no content type');
     assert.equal(dbs.get('acme').role, 'base');
     // the row now is a base: the action is disabled
     assert.equal(promoteAction(await rowOf(admin, 'acme')).title, 'Already a base');
@@ -193,10 +193,10 @@ test('promote against the mock: an unloaded plain database becomes a base; refus
       });
       assert.equal(promoteAction(await rowOf(admin, name) || { name, state: 'unloaded', kind: 'plain', role: 'normal' }).enabled, status === 404);
     };
-    await refused('live', 409, 'unload it first: POST /api/admin/databases/live/unload, then promote it again');
+    await refused('live', 409, 'unload it first: POST /api/v1/admin/databases/live/unload, then promote it again');
     await refused('draft', 409, 'export it with materialize=true and import the file with role=base');
     await refused('shared', 409, '');
-    await refused('vectors', 409, 'add the model first: POST /api/admin/models');
+    await refused('vectors', 409, 'add the model first: POST /api/v1/admin/models');
     await refused('nobody', 404, '');
   } finally {
     server.close();

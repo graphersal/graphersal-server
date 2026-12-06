@@ -52,8 +52,8 @@ API) is versioned in its path:
   `Deprecation` (RFC 9745: the release date of the version in `x-deprecated-since`) and `Link`
   with the successor (`rel="successor-version"`) and the description that lists the
   deprecation (`rel="deprecation"`). The unversioned paths of 0.3 (`/api/admin/...`,
-  `/api/databases`, `/api/login`, `/api/logout`) are deprecated since 0.4.0 and still
-  answered. The details, with an example: [Paths and
+  `/api/databases`, `/api/login`, `/api/logout`) were deprecated in 0.4.0 and removed in 0.5.0
+  (they answer `404`, code `0009`, naming the versioned path). The details: [Paths and
   versions](reference/admin_api.md#paths-and-versions).
 - Clients must ignore unknown fields of an answer.
 
@@ -174,11 +174,7 @@ The maintainer's steps for the HTTP API, before a release is tagged:
 2. Every remaining break goes into the release notes, and the release is a minor one. Every
    deprecation has `x-deprecated-since` and `x-replacement`, and a removed deprecated element
    is at least two minor releases old.
-3. The `Deprecation` date (`crates/graphersal-server/src/api_version.rs`
-   `DEPRECATION_HEADER`, `@<Unix seconds>`) is set to the release date of the release that
-   first ships the deprecation (RFC 9745 allows only a date in the header); a later release
-   leaves it alone unless it deprecates paths of its own.
-4. The snapshot is refreshed for the release (review its diff like code):
+3. The snapshot is refreshed for the release (review its diff like code):
 
    ```bash
    GRAPHERSAL_SERVER_UPDATE_OPENAPI_SNAPSHOT=1 cargo test openapi_compat

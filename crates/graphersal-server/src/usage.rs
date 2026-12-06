@@ -1,5 +1,5 @@
 //! What the server uses (round 3 B5): the size of a database on disk, the process's resident
-//! memory and the machine's memory, and the memory summary of `GET /api/admin/server`
+//! memory and the machine's memory, and the memory summary of `GET /api/v1/admin/server`
 //! ([`memory_json`]).
 //!
 //! **Disk** ([`disk_bytes`]): the bytes of every file in a database's directory (Store
@@ -21,7 +21,7 @@
 //! `GlobalMemoryStatusEx` (`ullTotalPhys`, `ullAvailPhys`). Inside a container these are the
 //! host's figures; the engine's ceiling (below) follows a cgroup limit.
 //!
-//! **The memory summary** (`memory` of `GET /api/admin/server`, and `graphersal-server
+//! **The memory summary** (`memory` of `GET /api/v1/admin/server`, and `graphersal-server
 //! status`): `process_bytes` (RSS), `live_bytes` (the engine's tracked live heap: `null` in this
 //! binary, which installs no tracking allocator), `databases_bytes` (the loaded graphs, each
 //! once: [`crate::loader::Loader::memory`]), `models_bytes` (the embedding models loaded in the
@@ -172,7 +172,7 @@ pub(crate) fn free_bytes(
     }
 }
 
-/// The `memory` object of `GET /api/admin/server` (module docs).
+/// The `memory` object of `GET /api/v1/admin/server` (module docs).
 pub(crate) fn memory_json(settings: Option<&MemorySettings>, figures: &MemoryFigures) -> Value {
     let room = graphersal::exec::memory_room().ok();
     let limit = room.as_ref().and_then(|r| r.limit());

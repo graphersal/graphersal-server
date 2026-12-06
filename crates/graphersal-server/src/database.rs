@@ -141,7 +141,7 @@ pub struct DatabaseConfig {
     /// The database's own limits (`[limits.query]`, each key over `server.toml`'s): read
     /// again from the file at every load and at every limit change through the server (which
     /// applies to a loaded database's new runs at once). Only a
-    /// settings change (`PUT /api/admin/databases/<name>/settings`, `db set NAME limit`)
+    /// settings change (`PUT /api/v1/admin/databases/<name>/settings`, `db set NAME limit`)
     /// writes them; every other rewrite of the file keeps the file's (a hand edit survives).
     #[serde(default, skip_serializing_if = "DatabaseLimits::is_empty")]
     pub limits: DatabaseLimits,

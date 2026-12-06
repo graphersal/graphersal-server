@@ -48,8 +48,7 @@ export async function readServerState() {
 /**
  * Takes the API's prefixes from the root info the playground hands every profile module
  * (`api.info.host` `apiPaths`): with them every request goes to `api/v1/...` or `api/ui/...`
- * (./admin-api.js `apiPath`), without them (a server of 0.3 and before) to the unversioned
- * paths. Every tab and the header call it in their set-up.
+ * (./admin-api.js `apiPath`), without them to the default prefixes. Every tab and the header call it in their set-up.
  */
 export function announceApi(api) {
   const host = api && api.info && api.info.host;

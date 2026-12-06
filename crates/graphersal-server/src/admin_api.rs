@@ -1,4 +1,4 @@
-//! The admin API over HTTP (`/api/admin/...`; the `Host`/`Origin` checks ran before). Every
+//! The admin API over HTTP (`/api/v1/admin/...`; the `Host`/`Origin` checks ran before). Every
 //! action calls the admin core ([`crate::ops::Admin`]), the same as the console's.
 //!
 //! | Method | Path | Body | Answer |
@@ -118,7 +118,7 @@
 //! `running`), `cancelled`, `started_at` (Unix milliseconds), `duration_ms`, `text` (the first
 //! `text_head_chars` characters of its query text, or `null`). Every client's runs are listed,
 //! whoever asks: the query texts are other clients' data, readable through the admin surface
-//! only (the databases' mounts keep graphersal-serve's own `/db/<name>/api/admin/runs` off).
+//! only (the databases' mounts keep graphersal-serve's own `/db/<name>/api/v1/admin/runs` off).
 //! Offline (the console on a stopped server) the routes are `409`.
 //!
 //! A promotion (`POST databases/<name>/promote`) turns an UNLOADED plain database into a base
@@ -176,7 +176,7 @@ use crate::ops::{
 use crate::problem::{Problem, body_problem, codes, query_problem};
 use crate::registry::{DatabaseEntry, DbState, Registry};
 
-/// Answers a request below `/api/admin/` (`endpoint` = the path after `/api/admin/`, without
+/// Answers a request below `/api/v1/admin/` (`endpoint` = the path after `/api/v1/admin/`, without
 /// the query).
 pub(crate) fn route(
     admin: &Admin,
@@ -615,8 +615,8 @@ fn is_json(request: &Request<'_>) -> bool {
 
 /// Whether `method path` with the content type `content_type` is an upload (an import or a
 /// model: the listener lets its body pass up to the upload limit).
-/// `path` may name the endpoint in any form (`/api/v1/admin/import` or the deprecated
-/// `/api/admin/import`: [`crate::api_version::canonical`]).
+/// `path` may name the endpoint in any served form (`/api/v1/admin/import`:
+/// [`crate::api_version::canonical`]).
 pub(crate) fn is_upload(method: &Method, path: &str, content_type: Option<&str>) -> bool {
     matches!(method, Method::Post)
         && matches!(
@@ -1029,7 +1029,7 @@ fn body_of<T: for<'de> Deserialize<'de>>(request: &mut Request<'_>) -> Result<T,
     serde_json::from_value(value).map_err(|err| body_problem(&err))
 }
 
-/// `POST /api/admin/databases`.
+/// `POST /api/v1/admin/databases`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CreateBody {
@@ -1580,16 +1580,6 @@ pub(crate) struct Download {
 }
 
 impl Download {
-    /// The download with the extra `headers` (a deprecated alias's, [`crate::api_version`]).
-    pub(crate) fn with_headers(mut self, headers: &[(&str, String)]) -> Download {
-        self.headers.extend(
-            headers
-                .iter()
-                .map(|(name, value)| ((*name).to_string(), value.clone())),
-        );
-        self
-    }
-
     /// The download of the file `guard` (opened now) with `headers`; a file that cannot be
     /// read answers `500` (`what` names it).
     pub(crate) fn of(
@@ -1696,7 +1686,7 @@ pub(crate) fn is_server_backup(method: &Method, endpoint: &str) -> bool {
     matches!(method, Method::Get) && endpoint == "server-backup"
 }
 
-/// Whether `method endpoint` (below `/api/admin/`) hands out a new credential: `POST users`
+/// Whether `method endpoint` (below `/api/v1/admin/`) hands out a new credential: `POST users`
 /// (a new user with its token) or `POST users/<name>/token` (a new token for a user). The
 /// router refuses both to `everyone` of a server without access control (SEC L1), like the
 /// shutdown and the server backup: otherwise a request without credentials could make itself
@@ -1789,7 +1779,7 @@ fn relative(root: &Path, path: &Path) -> String {
         .join("/")
 }
 
-/// `GET /api/admin/databases`.
+/// `GET /api/v1/admin/databases`.
 fn list(admin: &Admin) -> Value {
     let registry = admin.registry();
     let entries = registry.list();
@@ -1829,7 +1819,7 @@ fn new_database_defaults(admin: &Admin) -> Value {
     })
 }
 
-/// `GET /api/admin/databases/<name>`: the database or alias `name`, `None` when unknown.
+/// `GET /api/v1/admin/databases/<name>`: the database or alias `name`, `None` when unknown.
 fn one(admin: &Admin, name: &str) -> Option<Value> {
     let registry = admin.registry();
     let extras = Extras::of(admin);
@@ -1888,7 +1878,7 @@ impl Extras {
     }
 }
 
-/// `GET /api/admin/models` (module docs).
+/// `GET /api/v1/admin/models` (module docs).
 fn models_json(index: &crate::models::ModelsIndex) -> Value {
     let rows: Vec<Value> = index.models.iter().map(model_json).collect();
     let missing: Vec<Value> = index
@@ -2075,7 +2065,7 @@ fn model_added_answer(added: Result<ModelAdded, ServerError>, status: u16) -> Re
     }
 }
 
-/// `POST /api/admin/models/download`.
+/// `POST /api/v1/admin/models/download`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ModelDownloadBody {
@@ -2150,7 +2140,7 @@ fn download_json(status: &crate::model_download::DownloadStatus) -> Value {
     })
 }
 
-/// `POST /api/admin/models`.
+/// `POST /api/v1/admin/models`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ModelAddBody {

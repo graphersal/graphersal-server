@@ -1,6 +1,6 @@
 // Node tests of the server backup download (ui/admin-api.js `serverBackupPath`,
 // `fileNameOf`, `fetchServerBackup`, `SERVER_BACKUP_WARNING`) against a mock of
-// `GET /api/admin/server-backup` (node:http on port 0, shaped after book/src/reference/admin_api.md), and the
+// `GET /api/v1/admin/server-backup` (node:http on port 0, shaped after book/src/reference/admin_api.md), and the
 // Backups tab's "Download server backup" button with its warning (ui/backups-tab.js).
 // Run: node --test crates/graphersal-server/ui/tests/*.test.mjs
 import { test } from 'node:test';
@@ -21,9 +21,9 @@ async function mockServer() {
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(body));
     };
-    if (url.pathname !== '/api/admin/server-backup') return send(404, { error: 'unknown endpoint' });
+    if (url.pathname !== '/api/v1/admin/server-backup') return send(404, { error: 'unknown endpoint' });
     if (!req.headers.authorization) return send(401, { error: 'log in to use the admin API', login: '/' });
-    if (req.headers.authorization !== 'Bearer t') return send(404, { error: 'unknown endpoint /api/admin/server-backup' });
+    if (req.headers.authorization !== 'Bearer t') return send(404, { error: 'unknown endpoint /api/v1/admin/server-backup' });
     const full = url.searchParams.get('withDatabases') === '1';
     res.writeHead(200, {
       'Content-Type': 'application/octet-stream',

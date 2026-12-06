@@ -1,7 +1,7 @@
 // Node tests of the Database settings tab's model (ui/settings-api.js, round 3 B7): the
 // requests (the revision as If-Match), the edit rules against the server's own texts
 // (src/settings.rs, src/limits.rs), the rows of every section, and a round against a stateful
-// mock of `/api/admin/databases/<name>/settings` (node:http on port 0, shaped after
+// mock of `/api/ui/admin/databases/<name>/settings` (view) and `/api/v1/...` (change) (node:http on port 0, shaped after
 // book/src/reference/admin_api.md "Database settings"): a description, a limit set and cleared, read-only, a
 // stale revision refused (409) and read again.
 // Run: node --test crates/graphersal-server/ui/tests/*.test.mjs
@@ -200,7 +200,9 @@ async function mockServer() {
       };
       const url = new URL(req.url, 'http://x');
       log.push({ method: req.method, path: url.pathname, ifMatch: req.headers['if-match'] || '', body });
-      if (url.pathname !== '/api/admin/databases/acme/settings') return send(404, { error: 'no such database' });
+      // The view is the UI's (`api/ui/`), the change public (`api/v1/`).
+      const home = req.method === 'GET' ? '/api/ui/admin/databases/acme/settings' : '/api/v1/admin/databases/acme/settings';
+      if (url.pathname !== home) return send(404, { error: 'no such database' });
       if (req.method === 'GET') return send(200, answer());
       if (req.method !== 'PUT') return send(405, { error: 'method' });
       const expected = (req.headers['if-match'] || '').replace(/"/g, '');

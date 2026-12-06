@@ -191,7 +191,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   <absolute> <args>` spawned detached (unix `pre_exec` `setsid`, Windows `DETACHED_PROCESS |
   CREATE_NEW_PROCESS_GROUP`), waits for its own `server.run` pid + `/readyz` 200 + the address
   line in the log; failure = `Service` with `log_tail`; `stop(dir, timeout)` = no lock -> remove a
-  stale `server.run` under the lock, `NotRunning`; else `POST /api/v1/admin/shutdown` (legacy path on `404`) with the
+  stale `server.run` under the lock, `NotRunning`; else `POST /api/v1/admin/shutdown` with the
   operator token (connect error or 404 -> unix SIGTERM fallback via `libc::kill`), waits for the
   lock; `status(dir)` (stale run file reported, not removed; `GET /api/admin/server`);
   `stop_with_token`/`status_with_token` through an address; texts in `console/service.rs`;
@@ -472,31 +472,25 @@ cited from tracked files). When this file disagrees with the code, the code wins
   (`openapi/server-ui.json` at `/openapi-ui.json` + `/api/ui/openapi.json`, `x-internal: true`
   on every operation, EXPERIMENTAL): `login`, `logout`, `GET admin/databases/{name}/settings`
   (PUT stays public), `admin/mcp/builtin`, `admin/mcp/preview`. ONE table `class_of(method,
-  endpoint)`; `ApiPath::parse` (form V1|Ui|Legacy), `misplaced` (wrong form = `404 "unknown
-  endpoint <path>: it is served at <path>"`, before authentication), `deprecation` ->
-  `Deprecated::headers` (`Deprecation: DEPRECATION_HEADER` `@1796169600` = the release date of
-  `DEPRECATED_SINCE` `0.4.0`, a release step sets it; one `Link: <successor>;
-  rel="successor-version", </openapi.json|/openapi-ui.json>; rel="deprecation";
-  type="application/json"`), `canonical(method, path)` = the unversioned `/api/<endpoint>` every
+  endpoint)`; `ApiPath::parse` (form V1|Ui|Legacy), `misplaced` (wrong form, also the unversioned
+  `/api/<endpoint>` form removed in 0.5.0 but `info` = `404` code 0009 `endpoint_moved`, `"unknown
+  endpoint <path>: it is served at <path>"`, `details.served_at`, before authentication), `canonical(method, path)` = the unversioned `/api/<endpoint>` every
   check matches (the router normalises right after the Host check: `Router::answer_routed` gets
   the canonical path and the request's own `shown` path for error texts; `admin_api::is_upload`
   and `Router::may_run_without_credentials` normalise too), `path_of` (the console's requests;
-  `db info` = the UI's settings view), `spec_file_of`. Every former `/api/...` path is a
-  deprecated alias (answer + headers, downloads too: `Download::with_headers`); `GET /api/info`
-  is NOT (discovery, also `/api/v1/info`; root info adds `openapiFiles {server, ui}` and
+  `db info` = the UI's settings view), `spec_file_of`. No unversioned `/api/...` alias is served (0.5.0); `GET /api/info`
+  is the version-neutral discovery endpoint (also `/api/v1/info`; root info adds `openapiFiles {server, ui}` and
   `apiPaths {v1: "/api/v1", ui: "/api/ui"}`). Paths in this file are named unversioned; a new
-  public route is described in `openapi/server.json` under `/api/v1/...` AND as its alias copy
-  (`deprecated`, `x-deprecated-since`, `x-replacement`, operationId + `Deprecated`), a UI one in
-  `server-ui.json`. Tests: `api_version::tests`, `api_version_tests.rs` (child of
-  `router_access_tests.rs`: every route in exactly one file under both paths, aliases equal to
-  their successors, the answers and headers, every security check under `/api/v1/`/`/api/ui/`),
+  public route is described in `openapi/server.json` under `/api/v1/...` only, a UI one in
+  `server-ui.json` under `/api/ui/...`. Tests: `api_version::tests`, `api_version_tests.rs` (child of
+  `router_access_tests.rs`: every route in exactly one file under its versioned path, no alias
+  described, the answers and the 404 of the removed form, every security check under `/api/v1/`/`/api/ui/`),
   `serve_tests.rs` `under_ui_and_v1_*`, `ops_import_tests.rs` `uploads_under_v1_*`,
   `ui/tests/api-paths.test.mjs`. The UI sends every request through `admin-api.js` `apiPath`
-  (the same table in JS; builders keep the unversioned paths): the versioned paths ONLY when the
-  root info announces `apiPaths` (`shared.js` `announceApi(props.api)` in every tab's and the
+  (the same table in JS; builders keep the unversioned paths): the versioned paths only, with the
+  prefixes the root info announces (`shared.js` `announceApi(props.api)` in every tab's and the
   header's set-up -> `setApiPaths(api.info.host.apiPaths)`, prefixes joined as announced), else
-  the unversioned ones (an older server; the existing node tests' mocks); `daemon` stop/status try
-  `/api/v1/admin/...` and fall back to the legacy path on `404` (an older running server);
+  the default `/api/v1`, `/api/ui`; `daemon` stop/status call `/api/v1/admin/...` only;
   `JOBS_DEFINE` matches `api/jobs/define` and `api/v1/jobs/define` (the engine's: checked by
   `database_api_tests.rs` `the_routers_database_paths_are_the_engines`). Each database's API
   (DB-V1, graphersal-serve 0.11.0): `/db/<n>/api/v1/...`, `/db/<n>/api/ui/...` and the
@@ -1071,8 +1065,8 @@ cited from tracked files). When this file disagrees with the code, the code wins
 - `scripts/smoke.sh`: the end-to-end smoke test (bash + curl + python3 only): builds, inits a
   temp server dir, serves on `127.0.0.1:0` (URL from `server.run`), walks create/load/execute/
   alias/read-only/backup/restore/export/upload import/promote + layer/models/MCP/unload/delete,
-  access (anonymous refused, login/logout), the `/api/v1` paths (a deprecated alias's
-  `Deprecation`/`Link`, both OpenAPI files), users and a read-only user (reads, cannot write, does
+  access (anonymous refused, login/logout), the `/api/v1` paths (the removed alias's
+  `404`, both OpenAPI files), users and a read-only user (reads, cannot write, does
   not see another database, "my databases"), the reserved name `jobs`, the inbox, SIGTERM stop,
   a restart (a browser cookie and an MCP session with its selection survive);
   `ok <step>` / `FAIL <step>: why` lines, exit 1 on failure, the server killed in a trap
@@ -1207,8 +1201,7 @@ mdbook build book                            # the book (book/CLAUDE.md); must b
   mode applies in its context); `/mcp` per principal (`mcp::Directory`); `POST /api/ui/login
   {"token"}` (`gs_session` cookie `Max-Age=<the effective session lifetime, else 400 days>;
   HttpOnly; SameSite=Strict; Path=/`, `; Secure` with `public_scheme = "https"`;
-  `router::Modes`) and `POST /api/ui/logout` (and their deprecated `/api/login`/`/api/logout`)
-  run before authentication; root `/api/info` minimal for anonymous (`server`, `protocol`,
+  `router::Modes`) and `POST /api/ui/logout` run before authentication; root `/api/info` minimal for anonymous (`server`, `protocol`,
   `dev`, `uiProfile`, `principal`, `login`, and `version`/`engine_version` unless `[http] show_version_to_anonymous = false`), `principal` for everyone; the UI
   files at `/` and `/server-ui/` are public. The console sends the run's operator token
   (`client::request(address, token, ..)`). Tests: `router_access_tests.rs`; the HTTP tests go

@@ -116,10 +116,10 @@ test('listenForReturn: focus and becoming visible call shown, becoming hidden do
   assert.doesNotThrow(() => listenForReturn({ shown() {} }, undefined, undefined)());
 });
 
-/** A mock of `GET /api/admin/users` over `users` (the test changes it like the console does). */
+/** A mock of `GET /api/v1/admin/users` over `users` (the test changes it like the console does). */
 async function usersServer(users) {
   const server = http.createServer((req, res) => {
-    if (req.method === 'GET' && req.url === '/api/admin/users') {
+    if (req.method === 'GET' && req.url === '/api/v1/admin/users') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({
         users: users.map((name) => ({ name, roles: [], admin: false, token: '…abcd', grants: [] })),

@@ -19,24 +19,17 @@ The server's own API is versioned in its path, the same way as each database's A
 |---|---|---|
 | `/api/v1/` | the public API: `/api/v1/info`, `/api/v1/databases` and the admin API `/api/v1/admin/...` | `GET /openapi.json` (also `/api/v1/openapi.json`) |
 | `/api/ui/` | the routes only the server's own web UI uses: the browser login and logout (`POST /api/ui/login`, `POST /api/ui/logout`), the settings screen's view (`GET /api/ui/admin/databases/<name>/settings`) and the MCP profile editor's helpers (`GET /api/ui/admin/mcp/builtin`, `POST /api/ui/admin/mcp/preview`). Not a public API: they may change in any release; every operation carries `x-internal: true`. A program logs in with a Bearer token and never needs them; it changes a database's settings with the public `PUT /api/v1/admin/databases/<name>/settings` | `GET /openapi-ui.json` (also `/api/ui/openapi.json`) |
-| `/api/` | the paths of 0.3 and before, still served as **deprecated aliases** (below) | both files, as operations with `deprecated: true` |
+| `/api/info` | the version-neutral discovery endpoint (also `/api/v1/info`); no other unversioned `/api/...` path is served | `GET /openapi.json` |
 
 - **A new field is not a new version.** New endpoints, new optional request fields and new
   answer fields come in any release under `/api/v1/`; a client must ignore answer fields it
   does not know. Only a change `v1` cannot take compatibly would make a `/api/v2/` beside it.
-- **Deprecated aliases.** Every former `/api/...` path (`/api/admin/databases`, `/api/login`,
-  ...) answers exactly like its successor, plus two headers:
-
-  ```text
-  Deprecation: @1796169600
-  Link: </api/v1/admin/databases>; rel="successor-version", </openapi.json>; rel="deprecation"; type="application/json"
-  ```
-
-  `Deprecation` (RFC 9745) is the release date of the version that deprecated the path (0.4.0;
-  set when it is released), `Link` names the path to call instead and the description that
-  lists the alias (`deprecated: true`, `x-deprecated-since: "0.4.0"`, `x-replacement`). An
-  alias stays for at least two minor releases (deprecated in 0.4, still there in 0.5,
-  removable from 0.6) and is never removed in a patch release.
+- **The unversioned aliases are gone.** The paths of 0.3 and before (`/api/admin/databases`,
+  `/api/login`, ...) were deprecated in 0.4.0 and removed in 0.5.0 (a one-time exception to the
+  two-minor window, [release notes](../release_notes/0.5.0.md)). They answer like any endpoint
+  asked under the wrong prefix: `404`, code `0009` (`endpoint_moved`), `details.served_at` naming
+  the versioned path (`/api/v1/admin/databases`; `/api/ui/login` for the browser login). Only
+  `GET /api/info` stays unversioned.
 - **Deprecation, then removal**: any public element (a route, a request or answer field, an
   enum value) goes the same way: first marked deprecated in `/openapi.json` with its
   replacement (and, for a route, the two headers), then removed in a minor release at least
@@ -685,7 +678,7 @@ A new database from another one, in three forms:
   form with `{"inbox": "<entry name>"}` instead of `"path"` (exactly one of the two, else
   `400`): one entry of the server directory's import inbox `imports/`. A name that is not one
   plain entry (a separator `/`, `\` or `:`, a leading `.`, `..` included) is `400`, a missing
-  entry `404` (help: `GET /api/admin/imports lists the import inbox`), a symbolic link leading
+  entry `404` (help: `GET /api/v1/admin/imports lists the import inbox`), a symbolic link leading
   outside `imports/` `409`. The file stays in the inbox.
 
 `GET /api/v1/admin/imports` lists the inbox (an older server directory gets `imports/` here):

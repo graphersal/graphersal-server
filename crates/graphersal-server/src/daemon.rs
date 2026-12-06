@@ -115,7 +115,7 @@ pub struct Status {
     pub run: Option<RunInfo>,
     /// Whether [`Self::run`] is stale: no server holds the lock.
     pub stale: bool,
-    /// The server's answer to `GET /api/admin/server`.
+    /// The server's answer to `GET /api/v1/admin/server`.
     pub server: Option<Value>,
     /// Why the server did not answer it, when it runs but did not.
     pub unanswered: Option<String>,
@@ -647,31 +647,20 @@ pub fn status(dir: &Path) -> Result<Status, ServerError> {
 }
 
 /// `method` on the admin endpoint `endpoint` (`server`, `shutdown`) of the server at `target`
-/// with `token`: `/api/v1/admin/<endpoint>`, then the deprecated `/api/admin/<endpoint>` when
-/// that is `404` (a server of 0.3 or before, still running after a binary upgrade).
+/// with `token`: `/api/v1/admin/<endpoint>`.
 fn admin_request(
     target: SocketAddr,
     token: Option<&str>,
     method: &str,
     endpoint: &str,
 ) -> Result<(u16, Value), ServerError> {
-    let answer = crate::client::request(
+    crate::client::request(
         target,
         token,
         method,
         &format!("/api/v1/admin/{endpoint}"),
         None,
-    );
-    match answer {
-        Ok((404, _)) => crate::client::request(
-            target,
-            token,
-            method,
-            &format!("/api/admin/{endpoint}"),
-            None,
-        ),
-        other => other,
-    }
+    )
 }
 
 /// The answer of `GET /api/v1/admin/server` in this console's form: a server older than 0.5

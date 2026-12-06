@@ -2,33 +2,20 @@
 //! convention as graphersal-serve's per-database API): the public endpoints under `/api/v1/`
 //! (described by `openapi/server.json`, served at `/openapi.json`), the endpoints only the
 //! server's own UI uses under `/api/ui/` (unversioned, `openapi/server-ui.json` at
-//! `/openapi-ui.json`, no compatibility promise). The former `/api/<endpoint>` paths stay served
-//! as deprecated aliases: the same answer plus the headers `Deprecation` (RFC 9745) and
-//! `Link: <successor>; rel="successor-version", <spec file>; rel="deprecation"`. `GET /api/info`
-//! is the exception: the version-neutral discovery endpoint, served unversioned without
-//! deprecation (and at `/api/v1/info`).
+//! `/openapi-ui.json`, no compatibility promise). The former unversioned `/api/<endpoint>` paths
+//! (0.3 and before) are no longer served (removed in 0.5.0): they answer the "endpoint moved"
+//! problem naming the versioned path. `GET /api/info` is the exception: the version-neutral
+//! discovery endpoint, served unversioned (and at `/api/v1/info`).
 //!
 //! ONE table ([`class_of`]) says which file an endpoint belongs to; the router normalises every
-//! path to its unversioned form first ([`canonical`]), so every path check (the routes, the
-//! upload limit, the body deadline, the admin-only refusals) sees the same endpoint for the
-//! three forms. The tests (`api_version_tests.rs`) check the table against both OpenAPI files
+//! path to its unversioned INTERNAL form first ([`canonical`]), so every path check (the routes,
+//! the upload limit, the body deadline, the admin-only refusals) sees the same endpoint for both
+//! served forms. The tests (`api_version_tests.rs`) check the table against both OpenAPI files
 //! and the router.
 
 use std::borrow::Cow;
 
-use graphersal_serve::{Method, Response};
-
-/// The release in which the unversioned `/api/...` paths were deprecated (OpenAPI
-/// `x-deprecated-since`; the tests check every alias of the files carries it).
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const DEPRECATED_SINCE: &str = "0.4.0";
-
-/// The `Deprecation` header of a deprecated alias: the RELEASE DATE of [`DEPRECATED_SINCE`]
-/// (RFC 9745 allows only a date there: a structured-field date, `@` and Unix seconds; the
-/// version stays in the OpenAPI files' `x-deprecated-since`). A release step sets it to the
-/// release date of the release that first ships the deprecation: 2026-12-02T00:00:00Z, the
-/// release date of 0.4.0 (graphersal-serve 0.11.0's `DEPRECATION_HEADER` holds the same day).
-pub(crate) const DEPRECATION_HEADER: &str = "@1796169600";
+use graphersal_serve::Method;
 
 /// The root path of the public description (`openapi/server.json`).
 pub(crate) const PUBLIC_SPEC: &str = "/openapi.json";
@@ -57,15 +44,6 @@ impl ApiClass {
         match self {
             ApiClass::Public => V1_PREFIX,
             ApiClass::Ui => UI_PREFIX,
-        }
-    }
-
-    /// The root path of the OpenAPI file that describes the endpoints of this class (and their
-    /// deprecated aliases).
-    pub(crate) fn spec_path(self) -> &'static str {
-        match self {
-            ApiClass::Public => PUBLIC_SPEC,
-            ApiClass::Ui => UI_SPEC,
         }
     }
 }
@@ -102,7 +80,7 @@ pub(crate) enum PathForm {
     V1,
     /// `/api/ui/<endpoint>`.
     Ui,
-    /// `/api/<endpoint>`: the unversioned form of 0.3 and before (a deprecated alias).
+    /// `/api/<endpoint>`: the unversioned form of 0.3 and before, no longer served (but `info`).
     Legacy,
 }
 
@@ -130,35 +108,24 @@ impl<'a> ApiPath<'a> {
     }
 
     /// The path the endpoint lives at when this form is the wrong one for it (a UI endpoint
-    /// under `/api/v1/`, a public one under `/api/ui/`), for the `404`; `None` when the form
-    /// serves it (an unclassified endpoint is `404` under every form anyway).
+    /// under `/api/v1/`, a public one under `/api/ui/`, any classified one in the removed
+    /// unversioned form but `info`, the version-neutral discovery endpoint), for the `404`;
+    /// `None` when the form serves it (an unclassified endpoint is `404` under every form anyway).
     pub(crate) fn misplaced(&self, method: &Method) -> Option<String> {
         let class = class_of(method, self.endpoint)?;
         let wrong = match self.form {
             PathForm::V1 => class == ApiClass::Ui,
             PathForm::Ui => class != ApiClass::Ui,
-            PathForm::Legacy => false,
+            PathForm::Legacy => self.endpoint != "info",
         };
         wrong.then(|| format!("{}{}", class.prefix(), self.endpoint))
     }
-
-    /// The deprecation of this path when it is a deprecated alias (the unversioned form of a
-    /// classified endpoint but `info`, the version-neutral discovery endpoint), else `None`.
-    pub(crate) fn deprecation(&self, method: &Method) -> Option<Deprecated> {
-        if self.form != PathForm::Legacy || self.endpoint == "info" {
-            return None;
-        }
-        let class = class_of(method, self.endpoint)?;
-        Some(Deprecated {
-            successor: format!("{}{}", class.prefix(), self.endpoint),
-            documented_in: class.spec_path(),
-        })
-    }
 }
 
-/// `path` (without the query) in the unversioned form every check of the router matches
-/// (`/api/<endpoint>`), when it names a classified endpoint in the form that serves it; every
-/// other path unchanged (a misplaced one too: it matches nothing and is answered `404`).
+/// `path` (without the query) in the internal unversioned form every check of the router
+/// matches (`/api/<endpoint>`), when it names a classified endpoint in the form that serves it;
+/// every other path unchanged (a misplaced one too: the router answers it `404` before any
+/// check, [`ApiPath::misplaced`]).
 pub(crate) fn canonical<'a>(method: &Method, path: &'a str) -> Cow<'a, str> {
     match ApiPath::parse(path) {
         Some(api) if api.form != PathForm::Legacy && api.misplaced(method).is_none() => {
@@ -187,42 +154,6 @@ pub(crate) fn spec_file_of(path: &str) -> Option<ApiClass> {
     }
 }
 
-/// A deprecated alias: the path to call instead and the OpenAPI file that documents the
-/// deprecation.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Deprecated {
-    /// The successor path (`/api/v1/<endpoint>` or `/api/ui/<endpoint>`).
-    pub(crate) successor: String,
-    /// The root path of the OpenAPI file that lists the alias as deprecated.
-    pub(crate) documented_in: &'static str,
-}
-
-impl Deprecated {
-    /// The headers of an answer to the alias: `Deprecation` and ONE `Link` header with two
-    /// links, the successor (`rel="successor-version"`) and the OpenAPI file of this server
-    /// that documents the deprecation (`rel="deprecation"`, RFC 9745: a server-relative path).
-    pub(crate) fn headers(&self) -> [(&'static str, String); 2] {
-        let link = format!(
-            "<{}>; rel=\"successor-version\", <{}>; rel=\"deprecation\"; \
-             type=\"application/json\"",
-            self.successor, self.documented_in
-        );
-        [
-            ("Deprecation", DEPRECATION_HEADER.to_string()),
-            ("Link", link),
-        ]
-    }
-
-    /// `response` with [`Self::headers`].
-    pub(crate) fn apply(&self, response: Response) -> Response {
-        self.headers()
-            .iter()
-            .fold(response, |response, (name, value)| {
-                response.with_header(name, value)
-            })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,7 +176,7 @@ mod tests {
     }
 
     #[test]
-    fn every_class_has_its_prefix_and_aliases_their_successor() {
+    fn every_class_has_its_prefix_and_misplaced_forms_name_the_right_one() {
         let get = Method::Get;
         let put = Method::Put;
         assert_eq!(class_of(&get, "info"), Some(ApiClass::Public));
@@ -266,27 +197,6 @@ mod tests {
         );
         assert_eq!(class_of(&get, "no-such"), None);
         assert_eq!(class_of(&get, ""), None);
-        let deprecation = |m: &Method, p| ApiPath::parse(p).and_then(|a| a.deprecation(m));
-        let successor = |m: &Method, p| deprecation(m, p).map(|d| d.successor);
-        assert_eq!(
-            successor(&get, "/api/admin/databases").as_deref(),
-            Some("/api/v1/admin/databases")
-        );
-        assert_eq!(
-            successor(&Method::Post, "/api/login").as_deref(),
-            Some("/api/ui/login")
-        );
-        assert_eq!(
-            deprecation(&get, "/api/admin/databases/a/settings").map(|d| d.documented_in),
-            Some(UI_SPEC)
-        );
-        assert_eq!(
-            deprecation(&put, "/api/admin/databases/a/settings").map(|d| d.documented_in),
-            Some(PUBLIC_SPEC)
-        );
-        assert_eq!(successor(&get, "/api/info"), None, "the discovery endpoint");
-        assert_eq!(successor(&get, "/api/v1/admin/databases"), None);
-        assert_eq!(successor(&get, "/api/no-such"), None);
         let misplaced = |m: &Method, p| ApiPath::parse(p).and_then(|a| a.misplaced(m));
         assert_eq!(
             misplaced(&Method::Post, "/api/v1/login").as_deref(),
@@ -302,6 +212,17 @@ mod tests {
         );
         assert_eq!(misplaced(&get, "/api/ui/admin/databases/a/settings"), None);
         assert_eq!(misplaced(&get, "/api/v1/info"), None);
+        // The removed unversioned form names the versioned path; `info` stays version-neutral.
+        assert_eq!(
+            misplaced(&get, "/api/admin/databases").as_deref(),
+            Some("/api/v1/admin/databases")
+        );
+        assert_eq!(
+            misplaced(&Method::Post, "/api/login").as_deref(),
+            Some("/api/ui/login")
+        );
+        assert_eq!(misplaced(&get, "/api/info"), None);
+        assert_eq!(misplaced(&get, "/api/no-such"), None);
     }
 
     #[test]
@@ -334,21 +255,6 @@ mod tests {
         assert_eq!(
             path_of(&get, "admin/databases/a/export?models=false"),
             "/api/v1/admin/databases/a/export?models=false"
-        );
-    }
-
-    #[test]
-    fn an_alias_answer_names_its_successor_and_the_file_that_deprecates_it() {
-        let deprecated = ApiPath::parse("/api/admin/databases")
-            .and_then(|a| a.deprecation(&Method::Get))
-            .unwrap();
-        let [(d, date), (l, link)] = deprecated.headers();
-        assert_eq!((d, date.as_str()), ("Deprecation", "@1796169600"));
-        assert_eq!(l, "Link");
-        assert_eq!(
-            link,
-            "</api/v1/admin/databases>; rel=\"successor-version\", </openapi.json>; \
-             rel=\"deprecation\"; type=\"application/json\""
         );
     }
 }

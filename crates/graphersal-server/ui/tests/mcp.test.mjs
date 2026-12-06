@@ -1,6 +1,6 @@
 // Node tests of the MCP tab's model (ui/mcp-api.js, round 3 B6): the requests (with the
 // revision as If-Match), the status, the per-database rows, the usage tables, how to connect,
-// and a round against a stateful mock of `/api/admin/mcp` (node:http on port 0, shaped after
+// and a round against a stateful mock of `/api/v1/admin/mcp` (node:http on port 0, shaped after
 // book/src/reference/admin_api.md "MCP"): switch off, hide a database, make it read-only, a stale revision
 // refused (409) and read again.
 // Run: node --test crates/graphersal-server/ui/tests/*.test.mjs
@@ -107,14 +107,14 @@ async function mockServer() {
       };
       const url = new URL(req.url, 'http://x');
       log.push({ method: req.method, path: url.pathname, ifMatch: req.headers['if-match'] || '' });
-      if (req.method === 'GET' && url.pathname === '/api/admin/mcp') return send(200, answer());
+      if (req.method === 'GET' && url.pathname === '/api/v1/admin/mcp') return send(200, answer());
       if (req.method !== 'PUT') return send(405, { error: 'method' });
       const expected = (req.headers['if-match'] || '').replace(/"/g, '');
       if (expected && expected !== revision()) {
         return send(409, { error: 'the MCP settings changed', help: 'changed by someone else: reload', revision: revision() });
       }
       const parsed = JSON.parse(body || '{}');
-      if (url.pathname === '/api/admin/mcp') {
+      if (url.pathname === '/api/v1/admin/mcp') {
         state.enabled = parsed.enabled;
       } else {
         const name = decodeURIComponent(url.pathname.split('/').pop());
