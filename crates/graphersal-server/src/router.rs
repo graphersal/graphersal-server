@@ -44,6 +44,8 @@
 //!   templates of a database's three descriptions). `uiProfile`, `apiPaths` and `uploadBytes`
 //!   keep their camelCase names until the engine's playground (which reads them) moves to
 //!   snake_case with the next engine minor.
+//! - `GET /openapi-client.json`: the static client-core description `client.json` of this
+//!   release ([`crate::client_spec`]), public like the two below.
 //! - `GET /openapi.json` (also `/api/v1/openapi.json`) and `GET /openapi-ui.json` (also
 //!   `/api/ui/openapi.json`): the server's own OpenAPI descriptions, the public one and the
 //!   UI's, both public (before authentication, like the UI files); `GET /db/<name>/openapi.json`,
@@ -440,6 +442,14 @@ impl Router {
         let method = request.method().clone();
         // The server's API descriptions (the public one and the UI's): public (they carry no
         // data), like the UI files.
+        if shown == crate::openapi::CLIENT_SPEC_PATH {
+            let answer = if matches!(method, Method::Get | Method::Head) {
+                Ok(Response::text(200, crate::openapi::client_spec_text()))
+            } else {
+                Err(not_allowed(&method, shown))
+            };
+            return Answer::Response(answer.unwrap_or_else(error_response));
+        }
         if let Some(file) = crate::api_version::spec_file_of(shown) {
             let answer = if matches!(method, Method::Get | Method::Head) {
                 self.server_spec(&request, file)

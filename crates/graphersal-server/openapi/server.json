@@ -188,6 +188,35 @@
         }
       }
     },
+    "/openapi-client.json": {
+      "get": {
+        "operationId": "getClientOpenapi",
+        "summary": "The client description (client.json)",
+        "description": "The static OpenAPI description a generated client is built against: the client-core operations of the server (`/healthz`, `/readyz`, `/api/v1/info`, `/api/v1/databases`) and of every database (re-rooted below `/db/{db}`, `db` a path parameter), with the server's problem codes in `info.x-graphersal-error-codes`. The same bytes for every caller and every database: it is the file `client.json` of this release (`info.version` is the server's), never changed by what is loaded. `servers` holds the variable `{base}`. Public: it carries no data.",
+        "tags": [
+          "meta"
+        ],
+        "x-graphersal-access": "public",
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "The OpenAPI 3.1 document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/HostRefused"
+          }
+        }
+      }
+    },
     "/api/v1/openapi.json": {
       "get": {
         "operationId": "getServerOpenapiUnderV1",

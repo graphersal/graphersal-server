@@ -41,6 +41,7 @@ mod api_version;
 mod archive;
 pub mod audit;
 mod client;
+pub mod client_spec;
 pub mod config;
 pub mod console;
 mod control;
