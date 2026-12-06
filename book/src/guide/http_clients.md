@@ -12,6 +12,7 @@ access control in [Users, Tokens and Grants](access.md); the MCP endpoints, whic
 |---|---|---|---|
 | the server's | `GET /openapi.json` (also `/api/v1/openapi.json`; public, no token) | `graphersal-server openapi --dir DIR` | the server's public API: the probes, `GET /api/info`, `GET /api/v1/databases`, the whole admin API (`/api/v1/admin/...`), each with its deprecated `/api/...` alias |
 | the web UI's | `GET /openapi-ui.json` (also `/api/ui/openapi.json`; public, no token) | | the few routes only the server's own web UI uses (`/api/ui/...`: the browser login and logout, the settings screen's view, the MCP profile editor's helpers): **not a public API**, it may change in any release; do not build a client on it |
+| the client core | `GET /openapi-client.json` (public, no token) | | the 19 client-core operations of the server and of every database in ONE static file (`client.json`): see [`client.json`](#clientjson-for-generated-clients) |
 | a database's data access | `GET /db/<name>/openapi.json` (also `/db/<name>/api/v1/openapi.json`; the deprecated `/db/<name>/api/openapi.json`) | `graphersal-server openapi --dir DIR --db NAME` | the public data access of the database below `/db/<name>/api/v1/`: queries (`POST /api/v1/execute`, GQL `POST /api/v1/gql`, Gremlin with parameters `POST /api/v1/gremlin`, saved queries `POST /api/v1/query`), their profiling and cancelling, the graph's summary, schema, statistics, elements, the change feed, the saved query list, the MCP endpoint |
 | a database's management | `GET /db/<name>/openapi-admin.json` (also `/db/<name>/api/v1/openapi-admin.json`) | `graphersal-server openapi --dir DIR --db NAME --file admin` | the public management of the database: schema writes, saved query definitions, indexes, compression, jobs, the Store (checkpoints, backups, history), memory and workload reports, export, layers, the journal |
 | a database's playground endpoints | `GET /db/<name>/openapi-ui.json` (also `/db/<name>/api/ui/openapi.json`) | `graphersal-server openapi --dir DIR --db NAME --file ui` | the endpoints only the playground uses (`/db/<name>/api/ui/...`): **not a public API** (EXPERIMENTAL, every operation `x-internal: true`) |
@@ -25,6 +26,34 @@ them (`openapi`: `/openapi.json`, `openapi_files`: `{"server": "/openapi.json", 
 `openapi` (the data file) and `openapi_files` (all three). A database's own
 `GET /db/<name>/api/info` names its files and prefixes too (`openapi_files`, `apiPaths`), under
 its mount.
+
+### `client.json` for generated clients
+
+A client library is built against `client.json`, one static OpenAPI 3.1 file that is the same
+for every server of a release and for every database: `GET /openapi-client.json` serves the
+bytes of the release's `crates/graphersal-server/openapi/client.json` (only `info.version`
+names the server). It holds the 19 client-core operations:
+
+- the server's: `GET /healthz`, `GET /readyz`, `GET /api/v1/info`, `GET /api/v1/databases`;
+- each database's, below `/db/{db}` (`db` is a path parameter, a database or an alias name):
+  `GET /api/v1/info`, `GET /api/v1/graph`, `POST /api/v1/gql`, `POST /api/v1/gremlin`, `POST
+  /api/v1/query` (a saved query), `POST /api/v1/cancel`, `GET /api/v1/queries`, `GET
+  /api/v1/queries/get`, `POST /api/v1/queries/define`, `POST /api/v1/queries/drop`, `GET
+  /api/v1/schema/stored`, `GET /api/v1/schema/infer`, `POST /api/v1/schema/set`, `POST
+  /api/v1/schema/patch`, `POST /api/v1/schema/validate`.
+
+`servers[0].url` is the variable `{base}` (the server's URL), the security is `bearerAuth` or
+`sessionCookie` (a database may be open to anonymous requests too), `info.x-graphersal-engine-version`
+names the Graphersal engine the release is built on, and `info.x-graphersal-error-codes` lists
+every problem code of the server with its status, stable title and whether a retry can help
+(the engine's own table joins it once the pinned engine publishes one). The per-database
+descriptions of a running server (`/db/<name>/openapi.json`, `openapi-admin.json`) are made by
+the same function and carry the same operations with `{db}` replaced by the name; they may only
+leave an operation out for one database, never add one or change a shape. The other
+operations (changes, statistics, indexes, jobs, the Store, the admin API) are in those
+descriptions and in `/openapi.json`, not in the client core. `graphersal-server openapi`
+does not write `client.json`; it is the file in the repository and the release archive's
+crate, or the route above.
 
 **Versions.** The server's public routes live under `/api/v1/` (`GET /api/info` names the
 prefixes as `apiPaths`); new endpoints and new answer fields come without a new version, so a

@@ -1,0 +1,2235 @@
+{
+  "components": {
+    "parameters": {
+      "Db": {
+        "description": "The database (or alias) the operation runs on, case-insensitive: `/db/{db}` of the server.",
+        "in": "path",
+        "name": "db",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "responses": {
+      "AccessConflict": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "graphersal-server: the database is not loaded (code `7503`; failed `7504`, needs an embedding model `7505`; `details.state`; an admin loads it: `POST /api/v1/admin/databases/<name>/load`)."
+      },
+      "AccessLoading": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "graphersal-server: the database is loading (code `7002`); retry (`Retry-After: 1`).",
+        "headers": {
+          "Retry-After": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AccessNotFound": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "graphersal-server: no database or alias of this name, or one the caller has no grant on (it does not exist for the caller)."
+      },
+      "AccessUnauthorized": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "graphersal-server: no credentials and no anonymous grant on this name (`401` for EVERY name, so nothing about existence leaks; code `2501`, `details.login: \"/\"`, with `WWW-Authenticate: Bearer`), or a token nobody holds (`2502`), or an ended session cookie (`2503`).",
+        "headers": {
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "BadCredentials": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "A token nobody holds, or an ended session cookie (cleared with the answer). Never answered as anonymous."
+      },
+      "E400": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "A malformed request (missing body field, not JSON)."
+      },
+      "E422": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Refused by the engine (the diagnostic in `error`)."
+      },
+      "HostRefused": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "A `Host` the server does not answer to, or an `Origin` of another site."
+      },
+      "NotAllowed": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "The method is not allowed on this path."
+      },
+      "Unavailable": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "The server is starting (`7002`) or stopping (`7004`); retry (`Retry-After: 1`).",
+        "headers": {
+          "Retry-After": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "Info": {
+        "properties": {
+          "apiPaths": {
+            "description": "Where the endpoints live: `v1` (`/api/v1`, the public API; `protocol`'s number is its major version) and `ui` (`/api/ui`, the UI's).",
+            "properties": {
+              "ui": {
+                "type": "string"
+              },
+              "v1": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "database_openapi": {
+            "description": "The path template of a database's data-access description: `/db/{name}/openapi.json`.",
+            "type": "string"
+          },
+          "database_openapi_files": {
+            "description": "The path templates of a database's three descriptions: `data` (`/db/{name}/openapi.json`, the public data access), `admin` (`/db/{name}/openapi-admin.json`, the public database management) and `ui` (`/db/{name}/openapi-ui.json`, the endpoints only the playground uses: not a public API).",
+            "properties": {
+              "admin": {
+                "type": "string"
+              },
+              "data": {
+                "type": "string"
+              },
+              "ui": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "dev": {
+            "type": "boolean"
+          },
+          "engine_version": {
+            "description": "The version of the pinned Graphersal engine (graphersal-serve); null when it cannot be told. Shown to anonymous callers like `version`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "login": {
+            "description": "Anonymous only.",
+            "type": "string"
+          },
+          "mcp": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "openapi": {
+            "description": "The path of this description: `/openapi.json`.",
+            "type": "string"
+          },
+          "openapi_files": {
+            "description": "The paths of the two OpenAPI descriptions: `server` (`/openapi.json`, the public API) and `ui` (`/openapi-ui.json`, the endpoints only the server's own UI uses: not a public API).",
+            "properties": {
+              "server": {
+                "type": "string"
+              },
+              "ui": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "principal": {
+            "$ref": "#/components/schemas/Principal"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "server": {
+            "const": "graphersal-server"
+          },
+          "uiProfile": {
+            "type": "object"
+          },
+          "uploadBytes": {
+            "type": "integer"
+          },
+          "version": {
+            "description": "The server's version. Anonymous callers see it too unless `server.toml [http] show_version_to_anonymous = false`.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "MyDatabase": {
+        "properties": {
+          "alias_of": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "database",
+              "alias"
+            ]
+          },
+          "level": {
+            "description": "What the caller may do: its granted level capped by the database's mode (a read-only database or a base is `read`).",
+            "enum": [
+              "read",
+              "write"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "openapi": {
+            "description": "`/db/<name>/openapi.json` (the data-access description).",
+            "type": "string"
+          },
+          "openapi_files": {
+            "description": "The paths of the database's three descriptions: `data` (`/db/<name>/openapi.json`), `admin` (`/db/<name>/openapi-admin.json`) and `ui` (`/db/<name>/openapi-ui.json`, not a public API).",
+            "properties": {
+              "admin": {
+                "type": "string"
+              },
+              "data": {
+                "type": "string"
+              },
+              "ui": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "playground": {
+            "description": "`/db/<name>/`.",
+            "type": "string"
+          },
+          "read_only": {
+            "description": "The database's own mode: `true` for a read-only database or a base, whatever the caller's grant (the admin entry's `read_only`).",
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "level",
+          "read_only"
+        ],
+        "type": "object"
+      },
+      "Principal": {
+        "properties": {
+          "admin": {
+            "type": "boolean"
+          },
+          "id": {
+            "description": "`user:<name>`, `operator`, `everyone`, or null (anonymous).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "user",
+              "operator",
+              "everyone",
+              "anonymous"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "Problem": {
+        "description": "An error answer: a problem document of RFC 9457 (`application/problem+json`). The codes, their status and title: the book's page `book/src/reference/errors.md` (published at https://server.graphersal.dev/docs/reference/errors.html, the `type` URIs).",
+        "properties": {
+          "code": {
+            "description": "The error code (shared meanings use the engine's numbers; the server's own lie in x500-x999 and 9500-9999).",
+            "maximum": 9999,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "detail": {
+            "description": "What happened this time, in one sentence.",
+            "type": "string"
+          },
+          "details": {
+            "description": "Data of the code: `revision` (5009), `state` and `name` (a database not loaded), `login` (401), `parameter` (0011), `field` (0004), `served_at` (0009), `name`.",
+            "type": "object"
+          },
+          "help": {
+            "description": "What to do.",
+            "type": "string"
+          },
+          "instance": {
+            "description": "Not sent by the server's own errors.",
+            "type": "string"
+          },
+          "login": {
+            "description": "A `401` only: the login page (`/`), also in `details.login`. Kept for the engine's playground until the next engine minor; read `details.login`.",
+            "type": "string"
+          },
+          "retryable": {
+            "description": "Whether the same request can succeed later; a retryable `503` also sends `Retry-After: 1`.",
+            "type": "boolean"
+          },
+          "status": {
+            "description": "The HTTP status (the code's).",
+            "type": "integer"
+          },
+          "title": {
+            "description": "Stable per code.",
+            "type": "string"
+          },
+          "type": {
+            "description": "The error code's documentation: the errors page with the code as its anchor (`...errors.html#7501`).",
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "code",
+          "retryable"
+        ],
+        "type": "object"
+      },
+      "Profile": {
+        "description": "The traversal metrics of a profiled run (`options.profile`), of the optimized plan.",
+        "properties": {
+          "duration_ns": {
+            "description": "The whole run.",
+            "type": "integer"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/StepMetrics"
+            },
+            "type": "array"
+          },
+          "optimizer_rules_applied": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "query_memory": {
+            "properties": {
+              "limit": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "limit_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "peak_bytes": {
+                "type": "integer"
+              },
+              "source": {
+                "enum": [
+                  "tracked",
+                  "estimated"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "type": [
+          "object",
+          "null"
+        ]
+      },
+      "StepMetrics": {
+        "description": "The metrics of one step of the optimized plan.",
+        "properties": {
+          "calls": {
+            "type": "integer"
+          },
+          "count_in": {
+            "type": "integer"
+          },
+          "counts": {
+            "properties": {
+              "element_count": {
+                "type": "integer"
+              },
+              "traverser_count": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "duration_ns": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "loops": {
+            "properties": {
+              "avg_loops_per_traverser": {
+                "type": "number"
+              },
+              "max_depth": {
+                "type": "integer"
+              },
+              "total_loops": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "memory": {
+            "properties": {
+              "alloc_count": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "bytes_materialized": {
+                "type": "integer"
+              },
+              "bytes_retained": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "source": {
+                "enum": [
+                  "tracked",
+                  "estimated"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nested": {
+            "items": {
+              "$ref": "#/components/schemas/StepMetrics"
+            },
+            "type": "array"
+          },
+          "path_recording": {
+            "type": "string"
+          },
+          "percent_duration": {
+            "type": "number"
+          },
+          "timing": {
+            "properties": {
+              "max_duration_ns": {
+                "type": "integer"
+              },
+              "min_duration_ns": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "description": "A user token: 64 hex digits (256 random bits), shown once by `graphersal-server user add` / `user token` or the admin API. The console's operator token (`server.run`) works the same.",
+        "scheme": "bearer",
+        "type": "http"
+      },
+      "sessionCookie": {
+        "description": "The browser session cookie `POST /api/ui/login` sets (HttpOnly, SameSite=Strict).",
+        "in": "cookie",
+        "name": "gs_session",
+        "type": "apiKey"
+      }
+    }
+  },
+  "info": {
+    "description": "**Public, versioned, static.** The operations a client library is built against: the server's probes, identity and the caller's databases, and for each database `{db}` (below `/db/{db}`) its info, graph facts, GQL, Gremlin, saved queries (run, list, read, define, drop), cancel and schema (stored, inferred, set, patch, validate). The same bytes whatever is loaded; the per-database descriptions of the running server (`/db/<name>/openapi.json`) carry the same operations, and may only leave some out for one database. `info.version` is the server's version; `servers[0].url` is the variable `{base}`, the URL of the server.\n\n**Security.** `Authorization: Bearer <64 hex digits>` (`bearerAuth`) or the browser session cookie (`sessionCookie`); a database may be open to anonymous requests too. **Errors** are problem documents (`application/problem+json`, schema `Problem`) whose numeric `code` is promised: `info.x-graphersal-error-codes` lists the server's codes with their status, title and whether a retry can help.",
+    "license": {
+      "identifier": "Apache-2.0",
+      "name": "Apache-2.0"
+    },
+    "summary": "The client-core operations of a graphersal-server and of each of its databases: one static contract.",
+    "title": "graphersal-server client API",
+    "version": "0.0.0",
+    "x-graphersal-engine-version": "0.11.1",
+    "x-graphersal-error-codes": [
+      {
+        "code": 1,
+        "name": "internal_error",
+        "retryable": false,
+        "status": 500,
+        "title": "Internal error"
+      },
+      {
+        "code": 2,
+        "name": "malformed_json",
+        "retryable": false,
+        "status": 400,
+        "title": "Malformed JSON body"
+      },
+      {
+        "code": 3,
+        "name": "unsupported_media_type",
+        "retryable": false,
+        "status": 415,
+        "title": "Unsupported media type"
+      },
+      {
+        "code": 4,
+        "name": "unknown_field",
+        "retryable": false,
+        "status": 400,
+        "title": "Unknown field"
+      },
+      {
+        "code": 5,
+        "name": "invalid_request_body",
+        "retryable": false,
+        "status": 400,
+        "title": "Invalid request body"
+      },
+      {
+        "code": 6,
+        "name": "body_too_large",
+        "retryable": false,
+        "status": 413,
+        "title": "Request body too large"
+      },
+      {
+        "code": 7,
+        "name": "unknown_endpoint",
+        "retryable": false,
+        "status": 404,
+        "title": "Unknown endpoint"
+      },
+      {
+        "code": 8,
+        "name": "method_not_allowed",
+        "retryable": false,
+        "status": 405,
+        "title": "Method not allowed"
+      },
+      {
+        "code": 9,
+        "name": "endpoint_moved",
+        "retryable": false,
+        "status": 404,
+        "title": "Endpoint served at another path"
+      },
+      {
+        "code": 10,
+        "name": "feature_off",
+        "retryable": false,
+        "status": 404,
+        "title": "Feature switched off"
+      },
+      {
+        "code": 11,
+        "name": "invalid_query_parameter",
+        "retryable": false,
+        "status": 400,
+        "title": "Invalid query parameter"
+      },
+      {
+        "code": 12,
+        "name": "not_found",
+        "retryable": false,
+        "status": 404,
+        "title": "Not found"
+      },
+      {
+        "code": 1000,
+        "name": "invalid_request",
+        "retryable": false,
+        "status": 400,
+        "title": "Invalid request"
+      },
+      {
+        "code": 1501,
+        "name": "invalid_name",
+        "retryable": false,
+        "status": 400,
+        "title": "Invalid name"
+      },
+      {
+        "code": 1502,
+        "name": "invalid_input",
+        "retryable": false,
+        "status": 400,
+        "title": "Invalid input"
+      },
+      {
+        "code": 1504,
+        "name": "unsupported_source",
+        "retryable": false,
+        "status": 415,
+        "title": "Unsupported import or model source"
+      },
+      {
+        "code": 1505,
+        "name": "invalid_mcp_profile",
+        "retryable": false,
+        "status": 400,
+        "title": "Invalid MCP profile"
+      },
+      {
+        "code": 1506,
+        "name": "missing_host",
+        "retryable": false,
+        "status": 400,
+        "title": "Request names no Host"
+      },
+      {
+        "code": 2000,
+        "name": "forbidden",
+        "retryable": false,
+        "status": 403,
+        "title": "Forbidden"
+      },
+      {
+        "code": 2005,
+        "name": "host_rejected",
+        "retryable": false,
+        "status": 403,
+        "title": "Host not allowed"
+      },
+      {
+        "code": 2006,
+        "name": "origin_rejected",
+        "retryable": false,
+        "status": 403,
+        "title": "Cross-origin request refused"
+      },
+      {
+        "code": 2501,
+        "name": "not_authenticated",
+        "retryable": false,
+        "status": 401,
+        "title": "Not authenticated"
+      },
+      {
+        "code": 2502,
+        "name": "token_invalid",
+        "retryable": false,
+        "status": 401,
+        "title": "Token not valid"
+      },
+      {
+        "code": 2503,
+        "name": "session_ended",
+        "retryable": false,
+        "status": 401,
+        "title": "Session ended"
+      },
+      {
+        "code": 2504,
+        "name": "operator_required",
+        "retryable": false,
+        "status": 403,
+        "title": "Needs the operator or an admin user's token"
+      },
+      {
+        "code": 4000,
+        "name": "persistence_failed",
+        "retryable": false,
+        "status": 500,
+        "title": "Persistence failed"
+      },
+      {
+        "code": 4501,
+        "name": "store_failed",
+        "retryable": false,
+        "status": 500,
+        "title": "Store operation failed"
+      },
+      {
+        "code": 4502,
+        "name": "file_system_error",
+        "retryable": false,
+        "status": 500,
+        "title": "File system error"
+      },
+      {
+        "code": 4503,
+        "name": "backup_archive_invalid",
+        "retryable": false,
+        "status": 400,
+        "title": "Server backup archive invalid"
+      },
+      {
+        "code": 4504,
+        "name": "model_damaged",
+        "retryable": false,
+        "status": 500,
+        "title": "Shared model blob damaged"
+      },
+      {
+        "code": 5009,
+        "name": "revision_mismatch",
+        "retryable": false,
+        "status": 412,
+        "title": "Revision mismatch"
+      },
+      {
+        "code": 6006,
+        "name": "busy",
+        "retryable": true,
+        "status": 503,
+        "title": "Busy"
+      },
+      {
+        "code": 6008,
+        "name": "too_many_connections",
+        "retryable": true,
+        "status": 503,
+        "title": "Too many connections"
+      },
+      {
+        "code": 7000,
+        "name": "state_conflict",
+        "retryable": false,
+        "status": 409,
+        "title": "State conflict"
+      },
+      {
+        "code": 7002,
+        "name": "loading",
+        "retryable": true,
+        "status": 503,
+        "title": "Loading"
+      },
+      {
+        "code": 7003,
+        "name": "read_only",
+        "retryable": false,
+        "status": 409,
+        "title": "Database is read-only"
+      },
+      {
+        "code": 7004,
+        "name": "stopping",
+        "retryable": true,
+        "status": 503,
+        "title": "Stopping"
+      },
+      {
+        "code": 7501,
+        "name": "database_not_found",
+        "retryable": false,
+        "status": 404,
+        "title": "Database not found"
+      },
+      {
+        "code": 7503,
+        "name": "database_not_loaded",
+        "retryable": false,
+        "status": 409,
+        "title": "Database not loaded"
+      },
+      {
+        "code": 7504,
+        "name": "database_failed",
+        "retryable": false,
+        "status": 409,
+        "title": "Database failed"
+      },
+      {
+        "code": 7505,
+        "name": "database_needs_model",
+        "retryable": false,
+        "status": 409,
+        "title": "Database needs an embedding model"
+      },
+      {
+        "code": 7506,
+        "name": "name_in_use",
+        "retryable": false,
+        "status": 409,
+        "title": "Name in use"
+      },
+      {
+        "code": 7507,
+        "name": "database_busy",
+        "retryable": false,
+        "status": 409,
+        "title": "Database busy"
+      },
+      {
+        "code": 7508,
+        "name": "mcp_switched_off",
+        "retryable": false,
+        "status": 503,
+        "title": "MCP switched off"
+      },
+      {
+        "code": 7509,
+        "name": "mcp_not_offered",
+        "retryable": false,
+        "status": 404,
+        "title": "MCP not offered for this name"
+      },
+      {
+        "code": 7510,
+        "name": "server_directory_locked",
+        "retryable": false,
+        "status": 409,
+        "title": "Server directory locked"
+      },
+      {
+        "code": 9501,
+        "name": "refused",
+        "retryable": false,
+        "status": 409,
+        "title": "Refused by a server rule"
+      },
+      {
+        "code": 9502,
+        "name": "user_not_found",
+        "retryable": false,
+        "status": 404,
+        "title": "User not found"
+      },
+      {
+        "code": 9503,
+        "name": "last_admin",
+        "retryable": false,
+        "status": 409,
+        "title": "The last admin cannot be removed"
+      },
+      {
+        "code": 9504,
+        "name": "backup_not_found",
+        "retryable": false,
+        "status": 404,
+        "title": "Backup not found"
+      },
+      {
+        "code": 9505,
+        "name": "source_not_found",
+        "retryable": false,
+        "status": 404,
+        "title": "Import source not found"
+      },
+      {
+        "code": 9506,
+        "name": "model_not_found",
+        "retryable": false,
+        "status": 404,
+        "title": "Model not found"
+      },
+      {
+        "code": 9507,
+        "name": "model_unavailable",
+        "retryable": false,
+        "status": 409,
+        "title": "Model unavailable"
+      },
+      {
+        "code": 9508,
+        "name": "model_download_conflict",
+        "retryable": false,
+        "status": 409,
+        "title": "Model download running or not possible"
+      },
+      {
+        "code": 9509,
+        "name": "not_stoppable",
+        "retryable": false,
+        "status": 409,
+        "title": "Server cannot be stopped through its API"
+      }
+    ]
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/databases": {
+      "get": {
+        "description": "The databases and aliases the caller may reach (a grant on the name or on `*`; an alias also through a grant on the alias itself), sorted by name, with the caller's effective level, the playground path and the paths of each database's OpenAPI descriptions (`openapi`: the data access; `openapi_files`: all three). Anonymous: the ones its anonymous grants open (often none: an empty list).",
+        "operationId": "getMyDatabases",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "databases": {
+                      "items": {
+                        "$ref": "#/components/schemas/MyDatabase"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "databases"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller's databases."
+          },
+          "401": {
+            "$ref": "#/components/responses/BadCredentials"
+          },
+          "403": {
+            "$ref": "#/components/responses/HostRefused"
+          },
+          "405": {
+            "$ref": "#/components/responses/NotAllowed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {}
+        ],
+        "summary": "The databases the caller may reach",
+        "tags": [
+          "session"
+        ],
+        "x-graphersal-access": "any"
+      }
+    },
+    "/api/v1/info": {
+      "get": {
+        "description": "The server's identity, its UI profile for the caller and the caller (`principal`). Anonymous gets only what the login page needs: `server`, `protocol`, `dev`, `uiProfile`, `principal`, `login`, `version` and `engine_version` (both left out when `server.toml [http] show_version_to_anonymous = false`), `openapi`, `openapi_files`, `apiPaths`, `database_openapi`, `database_openapi_files`. `openapi` is the path of this description, `openapi_files` the paths of both descriptions (`server`: this one; `ui`: the UI's, not a public API), `apiPaths` where the public (`v1`: `/api/v1`) and the UI's (`ui`: `/api/ui`) endpoints live, `database_openapi` the path template of a database's data-access description (`/db/{name}/openapi.json`), `database_openapi_files` the path templates of all three descriptions of a database (`data`: `/db/{name}/openapi.json`, `admin`: `/db/{name}/openapi-admin.json`, `ui`: `/db/{name}/openapi-ui.json`, the playground's endpoints: not a public API).",
+        "operationId": "getInfo",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Info"
+                }
+              }
+            },
+            "description": "The server and the caller."
+          },
+          "401": {
+            "$ref": "#/components/responses/BadCredentials"
+          },
+          "403": {
+            "$ref": "#/components/responses/HostRefused"
+          },
+          "405": {
+            "$ref": "#/components/responses/NotAllowed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {}
+        ],
+        "summary": "Server identity and the caller",
+        "tags": [
+          "session"
+        ],
+        "x-graphersal-access": "any"
+      }
+    },
+    "/db/{db}/api/v1/cancel": {
+      "post": {
+        "description": "Cancels the run `runId` of this page (`X-Graphersal-Client`), or without one every run of this page (queries and force-layout slices): a run still waiting for the session runs nothing, a running one stops at its next check; both are rolled back. Never cancels another page's, an MCP client's or an AI Chat turn's run; when the host attaches identities to requests, a run belongs to the identity and the page id together, so another identity (anonymous included) with the same `X-Graphersal-Client` cancels nothing. `{cancelled}`: whether such a run was found. The body is optional. Needs a read grant.",
+        "operationId": "postApiV1Cancel",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Db"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "runId": {
+                    "description": "The page's own id of the run, as given to `POST /api/v1/execute`.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "JSON answer."
+          },
+          "401": {
+            "$ref": "#/components/responses/AccessUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/AccessNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AccessConflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccessLoading"
+          }
+        },
+        "summary": "Stop the page's runs",
+        "tags": [
+          "Server"
+        ],
+        "x-graphersal-access": "read"
+      }
+    },
+    "/db/{db}/api/v1/gql": {
+      "post": {
+        "description": "One run of the GQL query `query` with the parameters `params` (an object: `$name` in the query reads the entry `name`; absent or null: none), for GQL users who send the query text and its parameters directly instead of a script (`POST /api/v1/execute` with `g.gql(\"..\")`) or a saved query (`POST /api/v1/query`). Parameters are typed from JSON as in the playground's GQL tabs and the MCP `gql` tool: an integer stays an integer, a number with a fraction a float, a string a string, an array a list, an object a map; a value is never spliced into the query text. It runs as ONE unit like `POST /api/v1/execute`: a write (`INSERT`, `SET`, `REMOVE`, `DELETE`, `MERGE`) commits when the run succeeds and is rolled back completely when it fails. The answer is that of `POST /api/v1/query`: `{ok: true, results, mutated, changes}` (`results`: one JSON object per row, column name -> value, every row, never cut; `changes`: `{data, schema, definitions}`) or `{ok: false, error: {message, help?, ...}, mutated, changes}` with status 200 (a syntax error, a parameter the query reads but `params` lacks, a write the authorizer denies, a write refused because the server is read-only). With `options.profile` both answers also carry `profile`: the traversal metrics of the run, as `execution.profile` of `POST /api/v1/execute` (on a failure the partial metrics or null). It runs under the playground's authorizer; on a request the host marked read-only (`Request::mark_read_only`, EXPERIMENTAL) under the reading authorizer: a query that would write fails with a permission error and changes nothing. A server in allow-list mode (`GET /api/v1/info` `apiMode: \"allow-list\"`, EXPERIMENTAL) does not offer it (403). Stop it with `POST /api/v1/cancel` and its `runId`; the run administration lists it with kind `gql`.\n\n**Profiling.** Set `options.profile: true` to get the traversal metrics of the run together with its results (the HTTP form of Gremlin's `.profile()`, without giving up the results). The metrics describe the OPTIMIZED physical plan: each entry of `metrics` is one step as it really ran after the optimizer's rules (a pushed-down filter shows inside its source step, e.g. `v(labels: [\"person\"])`; the rules that fired are listed in `optimizer_rules_applied`). Per step: `name` (the step with its arguments, in the spelling of `options.spelling`), `id` (its position), `duration_ns` and `percent_duration` (its share of the whole run; a lazy pipeline interleaves its steps, so the time is attributed where it was spent), `counts` (`traverser_count`: traversers it emitted, `element_count`: the elements they stand for, bulk expanded), `calls`, `count_in` (traversers it received), `timing` (`min_duration_ns`, `max_duration_ns`), `loops` (only for `repeat`: `total_loops`, `max_depth`, `avg_loops_per_traverser`), `path_recording` (only for a step that records path history, what it records), `memory` (only with `profile_types: [\"memory\"]`: `bytes_materialized`, `bytes_retained`, `alloc_count` and `source`: `tracked` when the host installs the counting allocator, as `graphersal --server` does (`GET /api/v1/info` `memoryTracked`), else `estimated`), and `nested` (the metrics of the child traversals of `repeat`, `union`, `where`, ...). Beside `metrics`: `duration_ns` (the whole run) and `query_memory` (`peak_bytes` of the materialized data, the limit it ran under: `limit_bytes` and the option that sets it, `limit`; `source`). `profile_types` takes `\"memory\"` (the only extra section today); an unknown type fails the run with an error naming the known ones; without `profile` it is ignored. Profiling never changes the results, but measuring memory costs a little time. The metrics are a diagnostic: their numbers vary from run to run, and new keys may appear in any release (ignore keys you do not know). For `POST /api/v1/gql` the metrics are the answer's `profile` (absent without `options.profile`), of the GQL query's lowered pipeline: GQL compiles into the same traversal steps, so the metrics read like those of Gremlin. On a failed run `profile` is the partial metrics or null. **Query:** a read grant runs it under the reading authorizer (a write fails and changes nothing); a write grant may write.",
+        "operationId": "postApiV1Gql",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Db"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "params": {
+                  "min": 30
+                },
+                "query": "MATCH (p:person) WHERE p.age > $min RETURN p.name AS name"
+              },
+              "schema": {
+                "properties": {
+                  "options": {
+                    "description": "The RunOptions of `POST /api/v1/execute` (snake_case keys); here only `profile` (boolean), `profile_types` (e.g. `[\"memory\"]`) and `spelling` (`\"snake\"` or `\"camel\"`, of the step names in the profile and errors) matter. An unknown key is a 400.",
+                    "properties": {
+                      "profile": {
+                        "default": false,
+                        "description": "Collect the traversal metrics of the run (see **Profiling** above).",
+                        "type": "boolean"
+                      },
+                      "profile_types": {
+                        "description": "Extra metric sections: `[\"memory\"]` adds each step's `memory` section. Ignored without `profile`.",
+                        "items": {
+                          "enum": [
+                            "memory"
+                          ],
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "spelling": {
+                        "default": "snake",
+                        "description": "The spelling of step names in the profile and in error messages.",
+                        "enum": [
+                          "snake",
+                          "camel"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "params": {
+                    "description": "The parameter values (parameter name without `$` -> value).",
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "query": {
+                    "description": "The GQL query (a read such as `MATCH (p:person) WHERE p.age > $min RETURN p.name`, or a write such as `INSERT (:city {name: $name})`).",
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "runId": {
+                    "description": "The page's own id of this run: `POST /api/v1/cancel` with it cancels exactly this run.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "changes": {
+                    "data": false,
+                    "definitions": false,
+                    "schema": false
+                  },
+                  "mutated": false,
+                  "ok": true,
+                  "results": [
+                    {
+                      "name": "josh"
+                    },
+                    {
+                      "name": "peter"
+                    }
+                  ]
+                },
+                "schema": {
+                  "properties": {
+                    "profile": {
+                      "$ref": "#/components/schemas/Profile"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "JSON answer: `{ok, results | error, mutated, changes, profile?}`."
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/AccessUnauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Allow-list mode: the endpoint is not offered."
+          },
+          "404": {
+            "$ref": "#/components/responses/AccessNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AccessConflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccessLoading"
+          }
+        },
+        "summary": "Run a GQL query",
+        "tags": [
+          "Queries"
+        ],
+        "x-graphersal-access": "query"
+      }
+    },
+    "/db/{db}/api/v1/graph": {
+      "get": {
+        "description": "The served graph's info (name, counts, schema mode, catalog counts, store). Needs a read grant.",
+        "operationId": "getApiV1Graph",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Db"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "JSON answer."
+          },
+          "401": {
+            "$ref": "#/components/responses/AccessUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/AccessNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AccessConflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccessLoading"
+          }
+        },
+        "summary": "Graph info",
+        "tags": [
+          "Graph"
+        ],
+        "x-graphersal-access": "read"
+      }
+    },
+    "/db/{db}/api/v1/gremlin": {
+      "post": {
+        "description": "One run of the Gremlin text `query` (a script of the Rhai DSL, as `POST /api/v1/execute` takes it: `g.V().has(\"person\", \"name\", who).values(\"age\")`) with the parameters `params` (an object; absent or null: none), for Gremlin clients that send a statement and its values, as TinkerPop's Gremlin Server takes `{gremlin, bindings}`. Each entry of `params` is a script variable of its name (`who` above), and all of them are the map `params` (`params.who`); a value is never spliced into the text, so a value that looks like code stays data. A name must be an identifier (ASCII letters, digits, `_`, not starting with a digit) and not a global of the DSL (`g`, `__`, `P`, `T`, `params`, ...): anything else fails the run. Parameters are typed from JSON as for `POST /api/v1/gql`: an integer stays an integer, a number with a fraction a float, a string a string (never read as a date or an id), an array a list, an object a map. The text is parsed once per server thread: sent again with other values, its compiled form is reused, so a client sends a fixed text and varies `params`. It runs as ONE unit like `POST /api/v1/execute`: every write of the text commits when the run succeeds and is rolled back completely when it fails. The answer is that of `POST /api/v1/gql`: `{ok: true, results, mutated, changes}` or `{ok: false, error: {message, help?, position?, ...}, mutated, changes}` with status 200 (a syntax error, a variable the text reads but `params` lacks, a parameter name it may not take, a script limit, a write the authorizer denies, a write refused because the server is read-only). When the text's value is a traversal not run yet (no terminal step: `g.V().has(..).values(\"age\")`), the server runs it and `results` holds every result, never cut; a value the text computed (`.to_list()`, `.next()`, a map, a number) is answered as it is (a list's items as `results`). With `options.profile` both answers also carry `profile`. It runs under the playground's authorizer; on a request the host marked read-only (`Request::mark_read_only`, EXPERIMENTAL) under the reading authorizer: a text that would write fails with a permission error and changes nothing. A server in allow-list mode (`GET /api/v1/info` `apiMode: \"allow-list\"`, EXPERIMENTAL) does not offer it (403), like `POST /api/v1/gql`. Stop it with `POST /api/v1/cancel` and its `runId`; the run administration lists it with kind `query` and the text as its `text` (without the parameters).\n\n**Profiling.** Set `options.profile: true` to get the traversal metrics of the run together with its results (the HTTP form of Gremlin's `.profile()`, without giving up the results). The metrics describe the OPTIMIZED physical plan: each entry of `metrics` is one step as it really ran after the optimizer's rules (a pushed-down filter shows inside its source step, e.g. `v(labels: [\"person\"])`; the rules that fired are listed in `optimizer_rules_applied`). Per step: `name` (the step with its arguments, in the spelling of `options.spelling`), `id` (its position), `duration_ns` and `percent_duration` (its share of the whole run; a lazy pipeline interleaves its steps, so the time is attributed where it was spent), `counts` (`traverser_count`: traversers it emitted, `element_count`: the elements they stand for, bulk expanded), `calls`, `count_in` (traversers it received), `timing` (`min_duration_ns`, `max_duration_ns`), `loops` (only for `repeat`: `total_loops`, `max_depth`, `avg_loops_per_traverser`), `path_recording` (only for a step that records path history, what it records), `memory` (only with `profile_types: [\"memory\"]`: `bytes_materialized`, `bytes_retained`, `alloc_count` and `source`: `tracked` when the host installs the counting allocator, as `graphersal --server` does (`GET /api/v1/info` `memoryTracked`), else `estimated`), and `nested` (the metrics of the child traversals of `repeat`, `union`, `where`, ...). Beside `metrics`: `duration_ns` (the whole run) and `query_memory` (`peak_bytes` of the materialized data, the limit it ran under: `limit_bytes` and the option that sets it, `limit`; `source`). `profile_types` takes `\"memory\"` (the only extra section today); an unknown type fails the run with an error naming the known ones; without `profile` it is ignored. Profiling never changes the results, but measuring memory costs a little time. The metrics are a diagnostic: their numbers vary from run to run, and new keys may appear in any release (ignore keys you do not know). For `POST /api/v1/gremlin` the metrics are the answer's `profile` (absent without `options.profile`): collected when the text's value is a traversal without a terminal step (the server runs it with the metrics); a text whose value is computed (it ends in `.to_list()`, `.next()`, or is no traversal) answers `profile: null`. On a failed run `profile` is the partial metrics or null. **Query:** a read grant runs it under the reading authorizer (a write fails and changes nothing); a write grant may write.",
+        "operationId": "postApiV1Gremlin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Db"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "params": {
+                  "who": "marko"
+                },
+                "query": "g.V().has(\"person\", \"name\", who).values(\"age\")"
+              },
+              "schema": {
+                "properties": {
+                  "options": {
+                    "description": "The RunOptions of `POST /api/v1/execute` (snake_case keys); here only `profile` (boolean), `profile_types` (e.g. `[\"memory\"]`) and `spelling` (`\"snake\"` or `\"camel\"`, of the step names in the profile and errors) matter. An unknown key is a 400.",
+                    "properties": {
+                      "profile": {
+                        "default": false,
+                        "description": "Collect the traversal metrics of the run (see **Profiling** above).",
+                        "type": "boolean"
+                      },
+                      "profile_types": {
+                        "description": "Extra metric sections: `[\"memory\"]` adds each step's `memory` section. Ignored without `profile`.",
+                        "items": {
+                          "enum": [
+                            "memory"
+                          ],
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "spelling": {
+                        "default": "snake",
+                        "description": "The spelling of step names in the profile and in error messages.",
+                        "enum": [
+                          "snake",
+                          "camel"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "params": {
+                    "description": "The parameter values (variable name -> value): each is a script variable of its name, all of them the map `params`.",
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "query": {
+                    "description": "The Gremlin text: a script of the Rhai DSL (a traversal such as `g.V().has(\"person\", \"name\", who).values(\"age\")`, or several statements; its value is the answer). Keep it fixed and pass the values in `params`.",
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "runId": {
+                    "description": "The page's own id of this run: `POST /api/v1/cancel` with it cancels exactly this run.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "changes": {
+                    "data": false,
+                    "definitions": false,
+                    "schema": false
+                  },
+                  "mutated": false,
+                  "ok": true,
+                  "results": [
+                    29
+                  ]
+                },
+                "schema": {
+                  "properties": {
+                    "profile": {
+                      "$ref": "#/components/schemas/Profile"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "JSON answer: `{ok, results | error, mutated, changes, profile?}`."
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/AccessUnauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Allow-list mode: the endpoint is not offered."
+          },
+          "404": {
+            "$ref": "#/components/responses/AccessNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AccessConflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccessLoading"
+          }
+        },
+        "summary": "Run a Gremlin text with parameters",
+        "tags": [
+          "Queries"
+        ],
+        "x-graphersal-access": "query"
+      }
+    },
+    "/db/{db}/api/v1/info": {
+      "get": {
+        "description": "What the page needs to switch to this server: `protocol` (`graphersal/1` in every answer of every Graphersal host: the playground recognizes a host by it, never by `server`; a breaking change of this API bumps the number), `server` (the host's name: `graphersal-dev` for the CLI's dev server, `ContextBuilder::server_name`), `dev` (`true` for a development server such as the CLI's: the playground shows its DEV badge; `ContextBuilder::dev`), `version`, `saveable`, `source`, `presets` (the limits in force), `mcp` (`{endpoint, readOnly, client}` or null), `ai` (`{provider, model, readOnly, sendsDataTo, maxToolCallsPerTurn}` or null; never the key), `damageFound`, `embedders`, `readOnly` (`--read-only`, a Store the process may not write, or the host's runtime read-only toggle on (`ContextBuilder::runtime_read_only`, EXPERIMENTAL; then modifying requests answer the one refusal `the graph is served read-only: writes are refused`, the writes that are no commit with 409): every write is refused), `uiProfile` (only when the host set one: `--ui-profile`, `ContextBuilder::ui_profile`; a built-in profile name or a profile object, EXPERIMENTAL), `adminRuns` (only when the host turned the run administration on: `{tokenRequired}`, EXPERIMENTAL; `--admin-runs`, `ContextBuilder::admin_runs`: `GET /api/v1/admin/runs`, `POST /api/v1/admin/runs/cancel`), `apiMode` (only in allow-list mode: `\"allow-list\"`, EXPERIMENTAL; `ContextBuilder::api_allow_list`: the server then answers only `GET /api/v1/info`, `GET /api/v1/changes` and `POST /api/v1/query` for its selected saved queries, every other `/api/` endpoint and `/mcp` answer 403), `mountPath` (only when the host serves this graph under a URL prefix, `ContextBuilder::mount_path`, EXPERIMENTAL: the prefix such as `/db/acme`, no trailing `/`; then `openapi` is `<mountPath>/openapi.json` and `mcp.endpoint` `<mountPath>/mcp`; the host strips the prefix before the server routes, so every path of this description is relative to it). `protocol` names the MAJOR VERSION of this HTTP API: `graphersal/1` is `/api/v1`; a breaking change that needs a new version path (`/api/v2`) bumps it, deprecations and additions do not. `apiPaths` (`{v1, ui}`: `<mountPath>/api/v1` and `<mountPath>/api/ui`, where the public and the UI-internal endpoints live) and `openapiFiles` (`{data, admin, ui}`: the paths of the three OpenAPI descriptions, under the mount) say where everything is. Answered without the session. On a request the host marked read-only (`Request::mark_read_only`, EXPERIMENTAL) `readOnly` (and the `mcp` status's `readOnly`) is `true` for that request, while the graph stays writable for other requests. Needs a read grant.",
+        "operationId": "getApiV1Info",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Db"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "apiPaths": {
+                      "description": "Where the API lives (under the mount): `v1` the public endpoints, `ui` the UI-internal ones.",
+                      "properties": {
+                        "ui": {
+                          "type": "string"
+                        },
+                        "v1": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "openapiFiles": {
+                      "description": "The paths of the OpenAPI descriptions (under the mount).",
+                      "properties": {
+                        "admin": {
+                          "type": "string"
+                        },
+                        "data": {
+                          "type": "string"
+                        },
+                        "ui": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "protocol": {
+                      "description": "`graphersal/<major version of the HTTP API>`: `graphersal/1` = `/api/v1`.",
+                      "type": "string"
+                    },
+                    "readOnly": {
+                      "description": "Writes are refused for this request: the server is read-only (`--read-only`, a Store the process may not write, the host's runtime read-only toggle on) or the host marked the request read-only (`Request::mark_read_only`).",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "JSON answer."
+          },
+          "401": {
+            "$ref": "#/components/responses/AccessUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/AccessNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AccessConflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccessLoading"
+          }
+        },
+        "summary": "Server info",
+        "tags": [
+          "Server"
+        ],
+        "x-graphersal-access": "read"
+      }
+    },
+    "/db/{db}/api/v1/queries": {
+      "get": {
+        "description": "The saved queries with their params, status, writes and effects. Needs a read grant.",
+        "operationId": "getApiV1Queries",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Db"
+          },
+          {
+            "description": "Only this folder and below.",
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "JSON answer."
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/AccessUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/AccessNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AccessConflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccessLoading"
+          }
+        },
+        "summary": "Saved queries",
+        "tags": [
+          "Catalog"
+        ],
+        "x-graphersal-access": "read"
+      }
+    },
+    "/db/{db}/api/v1/queries/define": {
+      "post": {
+        "description": "`{ok: true, query}` or `{ok: false, errors}` (always 200); `replaces` renames in the same commit. **Writes:** needs a write grant; a read grant answers `409`.",
+        "operationId": "postApiV1QueriesDefine",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Db"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "body": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "folder": {
+                    "type": "string"
+                  },
+                  "language": {
+                    "enum": [
+                      "rhai",
+                      "gql"
+                    ],
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "params": {
+                    "type": "array"
+                  },
+                  "replaces": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "body"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "JSON answer."
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/AccessUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/AccessNotFound"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "graphersal-server: the database is not loaded (code `7503`, `7504`, `7505`; `details.state`), or the caller has only a read grant (`the graph is served read-only: writes are refused`; ask for write access), or the database is read-only. Or, from the database's engine: A request the host marked read-only (`Request::mark_read_only`, EXPERIMENTAL): every route that writes is refused before anything runs, with `the graph is served read-only: writes are refused. This request has read access only: ask for write access to change the data.` (`READ_ONLY_HEADLINE`, `READ_ONLY_REQUEST_HELP`)."
+          },
+          "503": {
+            "$ref": "#/components/responses/AccessLoading"
+          }
+        },
+        "summary": "Define a saved query",
+        "tags": [
+          "Catalog"
+        ],
+        "x-graphersal-access": "write"
+      }
+    },
+    "/db/{db}/api/v1/queries/drop": {
+      "post": {
+        "description": "`{dropped}`. **Writes:** needs a write grant; a read grant answers `409`.",
+        "operationId": "postApiV1QueriesDrop",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Db"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "JSON answer."
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/AccessUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/AccessNotFound"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "graphersal-server: the database is not loaded (code `7503`, `7504`, `7505`; `details.state`), or the caller has only a read grant (`the graph is served read-only: writes are refused`; ask for write access), or the database is read-only. Or, from the database's engine: A request the host marked read-only (`Request::mark_read_only`, EXPERIMENTAL): every route that writes is refused before anything runs, with `the graph is served read-only: writes are refused. This request has read access only: ask for write access to change the data.` (`READ_ONLY_HEADLINE`, `READ_ONLY_REQUEST_HELP`)."
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccessLoading"
+          }
+        },
+        "summary": "Drop a saved query",
+        "tags": [
+          "Catalog"
+        ],
+        "x-graphersal-access": "write"
+      }
+    },
+    "/db/{db}/api/v1/queries/get": {
+      "get": {
+        "description": "One saved query with its body, dialect and meta; `null` when there is none. Needs a read grant.",
+        "operationId": "getApiV1QueriesGet",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Db"
+          },
+          {
+            "description": "The query's name.",
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "JSON answer."
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/AccessUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/AccessNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AccessConflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccessLoading"
+          }
+        },
+        "summary": "One saved query",
+        "tags": [
+          "Catalog"
+        ],
+        "x-graphersal-access": "read"
+      }
+    },
+    "/db/{db}/api/v1/query": {
+      "post": {
+        "description": "One run of the saved query `name` with the named arguments `params` (an object; absent or null: none), as ONE unit like `POST /api/v1/execute` but without the display: `{ok: true, results, mutated, changes}` (`results`: every result as JSON, never cut; `changes`: `{data, schema, definitions}`) or `{ok: false, error: {message, help?, ...}, mutated, changes}` with status 200 (an unknown query, a parameter its schema refuses, a write the authorizer denies). The server binds no parameter: the caller passes every one. The playground profile API's `query(name, params)` calls it. A full server runs any saved query under the playground's authorizer; a server in allow-list mode (`GET /api/v1/info` `apiMode: \"allow-list\"`, EXPERIMENTAL) runs only the saved queries its host selected, under the host's access policy, and answers 403 `the saved query \"<name>\" is not offered by this server` for any other name (an unknown one included). On a request the host marked read-only (`Request::mark_read_only`, EXPERIMENTAL) it runs under the reading authorizer: a saved query that would write fails with a permission error and changes nothing. The failure is `{ok: false, error}` with status 200.\n\n**Profiling.** `POST /api/v1/query` takes no `options` and answers no profile. To profile a saved query, read its text (`GET /api/v1/queries/get?name=<name>`) and run that text with `options.profile`: a Gremlin (Rhai) body through `POST /api/v1/execute` (its parameters bound as `let` statements first), a GQL body through `POST /api/v1/gql` with the same `params`. **Query:** a read grant runs it under the reading authorizer (a write fails and changes nothing); a write grant may write.",
+        "operationId": "postApiV1Query",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Db"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "name": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "params": {
+                    "description": "The named arguments (parameter name -> value).",
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "runId": {
+                    "description": "The page's own id of this run: `POST /api/v1/cancel` with it cancels exactly this run.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "JSON answer."
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/AccessUnauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Allow-list mode: a saved query the server does not offer."
+          },
+          "404": {
+            "$ref": "#/components/responses/AccessNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AccessConflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccessLoading"
+          }
+        },
+        "summary": "Run a saved query",
+        "tags": [
+          "Queries"
+        ],
+        "x-graphersal-access": "query"
+      }
+    },
+    "/db/{db}/api/v1/schema/infer": {
+      "get": {
+        "description": "A schema inferred from the data (nothing stored). Needs a read grant.",
+        "operationId": "getApiV1SchemaInfer",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Db"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "JSON answer."
+          },
+          "401": {
+            "$ref": "#/components/responses/AccessUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/AccessNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AccessConflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccessLoading"
+          }
+        },
+        "summary": "Infer a schema",
+        "tags": [
+          "Schema"
+        ],
+        "x-graphersal-access": "read"
+      }
+    },
+    "/db/{db}/api/v1/schema/patch": {
+      "post": {
+        "description": "Applies a JSON Merge Patch (RFC 7396) to the stored schema. **Writes:** needs a write grant; a read grant answers `409`.",
+        "operationId": "postApiV1SchemaPatch",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Db"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "description": "A JSON Merge Patch.",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "JSON answer."
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/AccessUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/AccessNotFound"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "graphersal-server: the database is not loaded (code `7503`, `7504`, `7505`; `details.state`), or the caller has only a read grant (`the graph is served read-only: writes are refused`; ask for write access), or the database is read-only. Or, from the database's engine: A request the host marked read-only (`Request::mark_read_only`, EXPERIMENTAL): every route that writes is refused before anything runs, with `the graph is served read-only: writes are refused. This request has read access only: ask for write access to change the data.` (`READ_ONLY_HEADLINE`, `READ_ONLY_REQUEST_HELP`)."
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccessLoading"
+          }
+        },
+        "summary": "Patch the schema",
+        "tags": [
+          "Schema"
+        ],
+        "x-graphersal-access": "write"
+      }
+    },
+    "/db/{db}/api/v1/schema/set": {
+      "post": {
+        "description": "Stores the schema, validated against the data (422 with the violations). **Writes:** needs a write grant; a read grant answers `409`.",
+        "operationId": "postApiV1SchemaSet",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Db"
+          },
+          {
+            "description": "Replaces the schema's mode.",
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "enum": [
+                "open",
+                "closed",
+                "none"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "description": "A schema.",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "JSON answer."
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/AccessUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/AccessNotFound"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "graphersal-server: the database is not loaded (code `7503`, `7504`, `7505`; `details.state`), or the caller has only a read grant (`the graph is served read-only: writes are refused`; ask for write access), or the database is read-only. Or, from the database's engine: A request the host marked read-only (`Request::mark_read_only`, EXPERIMENTAL): every route that writes is refused before anything runs, with `the graph is served read-only: writes are refused. This request has read access only: ask for write access to change the data.` (`READ_ONLY_HEADLINE`, `READ_ONLY_REQUEST_HELP`)."
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccessLoading"
+          }
+        },
+        "summary": "Store a schema",
+        "tags": [
+          "Schema"
+        ],
+        "x-graphersal-access": "write"
+      }
+    },
+    "/db/{db}/api/v1/schema/stored": {
+      "get": {
+        "description": "The stored schema (`null` without one). Needs a read grant.",
+        "operationId": "getApiV1SchemaStored",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Db"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "JSON answer."
+          },
+          "401": {
+            "$ref": "#/components/responses/AccessUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/AccessNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AccessConflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccessLoading"
+          }
+        },
+        "summary": "Stored schema",
+        "tags": [
+          "Schema"
+        ],
+        "x-graphersal-access": "read"
+      }
+    },
+    "/db/{db}/api/v1/schema/validate": {
+      "post": {
+        "description": "Validates a schema against the data; changes nothing. Needs a read grant.",
+        "operationId": "postApiV1SchemaValidate",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Db"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "JSON answer."
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/AccessUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/AccessNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AccessConflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          },
+          "503": {
+            "$ref": "#/components/responses/AccessLoading"
+          }
+        },
+        "summary": "Validate a schema",
+        "tags": [
+          "Schema"
+        ],
+        "x-graphersal-access": "read"
+      }
+    },
+    "/healthz": {
+      "get": {
+        "description": "Always `200 {\"status\": \"ok\"}` while the process answers. No `Host`/`Origin` check (a probe names the pod IP), no credentials.",
+        "operationId": "getHealthz",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Alive."
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Liveness probe",
+        "tags": [
+          "probes"
+        ],
+        "x-graphersal-access": "probe"
+      }
+    },
+    "/readyz": {
+      "get": {
+        "description": "`200 {\"status\": \"ready\"}` once the server serves requests, `503 {\"status\": \"loading\" | \"stopping\"}` before and while it stops. No `Host`/`Origin` check, no credentials.",
+        "operationId": "getReadyz",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "const": "ready"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Ready."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "loading",
+                        "stopping"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Loading or stopping."
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Readiness probe",
+        "tags": [
+          "probes"
+        ],
+        "x-graphersal-access": "probe"
+      }
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "sessionCookie": []
+    },
+    {}
+  ],
+  "servers": [
+    {
+      "description": "the graphersal-server",
+      "url": "{base}",
+      "variables": {
+        "base": {
+          "default": "http://127.0.0.1:8484",
+          "description": "The server's URL: scheme, host and port, no trailing `/`."
+        }
+      }
+    }
+  ],
+  "tags": [
+    {
+      "name": "Catalog"
+    },
+    {
+      "name": "Graph"
+    },
+    {
+      "name": "Queries"
+    },
+    {
+      "name": "Schema"
+    },
+    {
+      "name": "Server"
+    },
+    {
+      "description": "Liveness and readiness (no credentials, no Host check).",
+      "name": "probes"
+    },
+    {
+      "description": "Login, logout, the caller and its databases.",
+      "name": "session"
+    }
+  ]
+}

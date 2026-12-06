@@ -59,7 +59,15 @@ API) is versioned in its path:
 
 A compatibility check compares the public description with the snapshot of the last release
 on every test run and lists breaks, retirements and new deprecations for the release review
-([At a release](#at-a-release)).
+([At a release](#at-a-release)). The check of the static client description `client.json`
+([HTTP Clients and OpenAPI](guide/http_clients.md#clientjson-for-generated-clients)) is stricter:
+it **fails** `cargo test` on any break against the snapshot `openapi-released/client.json` (an
+operation, response field, request field or enum value removed or changed, a new required
+parameter or field, a changed type; an error code removed or with a changed status, retryable
+flag or title). A deliberate break is listed with its reason in
+`crates/graphersal-server/openapi/client-allowed-breaks.json` (exact text of the report line),
+which is emptied at each release; until a release has shipped `client.json` (0.5.0 is the first),
+the snapshot is the first generated file and the baseline.
 
 ### Each database's API (`/db/<name>/...`)
 
@@ -180,5 +188,15 @@ The maintainer's steps for the HTTP API, before a release is tagged:
    GRAPHERSAL_SERVER_UPDATE_OPENAPI_SNAPSHOT=1 cargo test openapi_compat
    ```
 
-   It copies `openapi/server.json` into `openapi-released/server.json` with `info.version` set
-   to the crate's version.
+   It copies `openapi/server.json` and `openapi/client.json` into `openapi-released/` with
+   `info.version` set to the crate's version.
+4. `client.json` is regenerated and its snapshot refreshed together with the other one (the
+   command in step 3 copies `openapi/client.json` too). Before: `cargo test client_json` passes
+   (the file is current: `GRAPHERSAL_SERVER_UPDATE_CLIENT_SPEC=1 cargo test
+   client_json_is_generated_and_current` rewrites it; no break against the old snapshot: every
+   allowed break in `client-allowed-breaks.json` is in the release notes, then empty that file).
+5. **The engine's minor moves only in a server minor release.** A server patch release never
+   changes the minor of the pinned Graphersal version: a test
+   (`the_engine_minor_moves_only_in_a_server_minor`) compares this crate's `major.minor` with
+   the snapshot's `info.version` and the engine's `major.minor` with the snapshot's
+   `x-graphersal-engine-version`, and fails a patch release that moved the engine's minor.

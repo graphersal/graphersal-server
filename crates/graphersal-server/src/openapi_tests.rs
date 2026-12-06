@@ -59,10 +59,18 @@ pub(crate) fn check_structure(spec: &Value, what: &str) {
     assert!(!servers.is_empty(), "{what}: servers");
     for server in servers {
         let url = server["url"].as_str().expect("servers[].url");
-        assert!(
-            url.starts_with("http://") || url.starts_with("https://"),
-            "{what}: {url}"
-        );
+        // A server variable (`client.json`: `{base}`) must be declared with a default.
+        let variable = url.strip_prefix('{').and_then(|v| v.strip_suffix('}'));
+        match variable {
+            Some(name) => assert!(
+                server["variables"][name]["default"].is_string(),
+                "{what}: server variable {name} has no default"
+            ),
+            None => assert!(
+                url.starts_with("http://") || url.starts_with("https://"),
+                "{what}: {url}"
+            ),
+        }
         assert!(!url.ends_with('/'), "{what}: {url}");
     }
     let schemes = &spec["components"]["securitySchemes"];

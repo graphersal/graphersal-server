@@ -3535,6 +3535,56 @@ fn get_at(fx: &Fixture, who: Who<'_>, url: &str, host: &str) -> Response {
 }
 
 #[test]
+fn the_client_description_is_public_static_and_the_release_file() {
+    let fx = fixture_with(
+        "openapi-client",
+        vec!["db.example.com".to_string()],
+        Modes::default(),
+    );
+    let text = crate::openapi::client_spec_text();
+    for who in [
+        Who::Anonymous,
+        Who::Bearer("not-a-token"),
+        Who::Bearer(&fx.bob),
+    ] {
+        let answer = get(&fx, who, "/openapi-client.json");
+        assert_eq!(answer.status(), 200);
+        // The same bytes for everyone, whatever the Host (no per-request `servers`).
+        assert_eq!(answer.body(), text.as_bytes());
+    }
+    assert_eq!(
+        get_at(
+            &fx,
+            Who::Anonymous,
+            "/openapi-client.json",
+            "db.example.com"
+        )
+        .body(),
+        text.as_bytes()
+    );
+    let spec: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(spec["info"]["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(spec["servers"][0]["url"], "{base}");
+    assert_eq!(
+        get_at(&fx, Who::Anonymous, "/openapi-client.json", "evil.example").status(),
+        403,
+        "the Host check runs first"
+    );
+    assert_eq!(
+        send(
+            &fx,
+            Who::Anonymous,
+            Method::Post,
+            "/openapi-client.json",
+            None,
+            &[]
+        )
+        .status(),
+        405
+    );
+}
+
+#[test]
 fn the_server_description_is_public_and_names_the_request_url() {
     let fx = fixture_with(
         "openapi-server",
