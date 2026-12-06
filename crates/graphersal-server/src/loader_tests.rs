@@ -213,7 +213,7 @@ fn a_layer_and_its_base_share_one_layer_base() {
     assert_eq!(vertices(&base), 6);
     assert!(matches!(
         loader.set_read_only("base", false),
-        Err(ServerError::Refused { .. })
+        Err(ServerError::ReadOnly { .. })
     ));
     drop((l1, base));
 

@@ -12,11 +12,11 @@
 //! | a database's settings | `databases/<name>/database.toml` | every entry (`revision`; `GET databases/<name>` also `ETag`) | `PUT databases/<name>/read-only`, `PUT databases/<name>/auto-load` |
 //! | the server settings | `server.toml` | `GET config` (`revision`, `ETag`) | `PUT config` (round 4 B-SETTINGS, [`crate::server_settings`]) |
 //!
-//! A change MAY name the revision it was based on: the JSON body's `revision`, else the
-//! `If-Match` header (`"<rev>"`, `W/"<rev>"` or the bare value; `*` = no check). The check
-//! runs under the same lock as the change (`crate::registry`, `crate::access`), right before
-//! it: another revision refuses it with [`ServerError::Conflict`] (`409 {"error", "help":
-//! "changed by someone else: reload", "revision": <current>}`), nothing changed. A change
+//! A change MAY name the revision it was based on in the `If-Match` header (`"<rev>"`,
+//! `W/"<rev>"` or the bare value; `*` = no check). The check runs under the same lock as the
+//! change (`crate::registry`, `crate::access`), right before it: another revision refuses it
+//! with [`ServerError::Conflict`] (`412`, code 5009, help "changed by someone else: reload",
+//! `details.revision`: the current one), nothing changed. A change
 //! WITHOUT a revision is applied as before (the console, scripts and older clients: they act
 //! on the current state).
 

@@ -153,14 +153,16 @@ pub(super) fn default_refusal(entry: &DatabaseEntry, doing: &str) -> Result<(), 
         return Err(layer_refusal(&entry.name));
     }
     if config.role == DatabaseRole::Base {
-        return Err(refuse(
+        return Err(ServerError::read_only(
+            &entry.name,
             "it is a base: frozen for good, its models and their default cannot change",
         ));
     }
     if config.read_only {
-        return Err(refuse(&format!(
-            "it is read-only: turn read-only off first, {doing}, then turn it on again"
-        )));
+        return Err(ServerError::read_only(
+            &entry.name,
+            format!("it is read-only: turn read-only off first, {doing}, then turn it on again"),
+        ));
     }
     Ok(())
 }

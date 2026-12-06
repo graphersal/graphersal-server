@@ -172,16 +172,29 @@ engine's version as `info.x-graphersal-engine-version`).
 
 ## Errors
 
-An error answer is JSON `{"error": "<sentence>", "help": "<what to do>"?}` with a 4xx or 5xx
-status:
+An error the server makes is a problem document of RFC 9457 (`Content-Type:
+application/problem+json`) with a 4xx or 5xx status:
 
-- `400` an invalid body, name, query or schema; `401` no or wrong credentials (`{"error",
-  "login": "/"}`, `WWW-Authenticate: Bearer`); `403` a refused `Host`/`Origin`, a path outside
+```json
+{"type": "https://server.graphersal.dev/docs/reference/errors.html#7503",
+ "title": "Database not loaded", "status": 409,
+ "detail": "database 'acme' is not loaded",
+ "code": 7503, "retryable": false,
+ "help": "load it: POST /api/v1/admin/databases/acme/load",
+ "details": {"name": "acme", "state": "unloaded"}}
+```
+
+Branch on `code` (every code: [Error Codes](../reference/errors.md)); show `detail` and
+`help`; retry only when `retryable` is `true` (after `Retry-After`). Answers of a database's own
+API below `/db/<name>/` are the engine's and keep their own form.
+
+- `400` an invalid body, name, query or schema (an unknown body field: code `0004`); `401` no or
+  wrong credentials (`details.login: "/"`, `WWW-Authenticate: Bearer`); `403` a refused `Host`/`Origin`, a path outside
   the backup root, or the principal `everyone` asking for a server backup or a shutdown; `404`
   unknown (or not granted); `405` method not allowed; `409` a rule refuses it (not loaded,
-  read-only, name taken, a stale revision, ...); `413` too large; `415` an unknown upload
+  read-only, name taken, ...); `412` a stale `If-Match`; `413` too large; `415` an unknown upload
   format; `422` the engine refuses (a database route); `500` a Store or file operation failed;
-  `503` starting or stopping (`Retry-After: 1`) or MCP switched off.
+  `503` starting or stopping, or a database loading (`Retry-After: 1`), or MCP switched off.
 - A database's form-like operations (`*/define`, `*/create`, `element/*`) answer `200 {"ok":
   false, "errors": [{"field", "message", "help"?}]}` for refused input, and a failing script
   is `200` with `execution.error`: check `ok` / `execution.error`, not only the status.
@@ -190,15 +203,18 @@ status:
 
 Shared objects carry a `revision` (users and grants, aliases, each database's settings, the MCP
 settings): `GET` answers it in the body and as `ETag`. A change may name the revision it is
-based on, in the body's `revision` field or as `If-Match: "<revision>"` (the body wins). When
-someone else changed the object since, the change is refused and nothing changes:
+based on as `If-Match: "<revision>"`. When someone else changed the object since, the change
+is refused with `412` and nothing changes:
 
 ```json
-409 {"error": "... changed by someone else since you read them (now revision 3f9c0a17d2b84e61); nothing was changed",
-     "help": "changed by someone else: reload", "revision": "3f9c0a17d2b84e61"}
+{"type": "https://server.graphersal.dev/docs/reference/errors.html#5009",
+ "title": "Revision mismatch", "status": 412,
+ "detail": "... changed by someone else since you read them (now revision 3f9c0a17d2b84e61); nothing was changed",
+ "code": 5009, "retryable": false,
+ "help": "changed by someone else: reload", "details": {"revision": "3f9c0a17d2b84e61"}}
 ```
 
-Read the object again, then repeat the change with the new revision. Without a revision a
+Read the object again, then repeat the change with the new revision. Without `If-Match` a
 change is applied to the current state. The server's description marks these operations with
-the `If-Match` parameter and a `409` (`RevisionConflict`). Details:
+the `If-Match` parameter and a `412` (`RevisionMismatch`). Details:
 [Admin API](../reference/admin_api.md#revisions-concurrent-changes).

@@ -53,14 +53,14 @@ graphersal-server mcp expose-new on --dir DIR          # offer NEW databases and
 
 The server keeps them in `mcp.toml` of the server directory ([Configuration Reference](../reference/configuration.md#mcptoml)):
 
-- **MCP off** (whole server): `/mcp` and every `/db/<name>/mcp` answer `503 {"error": "MCP is
-  switched off on this server", "help"}` at once. Open MCP sessions are kept, not ended: their
+- **MCP off** (whole server): `/mcp` and every `/db/<name>/mcp` answer `503` (code `7508`,
+  `MCP is switched off on this server`, with help) at once. Open MCP sessions are kept, not ended: their
   requests are refused while it is off and go on (same session id, same selection) when it is on
   again. `server.toml [mcp] enabled = false` stays the hard switch: then no endpoint exists and
   the runtime switch cannot turn it on (restart after changing `server.toml`).
 - **A database or alias hidden** (`exposed = false`): `list_graphs` does not list it, `use_graph`
-  and `"graph"` answer as for an unknown name, `/db/<name>/mcp` answers `404 {"error": "MCP is
-  switched off for '<name>'", "help"}`. The HTTP API and the playground are not affected.
+  and `"graph"` answer as for an unknown name, `/db/<name>/mcp` answers `404` (code `7509`, `MCP
+  is switched off for '<name>'`, with help). The HTTP API and the playground are not affected.
 - **MCP read-only** (`read_only = true`): MCP sessions only read the database, whatever their
   grant: the reading profile, `list_graphs` shows `readOnly: true`, a write tool is refused. The
   HTTP API still follows the grant. The effective level of an MCP request is the least of the

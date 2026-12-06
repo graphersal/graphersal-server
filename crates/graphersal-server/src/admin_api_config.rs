@@ -6,7 +6,7 @@
 //! | Method | Path | Body | Answer |
 //! |---|---|---|---|
 //! | GET | `config` | | `200` the settings (below; `ETag` = `revision`) |
-//! | PUT | `config` | `{"set": {key: value \| null}, "revision"?}` | `200` the settings + `"changed": [key...]`, `"applied": [key...]`, `"rewritten": bool` |
+//! | PUT | `config` | `{"set": {key: value \| null}}` | `200` the settings + `"changed": [key...]`, `"applied": [key...]`, `"rewritten": bool` |
 //!
 //! The settings: `path` (the file), `revision` (of its text), `running` (`true` when a running
 //! server answered; offline the console reads the file), `restart_pending` (the keys whose
@@ -23,13 +23,15 @@
 //! number, a text, `memory_limit` a number or `"auto"`/`"none"`, `allowed_hosts` a list of
 //! names) or back to its default with `null`; ONE write of `server.toml` (atomic, its comments
 //! kept where the line patch can; `rewritten` says when they could not be), based on
-//! `revision` (else `If-Match`; a stale one is `409` with the current `revision`), checked by
+//! `If-Match` (a stale one is `412` with the current revision in `details.revision`), checked by
 //! the same parser as at start, audited key by key. `changed`: the keys whose value changed;
 //! `applied`: the keys the running server applied at once. Errors: `400` (an empty or unknown
-//! change, a refused value: the parser's words), `409` (stale revision), `500` (the file cannot
+//! change, a refused value: the parser's words), `412` (stale `If-Match`), `500` (the file cannot
 //! be read or written).
 
-use graphersal_serve::{HttpError, Method, Request, Response};
+use graphersal_serve::{Method, Request, Response};
+
+use crate::problem::{Problem, codes};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -44,8 +46,6 @@ use crate::server_settings::toml_of_json;
 struct ChangeBody {
     #[serde(default)]
     set: Option<Map<String, Value>>,
-    #[serde(default)]
-    revision: Option<String>,
 }
 
 /// Answers `method config`; `None` when the path is not this route.
@@ -54,8 +54,8 @@ pub(super) fn route(
     method: &Method,
     segments: &[&str],
     request: &mut Request<'_>,
-    expecting: &dyn Fn(Option<String>) -> Admin,
-) -> Option<Result<Response, HttpError>> {
+    expecting: &dyn Fn() -> Admin,
+) -> Option<Result<Response, Problem>> {
     let ["config"] = segments else {
         return None;
     };
@@ -65,9 +65,9 @@ pub(super) fn route(
             Err(err) => error_answer(&err, None),
         }),
         Method::Put => change(admin, request, expecting),
-        _ => Err(HttpError::new(
-            405,
-            format!("method {method} is not allowed on /api/admin/config"),
+        _ => Err(Problem::new(
+            codes::METHOD_NOT_ALLOWED,
+            format!("method {method} is not allowed on /api/v1/admin/config"),
         )),
     })
 }
@@ -86,14 +86,15 @@ fn view(admin: &Admin) -> Result<Value, ServerError> {
 fn change(
     admin: &Admin,
     request: &mut Request<'_>,
-    expecting: &dyn Fn(Option<String>) -> Admin,
-) -> Result<Response, HttpError> {
+    expecting: &dyn Fn() -> Admin,
+) -> Result<Response, Problem> {
     let body: ChangeBody = body_of(request)?;
     let set = body.set.unwrap_or_default();
     if set.is_empty() {
-        return Err(HttpError::bad_request(
+        return Err(Problem::new(
+            codes::INVALID_REQUEST_BODY,
             "send \"set\": {key: value | null} with at least one key of server.toml (GET \
-             /api/admin/config lists them)",
+             /api/v1/admin/config lists them)",
         ));
     }
     let mut changes = Vec::new();
@@ -103,7 +104,7 @@ fn change(
             Err(err) => return Ok(error_answer(&err, None)),
         }
     }
-    let result = expecting(body.revision)
+    let result = expecting()
         .change_server_settings(&changes)
         .and_then(|(edited, applied)| {
             let mut out = view(admin)?;

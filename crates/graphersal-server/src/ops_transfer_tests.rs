@@ -285,7 +285,7 @@ fn restore_over_the_same_name_needs_it_unloaded() {
     add_served(&loader, "acme");
     add_served(&loader, "acme");
     let err = admin.restore("acme", &backup.backup, None).unwrap_err();
-    assert!(matches!(err, ServerError::Refused { .. }), "{err}");
+    assert!(matches!(err, ServerError::Busy { .. }), "{err}");
     assert!(err.to_string().contains("unload it first"), "{err}");
     assert_eq!(served_count(&loader, "acme"), 3);
     assert!(loader.unload("acme").unwrap());
@@ -610,7 +610,7 @@ fn backup_restore_and_export_over_http() {
         refused["help"]
             .as_str()
             .unwrap()
-            .contains("POST /api/admin/databases/acme/unload"),
+            .contains("POST /api/v1/admin/databases/acme/unload"),
         "{refused}"
     );
     let (status, entry) = call(
@@ -672,7 +672,7 @@ fn backup_restore_and_export_over_http() {
     let answer = download(address, "/api/admin/databases/acme/export?x=1", &file);
     assert_eq!(answer.status, 400);
     assert!(
-        answer.error["error"]
+        answer.error["detail"]
             .as_str()
             .unwrap()
             .contains("unknown parameter")

@@ -146,7 +146,7 @@ fn an_import_with_role_base_makes_a_base_that_layers_see() {
     // A base refuses to become writable.
     assert!(matches!(
         admin.set_read_only("prod", false),
-        Err(ServerError::Refused { .. })
+        Err(ServerError::ReadOnly { .. })
     ));
 
     a_layer_sees_the_base(&dir, "prod", "l1");
@@ -307,7 +307,7 @@ fn a_promoted_database_is_a_base_that_layers_see() {
     )
     .unwrap();
     let err = admin.promote("acme").unwrap_err();
-    assert!(matches!(err, ServerError::Refused { .. }), "{err}");
+    assert!(matches!(err, ServerError::Busy { .. }), "{err}");
     assert!(err.to_string().contains("unload it first"), "{err}");
     assert!(loader.unload("acme").unwrap());
     let entry = admin.promote("acme").expect("promoted");
@@ -319,7 +319,7 @@ fn a_promoted_database_is_a_base_that_layers_see() {
     assert!(err.to_string().contains("a base already"), "{err}");
     assert!(matches!(
         admin.set_read_only("acme", false),
-        Err(ServerError::Refused { .. })
+        Err(ServerError::ReadOnly { .. })
     ));
     loader.shutdown().unwrap();
     drop(admin);
@@ -568,7 +568,7 @@ fn bases_by_import_and_by_promotion_over_http() {
     assert_eq!(status, 409, "{answer}");
     let help = answer["help"].as_str().unwrap_or_default();
     assert!(
-        help.contains("POST /api/admin/databases/acme/unload"),
+        help.contains("POST /api/v1/admin/databases/acme/unload"),
         "{answer}"
     );
     let (status, _) = call(address, "POST", "/api/admin/databases/acme/unload", None);

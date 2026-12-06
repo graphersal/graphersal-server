@@ -14,8 +14,8 @@
 //! | POST | `databases/<name>/reset-layer` | `{"confirm": true}` | `200` entry + `"base"`, `"discarded"` (`{"added", "modified", "removed"}`, each `{"vertices", "edges"}`), `"schema_reset"`, `"definitions_reset"`, `"jobs_kept"`, `"in_place"`: a layer's changes discarded in one commit of its own Store ([`crate::ops::Admin::reset_layer`]); `400` without the confirmation, `409` for a plain, base or failed database |
 //! | PUT | `databases/<name>/default-model` | `{"model": "<repo>" \| null}` | `200` entry + `"default_model"`, `"previous_default_model"`, `"changed"` (`false`: it was the default already), `"loaded"` (a loaded database's next queries use it at once), `"models"` (the repositories its Store holds): the default embedding model of a plain database, one commit of its Store ([`crate::ops::Admin::set_default_model`]); `400` a model it does not hold, `409` a layer, base, read-only database or one being loaded |
 //! | POST | `databases/<name>/models` | `{"repo", "default"?: bool}` | `200` entry + `"model"`, `"attached"` (`false`: its Store held it already), `"default_changed"`, `"changed"` (either), `"default_model"`, `"loaded"` (a loaded database's open Store took it: its next queries can use it), `"models"`, `"warnings"`: an embedding model of the shared models added to a plain database's Store, optionally made its default ([`crate::ops::Admin::attach_model`]); `404` a repository the shared models lack (the help names those they hold), `409` a layer, base, read-only database or one being loaded |
-//! | PUT | `databases/<name>/read-only` | `{"read_only": bool, "revision"?}` | `200` entry |
-//! | PUT | `databases/<name>/auto-load` | `{"auto_load": bool, "revision"?}` | `200` entry |
+//! | PUT | `databases/<name>/read-only` | `{"read_only": bool}` | `200` entry |
+//! | PUT | `databases/<name>/auto-load` | `{"auto_load": bool}` | `200` entry |
 //! | POST | `databases/<name>/backup` | | `201` backup |
 //! | GET | `databases/<name>/backups` | | `200 {"database", "backups": [backup...]}` (also for a deleted database's name) |
 //! | POST | `databases/<name>/restore` | `{"backup", "name"?, "mcp"?}` | `201` entry + `"restored_from": {"database", "backup"}`, `"replaced"`, `"trash"?` |
@@ -35,16 +35,16 @@
 //! | GET | `databases/<name>/runs` | | `200 {"database", "loaded", "runs": [run...], "text_head_chars"}` |
 //! | POST | `databases/<name>/runs/cancel` | `{"id"}` | `200 {"database", "id", "cancelled": bool}` (`false`: no such run now) |
 //! | GET | `aliases` | | `200 {"aliases": {alias: database}, "revision"}` (+ `ETag`) |
-//! | PUT | `aliases/<alias>` | `{"target", "mcp"?, "revision"?}` | `200 {"alias", "target", "mcp_exposed"}` |
+//! | PUT | `aliases/<alias>` | `{"target", "mcp"?}` | `200 {"alias", "target", "mcp_exposed"}` |
 //! | DELETE | `aliases/<alias>` | | `200 {"alias", "removed": true, "grants_removed"}` (its grants go with it) |
-//! | POST | `aliases/<alias>/rename` | `{"name", "revision"?}` | `200 {"alias", "renamed_from", "target", "mcp_sessions_moved", "grants_moved"}` |
+//! | POST | `aliases/<alias>/rename` | `{"name"}` | `200 {"alias", "renamed_from", "target", "mcp_sessions_moved", "grants_moved"}` |
 //! | GET, POST, PUT, DELETE | `users...`, `grants...` | | the users and grants of `access.toml` (the `admin_api_users.rs` table) |
 //! | GET, PUT | `mcp`, `mcp/databases/<name>` | | the MCP switches of `mcp.toml` and the usage statistics (the `admin_api_mcp.rs` table) |
-//! | GET, PUT | `config` | `{"set": {key: value \| null}, "revision"?}` | every key of `server.toml` and its change at runtime (the `admin_api_config.rs` table) |
+//! | GET, PUT | `config` | `{"set": {key: value \| null}}` | every key of `server.toml` and its change at runtime (the `admin_api_config.rs` table) |
 //! | POST | `databases/<name>/verify`, `verify` | | verify one database's Store, or every database's (the `admin_api_damage.rs` table) |
 //! | POST | `databases/<name>/repair`, `databases/<name>/swap` | `{"name"?}`, `{"with", "confirm"}` | repair into a new database; let one database take another's name (the `admin_api_damage.rs` table) |
 //! | GET | `recovery` | | `200 {"unclean_shutdown"}`: the last unclean shutdown and its check |
-//! | GET, PUT | `databases/<name>/settings` | `{"description"?, "read_only"?, "auto_load"?, "limits"?: {key: n \| null}, "revision"?}` | everything about one database, and the change of its editable settings (the `admin_api_settings.rs` table) |
+//! | GET, PUT | `databases/<name>/settings` | `{"description"?, "read_only"?, "auto_load"?, "limits"?: {key: n \| null}}` | everything about one database, and the change of its editable settings (the `admin_api_settings.rs` table) |
 //!
 //! MCP exposure of new names (round 4 B-MCPDEF; [`crate::mcp_control`]): a new database
 //! (create, clone, import, a restore into a new name, repair) or a new alias is hidden from
@@ -59,15 +59,17 @@
 //! grant, and the answer then carries `"leftover_grants_removed": n` (absent when none).
 //!
 //! Revisions ([`crate::revision`]): the changes of users and grants, of aliases and of a
-//! database's settings (read-only, auto-load, `settings`) are based on the revision in the body's `revision`, else in
-//! `If-Match` (none: no check); a stale one is `409 {"error", "help": "changed by someone else:
-//! reload", "revision": <current>}`, nothing changed.
+//! database's settings (read-only, auto-load, `settings`) are based on the revision in
+//! `If-Match` (none: no check; a body field `revision` is an unknown field); a stale one is
+//! `412` (code 5009, help "changed by someone else: reload", `details.revision`: the current
+//! one), nothing changed.
 //!
-//! The actions take real database names (not aliases). Errors are `{"error", "help"?}` with
-//! `400` (invalid name, body or schema), `404` (no such database, alias or endpoint), `405`,
-//! `409` (a rule refuses it: name taken, loaded, named by an alias, base of layers, offline,
-//! failed database, a stale revision), `413` (body too large), `415` (an import source of no known format),
-//! `500` (a Store or file failed). The repository's
+//! The actions take real database names (not aliases). Errors are problem documents
+//! ([`crate::problem`]) with `400` (invalid name, body or schema), `404` (no such database,
+//! alias or endpoint), `405`, `409` (a rule refuses it: name taken, loaded or busy, read-only
+//! or a base, named by an alias, base of layers, offline, failed database), `412` (a stale
+//! `If-Match`), `413` (body too large), `415` (an import source of no known format), `500` (a
+//! Store or file failed). The repository's
 //! `book/src/reference/admin_api.md` documents the routes for clients.
 //!
 //! A backup: `database`, `backup` (its name, the UTC time with dashes), `file`
@@ -159,7 +161,7 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
-use graphersal_serve::{HttpError, Method, Request, Response};
+use graphersal_serve::{Method, Request, Response};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -171,6 +173,7 @@ use crate::ops::{
     Admin, BackupInfo, CreateSpec, DatabaseRun, ExportSpec, ImportFormat, ImportSource, InboxFile,
     ModelAddSpec, ModelAdded, ModelDownloadSpec, TmpFile,
 };
+use crate::problem::{Problem, body_problem, codes, query_problem};
 use crate::registry::{DatabaseEntry, DbState, Registry};
 
 /// Answers a request below `/api/admin/` (`endpoint` = the path after `/api/admin/`, without
@@ -180,23 +183,21 @@ pub(crate) fn route(
     method: &Method,
     endpoint: &str,
     request: &mut Request<'_>,
-) -> Result<Response, HttpError> {
+) -> Result<Response, Problem> {
     let registry = admin.registry();
     let not_allowed = || {
-        HttpError::new(
-            405,
-            format!("method {method} is not allowed on /api/admin/{endpoint}"),
+        Problem::new(
+            codes::METHOD_NOT_ALLOWED,
+            format!("method {method} is not allowed on /api/v1/admin/{endpoint}"),
         )
     };
     let read = matches!(method, Method::Get | Method::Head);
     let segments: Vec<&str> = endpoint.split('/').collect();
-    // The revision a change is based on (crate::revision): the body's `revision`, else
-    // `If-Match`; none = no check.
+    // The revision a change is based on (crate::revision): `If-Match`; none = no check.
     let if_match = request
         .header("If-Match")
         .and_then(crate::revision::from_if_match);
-    let expecting =
-        |body: Option<String>| admin.clone().expecting(body.or_else(|| if_match.clone()));
+    let expecting = || admin.clone().expecting(if_match.clone());
     if matches!(segments.first(), Some(&("users" | "grants")))
         && let Some(answer) = users::route(admin, method, &segments, request, &expecting)
     {
@@ -246,7 +247,7 @@ pub(crate) fn route(
                         None => answer,
                     }
                 })
-                .ok_or_else(|| HttpError::new(404, format!("no database or alias '{name}'")));
+                .ok_or_else(|| ServerError::NotFound { name: fold(name) }.problem());
         }
         (Method::Delete, ["databases", name]) if !name.is_empty() => admin
             .delete(name)
@@ -313,12 +314,15 @@ pub(crate) fn route(
         (Method::Post, ["databases", name, "reset-layer"]) => {
             let body: ResetLayerBody = body_of(request)?;
             if !body.confirm {
-                return Err(HttpError::bad_request(format!(
-                    "a layer reset discards every change of the layer '{}' over its base (its \
+                return Err(Problem::new(
+                    codes::INVALID_INPUT,
+                    format!(
+                        "a layer reset discards every change of the layer '{}' over its base (its \
                      Store keeps the history: a rollback can go back): confirm it with \
                      \"confirm\": true",
-                    fold(name)
-                )));
+                        fold(name)
+                    ),
+                ));
             }
             admin
                 .reset_layer(name)
@@ -334,7 +338,8 @@ pub(crate) fn route(
                 Value::Null => None,
                 Value::String(repo) if !repo.trim().is_empty() => Some(repo.trim()),
                 _ => {
-                    return Err(HttpError::bad_request(
+                    return Err(Problem::new(
+                        codes::INVALID_REQUEST_BODY,
                         "default-model: \"model\" is a model's repository (owner/name) or null \
                          (no default)",
                     ));
@@ -360,7 +365,7 @@ pub(crate) fn route(
         }
         (Method::Put, ["databases", name, "read-only"]) => {
             let body: ReadOnlyBody = body_of(request)?;
-            expecting(body.revision.clone())
+            expecting()
                 .set_read_only(name, body.read_only)
                 .map(|entry| Response::json(200, &entry_json(&entry, None)))
                 .map_err(|err| {
@@ -370,7 +375,7 @@ pub(crate) fn route(
         }
         (Method::Put, ["databases", name, "auto-load"]) => {
             let body: AutoLoadBody = body_of(request)?;
-            expecting(body.revision.clone())
+            expecting()
                 .set_auto_load(name, body.auto_load)
                 .map(|entry| Response::json(200, &entry_json(&entry, None)))
                 .map_err(|err| (err, None))
@@ -481,7 +486,7 @@ pub(crate) fn route(
                     let help = match &err {
                         ServerError::Refused { .. } => Some(
                             "a database keeps the models it uses: delete those databases first \
-                             (DELETE /api/admin/databases/<name>), or remove the model from their \
+                             (DELETE /api/v1/admin/databases/<name>), or remove the model from their \
                              Stores"
                                 .to_string(),
                         ),
@@ -523,7 +528,7 @@ pub(crate) fn route(
         }
         (Method::Put, ["aliases", alias]) if !alias.is_empty() => {
             let body: AliasBody = body_of(request)?;
-            expecting(body.revision.clone())
+            expecting()
                 .exposing(body.mcp)
                 .alias_set(alias, &body.target)
                 .map(|leftover| {
@@ -538,7 +543,7 @@ pub(crate) fn route(
                     (err, help)
                 })
         }
-        (Method::Delete, ["aliases", alias]) if !alias.is_empty() => expecting(None)
+        (Method::Delete, ["aliases", alias]) if !alias.is_empty() => expecting()
             .alias_remove(alias)
             .map(|grants| {
                 Response::json(
@@ -549,7 +554,7 @@ pub(crate) fn route(
             .map_err(|err| (err, None)),
         (Method::Post, ["aliases", alias, "rename"]) if !alias.is_empty() => {
             let body: RenameBody = body_of(request)?;
-            expecting(body.revision.clone())
+            expecting()
                 .alias_rename(alias, &body.name)
                 .map(|renamed| {
                     Response::json(
@@ -592,9 +597,9 @@ pub(crate) fn route(
         | (_, ["import"])
         | (_, ["imports"]) => return Err(not_allowed()),
         _ => {
-            return Err(HttpError::new(
-                404,
-                format!("unknown admin endpoint /api/admin/{endpoint}"),
+            return Err(Problem::new(
+                codes::UNKNOWN_ENDPOINT,
+                format!("unknown admin endpoint /api/v1/admin/{endpoint}"),
             ));
         }
     };
@@ -624,16 +629,19 @@ pub(crate) fn is_upload(method: &Method, path: &str, content_type: Option<&str>)
 
 /// `POST import {"path" | "inbox", ...}`: a file or directory on the server's machine, or an
 /// entry of the import inbox.
-fn import_path(admin: &Admin, request: &mut Request<'_>) -> Result<Response, HttpError> {
+fn import_path(admin: &Admin, request: &mut Request<'_>) -> Result<Response, Problem> {
     let body: ImportBody = body_of(request)?;
     let path = match (&body.path, &body.inbox) {
         (Some(given), None) => {
             let path = PathBuf::from(given);
             if !path.is_absolute() {
-                return Err(HttpError::bad_request(format!(
-                    "import: the path {given:?} is not absolute (the server resolves it on its \
+                return Err(Problem::new(
+                    codes::INVALID_INPUT,
+                    format!(
+                        "import: the path {given:?} is not absolute (the server resolves it on its \
                      own machine)"
-                )));
+                    ),
+                ));
             }
             path
         }
@@ -642,13 +650,14 @@ fn import_path(admin: &Admin, request: &mut Request<'_>) -> Result<Response, Htt
             Err(err) => {
                 let help = match &err {
                     ServerError::Refused { .. } => None,
-                    _ => Some("GET /api/admin/imports lists the import inbox".to_string()),
+                    _ => Some("GET /api/v1/admin/imports lists the import inbox".to_string()),
                 };
                 return Ok(error_answer(&err, help));
             }
         },
         _ => {
-            return Err(HttpError::bad_request(
+            return Err(Problem::new(
+                codes::INVALID_REQUEST_BODY,
                 "import: name the source with either \"path\" (absolute, on the server's \
                  machine) or \"inbox\" (an entry of imports/), not both",
             ));
@@ -671,7 +680,7 @@ fn import_path(admin: &Admin, request: &mut Request<'_>) -> Result<Response, Htt
 }
 
 /// `POST import?name=...` with the file as the body: streamed into `tmp/`, then imported.
-fn import_upload(admin: &Admin, request: &mut Request<'_>) -> Result<Response, HttpError> {
+fn import_upload(admin: &Admin, request: &mut Request<'_>) -> Result<Response, Problem> {
     let mut params = query_params(
         request.url(),
         "import",
@@ -686,15 +695,18 @@ fn import_upload(admin: &Admin, request: &mut Request<'_>) -> Result<Response, H
         ],
     )?;
     let Some(name) = params.remove("name").filter(|n| !n.is_empty()) else {
-        return Err(HttpError::bad_request(
-            "import: name the new database: POST /api/admin/import?name=<name> with the file \
+        return Err(query_problem(
+            "name",
+            "import: name the new database: POST /api/v1/admin/import?name=<name> with the file \
              as the body",
         ));
     };
     let base = params.remove("base");
     let description = params.remove("description");
-    let format = parse_format(params.remove("format").as_deref())?;
-    let role = parse_role(params.remove("role").as_deref())?;
+    let format = parse_format(params.remove("format").as_deref())
+        .map_err(|problem| query_problem("format", problem.detail()))?;
+    let role = parse_role(params.remove("role").as_deref())
+        .map_err(|problem| query_problem("role", problem.detail()))?;
     let mcp = parse_mcp(params.remove("mcp").as_deref())?;
     let rebase_jobs = parse_flag("rebase_jobs", params.remove("rebase_jobs").as_deref())?;
     let admin = &admin
@@ -739,7 +751,7 @@ fn query_params(
     url: &str,
     what: &str,
     allowed: &[&str],
-) -> Result<BTreeMap<String, String>, HttpError> {
+) -> Result<BTreeMap<String, String>, Problem> {
     let query = url
         .split_once('?')
         .map(|(_, query)| query)
@@ -748,15 +760,15 @@ fn query_params(
     for pair in query.split('&').filter(|p| !p.is_empty()) {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
         let value = query_decode(value)
-            .ok_or_else(|| HttpError::bad_request(format!("{what}: {key}: a broken escape")))?;
+            .ok_or_else(|| query_problem(key, format!("{what}: {key}: a broken escape")))?;
         if !allowed.contains(&key) {
-            return Err(HttpError::bad_request(format!(
-                "{what}: unknown parameter {key:?} ({})",
-                allowed.join(", ")
-            )));
+            return Err(query_problem(
+                key,
+                format!("{what}: unknown parameter {key:?} ({})", allowed.join(", ")),
+            ));
         }
         if out.insert(key.to_string(), value).is_some() {
-            return Err(HttpError::bad_request(format!("{what}: {key} given twice")));
+            return Err(query_problem(key, format!("{what}: {key} given twice")));
         }
     }
     Ok(out)
@@ -769,9 +781,9 @@ fn receive_upload(
     admin: &Admin,
     request: &mut Request<'_>,
     what: &str,
-) -> Result<(TmpFile, u64), HttpError> {
+) -> Result<(TmpFile, u64), Problem> {
     let registry = admin.registry();
-    let server_error = |err: ServerError| HttpError::new(status_of(&err), err.to_string());
+    let server_error = |err: ServerError| err.problem();
     let limit = registry
         .dir()
         .load_config()
@@ -783,62 +795,73 @@ fn receive_upload(
         .write(true)
         .create_new(true)
         .open(upload.path())
-        .map_err(|err| HttpError::new(500, format!("cannot store the upload: {err}")))?;
+        .map_err(|err| {
+            Problem::new(
+                codes::FILE_SYSTEM_ERROR,
+                format!("cannot store the upload: {err}"),
+            )
+        })?;
     let mut out = std::io::BufWriter::new(file);
     let received = request.copy_body_to(&mut out, limit).map_err(|err| {
-        if err.status() == 413 {
-            HttpError::new(
-                413,
-                format!(
-                    "{}; the server's upload limit is [limits] upload_bytes in server.toml",
-                    err.message()
-                ),
-            )
+        let problem = Problem::from(err);
+        if problem.code() == codes::BODY_TOO_LARGE {
+            Problem::new(codes::BODY_TOO_LARGE, problem.detail())
+                .with_help("the server's upload limit is [limits] upload_bytes in server.toml")
         } else {
-            err
+            problem
         }
     })?;
-    let file = out
-        .into_inner()
-        .map_err(|err| HttpError::new(500, format!("cannot store the upload: {err}")))?;
-    file.sync_all()
-        .map_err(|err| HttpError::new(500, format!("cannot store the upload: {err}")))?;
+    let file = out.into_inner().map_err(|err| {
+        Problem::new(
+            codes::FILE_SYSTEM_ERROR,
+            format!("cannot store the upload: {err}"),
+        )
+    })?;
+    file.sync_all().map_err(|err| {
+        Problem::new(
+            codes::FILE_SYSTEM_ERROR,
+            format!("cannot store the upload: {err}"),
+        )
+    })?;
     drop(file);
     if received == 0 {
-        return Err(HttpError::bad_request(format!(
-            "{what}: the body is empty; send the file as the request body"
-        )));
+        return Err(Problem::new(
+            codes::INVALID_REQUEST_BODY,
+            format!("{what}: the body is empty; send the file as the request body"),
+        ));
     }
     Ok((upload, received))
 }
 
 /// The format hint of an import (`400` for an unknown one).
-fn parse_format(hint: Option<&str>) -> Result<Option<ImportFormat>, HttpError> {
+fn parse_format(hint: Option<&str>) -> Result<Option<ImportFormat>, Problem> {
     match hint.filter(|h| !h.is_empty()) {
         None => Ok(None),
         Some(hint) => ImportFormat::parse(hint).map(Some).ok_or_else(|| {
-            HttpError::bad_request(format!(
-                "import: unknown format {hint:?} (snapshot, store, graphson, graphml)"
-            ))
+            Problem::new(
+                codes::INVALID_INPUT,
+                format!("import: unknown format {hint:?} (snapshot, store, graphson, graphml)"),
+            )
         }),
     }
 }
 
 /// The `mcp` parameter of an import upload: `true`/`false` (`400` for another value; none:
 /// the server's default, `mcp.toml`'s `expose_new`).
-fn parse_mcp(value: Option<&str>) -> Result<Option<bool>, HttpError> {
+fn parse_mcp(value: Option<&str>) -> Result<Option<bool>, Problem> {
     parse_flag("mcp", value)
 }
 
 /// A `true`/`false` parameter `key` of an import upload (`400` for another value).
-fn parse_flag(key: &str, value: Option<&str>) -> Result<Option<bool>, HttpError> {
+fn parse_flag(key: &str, value: Option<&str>) -> Result<Option<bool>, Problem> {
     match value.filter(|v| !v.is_empty()) {
         None => Ok(None),
         Some("true" | "1" | "on" | "yes") => Ok(Some(true)),
         Some("false" | "0" | "off" | "no") => Ok(Some(false)),
-        Some(other) => Err(HttpError::bad_request(format!(
-            "import: {key} is true or false, not {other:?}"
-        ))),
+        Some(other) => Err(query_problem(
+            key,
+            format!("import: {key} is true or false, not {other:?}"),
+        )),
     }
 }
 
@@ -853,11 +876,14 @@ fn with_mcp(admin: &Admin, mut answer: Value, name: &str) -> Value {
 }
 
 /// The role of an import (`400` for an unknown one; default `normal`).
-fn parse_role(role: Option<&str>) -> Result<DatabaseRole, HttpError> {
+fn parse_role(role: Option<&str>) -> Result<DatabaseRole, Problem> {
     match role.filter(|r| !r.is_empty()) {
         None => Ok(DatabaseRole::Normal),
         Some(role) => DatabaseRole::parse(role).ok_or_else(|| {
-            HttpError::bad_request(format!("import: unknown role {role:?} (normal, base)"))
+            Problem::new(
+                codes::INVALID_INPUT,
+                format!("import: unknown role {role:?} (normal, base)"),
+            )
         }),
     }
 }
@@ -928,10 +954,10 @@ fn import_answer(
         Err(err) => {
             let help = match &err {
                 ServerError::Refused { .. } if role == DatabaseRole::Base => Some(
-                    "add its model to the shared models (POST /api/admin/models) and import \
+                    "add its model to the shared models (POST /api/v1/admin/models) and import \
                      again with role=base; or import it as an ordinary database (without \
                      role=base), add its model, then promote it: POST \
-                     /api/admin/databases/<name>/promote"
+                     /api/v1/admin/databases/<name>/promote"
                         .to_string(),
                 ),
                 ServerError::Refused { .. } => Some(
@@ -998,10 +1024,9 @@ struct ImportBody {
 }
 
 /// The JSON body of `request` as `T` (`400` for a body that does not parse or fit).
-fn body_of<T: for<'de> Deserialize<'de>>(request: &mut Request<'_>) -> Result<T, HttpError> {
+fn body_of<T: for<'de> Deserialize<'de>>(request: &mut Request<'_>) -> Result<T, Problem> {
     let value = request.json_body()?;
-    serde_json::from_value(value)
-        .map_err(|err| HttpError::bad_request(format!("invalid request body: {err}")))
+    serde_json::from_value(value).map_err(|err| body_problem(&err))
 }
 
 /// `POST /api/admin/databases`.
@@ -1114,18 +1139,12 @@ struct AttachModelBody {
 #[serde(deny_unknown_fields)]
 struct ReadOnlyBody {
     read_only: bool,
-    /// The database's revision the change is based on (crate::revision).
-    #[serde(default)]
-    revision: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AutoLoadBody {
     auto_load: bool,
-    /// The database's revision the change is based on (crate::revision).
-    #[serde(default)]
-    revision: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1141,89 +1160,23 @@ struct AliasBody {
     /// Offer a NEW alias to MCP (`None`: the server's default; a flip keeps its settings).
     #[serde(default)]
     mcp: Option<bool>,
-    /// The aliases' revision the change is based on (crate::revision).
-    #[serde(default)]
-    revision: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RenameBody {
     name: String,
-    /// The aliases' revision the change is based on (crate::revision).
-    #[serde(default)]
-    revision: Option<String>,
 }
 
-/// The status of an admin core error.
-pub(crate) fn status_of(err: &ServerError) -> u16 {
-    match err {
-        ServerError::InvalidName { .. } | ServerError::InvalidInput { .. } => 400,
-        ServerError::NotFound { .. }
-        | ServerError::UserNotFound { .. }
-        | ServerError::ModelNotFound { .. }
-        | ServerError::BackupNotFound { .. }
-        | ServerError::SourceNotFound { .. } => 404,
-        ServerError::UnsupportedSource { .. } => 415,
-        ServerError::NameInUse { .. }
-        | ServerError::Refused { .. }
-        | ServerError::DatabaseFailed { .. }
-        | ServerError::ModelUnavailable { .. }
-        | ServerError::LastAdmin { .. }
-        | ServerError::Conflict { .. }
-        | ServerError::Locked { .. } => 409,
-        ServerError::Remote { status, .. } => *status,
-        _ => 500,
-    }
-}
-
-/// `{"error", "help"?}` for an admin core error.
+/// The problem document of an admin core error ([`ServerError::problem`]), with `help` over
+/// the default help of its kind.
 fn error_answer(err: &ServerError, help: Option<String>) -> Response {
-    let help = help.or_else(|| match err {
-        ServerError::InvalidName { name, .. } if crate::names::is_reserved(name) => {
-            Some(crate::names::RESERVED_HELP.to_string())
-        }
-        ServerError::NotFound { .. } => {
-            Some("GET /api/admin/databases lists the databases and aliases".to_string())
-        }
-        ServerError::ModelNotFound { .. } => Some(
-            "GET /api/admin/models lists the shared models; add one: POST /api/admin/models \
-             {\"path\": \"<model directory or .gsnap>\"}"
-                .to_string(),
-        ),
-        ServerError::BackupNotFound { database, .. } => Some(format!(
-            "GET /api/admin/databases/{database}/backups lists its backups"
-        )),
-        ServerError::ModelUnavailable { .. } => Some(
-            "add the model to the shared models, then import again: POST /api/admin/models \
-             {\"path\": \"<model directory, .tar or .gsnap>\"} (or upload it in the Models tab \
-             of the web UI)"
-                .to_string(),
-        ),
-        ServerError::ModelDamaged { blob, .. } => {
-            let file = blob
-                .as_ref()
-                .and_then(|b| b.file_name())
-                .map(|hash| hash.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "<hash>".to_string());
-            Some(format!(
-                "replace the damaged file in the shared models with an intact copy: restore it \
-                 from a backup of the server directory, or remove it (DELETE \
-                 /api/admin/models/{file}, refused while a database uses it) and add the model \
-                 again (POST /api/admin/models), then import again"
-            ))
-        }
-        ServerError::Conflict { .. } => Some(crate::revision::CONFLICT_HELP.to_string()),
-        _ => None,
-    });
-    let mut body = json!({ "error": err.to_string() });
-    if let Some(help) = help {
-        body["help"] = Value::String(help);
+    let problem = err.problem();
+    match help {
+        Some(help) => problem.with_help(help),
+        None => problem,
     }
-    if let ServerError::Conflict { revision, .. } = err {
-        body["revision"] = Value::String(revision.clone());
-    }
-    Response::json(status_of(err), &body)
+    .response()
 }
 
 /// The help of a refused delete: what to do first.
@@ -1232,7 +1185,7 @@ fn delete_help(registry: &Registry, name: &str) -> Option<String> {
     let entry = registry.get(&key).ok()?;
     if entry.state.is_busy() {
         return Some(format!(
-            "unload it first: POST /api/admin/databases/{key}/unload"
+            "unload it first: POST /api/v1/admin/databases/{key}/unload"
         ));
     }
     if let Some(alias) = registry
@@ -1241,8 +1194,8 @@ fn delete_help(registry: &Registry, name: &str) -> Option<String> {
         .find(|(_, target)| *target == key)
     {
         return Some(format!(
-            "remove the alias first: DELETE /api/admin/aliases/{}, or point it at another \
-             database: PUT /api/admin/aliases/{} {{\"target\": \"<database>\"}}",
+            "remove the alias first: DELETE /api/v1/admin/aliases/{}, or point it at another \
+             database: PUT /api/v1/admin/aliases/{} {{\"target\": \"<database>\"}}",
             alias.0, alias.0
         ));
     }
@@ -1250,7 +1203,7 @@ fn delete_help(registry: &Registry, name: &str) -> Option<String> {
     (!layers.is_empty()).then(|| {
         let steps: Vec<String> = layers
             .iter()
-            .map(|l| format!("DELETE /api/admin/databases/{l}"))
+            .map(|l| format!("DELETE /api/v1/admin/databases/{l}"))
             .collect();
         format!(
             "it is the base of the layers {}: delete them first ({})",
@@ -1277,7 +1230,7 @@ fn layers_of(registry: &Registry, key: &str) -> Vec<String> {
 /// The help of a name already taken (create, clone, restore, import, alias).
 fn name_taken_help(err: &ServerError) -> Option<String> {
     matches!(err, ServerError::NameInUse { .. }).then(|| {
-        "choose another name: GET /api/admin/databases lists the taken names (databases and \
+        "choose another name: GET /api/v1/admin/databases lists the taken names (databases and \
          aliases share one namespace, case-insensitive)"
             .to_string()
     })
@@ -1289,7 +1242,7 @@ fn rename_help(err: &ServerError) -> Option<String> {
         ServerError::NameInUse { .. } => name_taken_help(err),
         ServerError::Refused { name, .. } if name != "aliases.toml" => Some(format!(
             "databases have no rename; point an alias at it instead: PUT \
-             /api/admin/aliases/<alias> {{\"target\": \"{name}\"}}"
+             /api/v1/admin/aliases/<alias> {{\"target\": \"{name}\"}}"
         )),
         _ => None,
     }
@@ -1297,7 +1250,7 @@ fn rename_help(err: &ServerError) -> Option<String> {
 
 /// The help of a refused unload: a base that loaded layers use.
 fn unload_help(admin: &Admin, name: &str, err: &ServerError) -> Option<String> {
-    if !matches!(err, ServerError::Refused { .. }) {
+    if !matches!(err, ServerError::Busy { .. }) {
         return None;
     }
     let key = fold(name);
@@ -1309,7 +1262,7 @@ fn unload_help(admin: &Admin, name: &str, err: &ServerError) -> Option<String> {
     (!layers.is_empty()).then(|| {
         let steps: Vec<String> = layers
             .iter()
-            .map(|l| format!("POST /api/admin/databases/{l}/unload"))
+            .map(|l| format!("POST /api/v1/admin/databases/{l}/unload"))
             .collect();
         format!(
             "the loaded layers {} use it as their base: unload them first ({})",
@@ -1366,12 +1319,12 @@ fn shared_models_help(admin: &Admin) -> String {
         .map(|index| index.models.into_iter().filter_map(|m| m.repo).collect())
         .unwrap_or_default();
     if repos.is_empty() {
-        "the shared models hold no model yet; add one: POST /api/admin/models {\"path\": \
-         \"<model directory, .tar or .gsnap>\"} or POST /api/admin/models/download {\"repo\": \"<repo>\"}"
+        "the shared models hold no model yet; add one: POST /api/v1/admin/models {\"path\": \
+         \"<model directory, .tar or .gsnap>\"} or POST /api/v1/admin/models/download {\"repo\": \"<repo>\"}"
             .to_string()
     } else {
         format!(
-            "the shared models hold: {}; GET /api/admin/models lists them",
+            "the shared models hold: {}; GET /api/v1/admin/models lists them",
             repos.into_iter().collect::<Vec<_>>().join(", ")
         )
     }
@@ -1381,22 +1334,26 @@ fn shared_models_help(admin: &Admin) -> String {
 fn default_model_help(name: &str, err: &ServerError) -> Option<String> {
     match err {
         ServerError::InvalidInput { .. } => Some(format!(
-            "GET /api/admin/databases/{0}/settings lists the models its Store holds; give it a \
-             model of the shared models: POST /api/admin/databases/{0}/models {{\"repo\": \
+            "GET /api/v1/admin/databases/{0}/settings lists the models its Store holds; give it a \
+             model of the shared models: POST /api/v1/admin/databases/{0}/models {{\"repo\": \
              \"<repo>\", \"default\": true}}",
             fold(name)
         )),
-        ServerError::Refused { message, .. } if message.starts_with("it is read-only") => {
+        ServerError::ReadOnly { message, .. } if message.starts_with("it is read-only") => {
             Some(format!(
-                "PUT /api/admin/databases/{}/read-only {{\"read_only\": false}}",
+                "PUT /api/v1/admin/databases/{}/read-only {{\"read_only\": false}}",
                 fold(name)
             ))
         }
-        ServerError::Refused { message, .. } if message.contains("loaded") => Some(format!(
-            "try again once it is loaded or unloaded: GET /api/admin/databases/{} answers its \
+        ServerError::Refused { message, .. } | ServerError::Busy { message, .. }
+            if message.contains("loaded") =>
+        {
+            Some(format!(
+                "try again once it is loaded or unloaded: GET /api/v1/admin/databases/{} answers its \
              state",
-            fold(name)
-        )),
+                fold(name)
+            ))
+        }
         _ => None,
     }
 }
@@ -1441,40 +1398,40 @@ fn reset_layer_help(registry: &Registry, name: &str, err: &ServerError) -> Optio
             Some(match layers.first() {
                 Some(layer) => format!(
                     "reset a layer over it instead (layers: {}): POST \
-                     /api/admin/databases/{layer}/reset-layer {{\"confirm\": true}}",
+                     /api/v1/admin/databases/{layer}/reset-layer {{\"confirm\": true}}",
                     layers.join(", ")
                 ),
                 None => "no layer uses it as its base; there is nothing to reset".to_string(),
             })
         }
         _ => Some(format!(
-            "restore a backup instead: GET /api/admin/databases/{key}/backups, then POST \
-             /api/admin/databases/{key}/restore {{\"backup\": \"<backup>\"}}"
+            "restore a backup instead: GET /api/v1/admin/databases/{key}/backups, then POST \
+             /api/v1/admin/databases/{key}/restore {{\"backup\": \"<backup>\"}}"
         )),
     }
 }
 
 fn promote_help(registry: &Registry, name: &str, err: &ServerError) -> Option<String> {
-    if !matches!(err, ServerError::Refused { .. }) {
+    if !matches!(err, ServerError::Refused { .. } | ServerError::Busy { .. }) {
         return None;
     }
     let key = fold(name);
     let entry = registry.get(&key).ok()?;
     if entry.state.is_busy() {
         return Some(format!(
-            "unload it first: POST /api/admin/databases/{key}/unload, then promote it again"
+            "unload it first: POST /api/v1/admin/databases/{key}/unload, then promote it again"
         ));
     }
     let config = entry.config.as_ref()?;
     if config.kind == DatabaseKind::Layer {
         return Some(format!(
-            "export it materialized (GET /api/admin/databases/{key}/export?materialize=true) and \
-             import the file as a base (POST /api/admin/import?name=<new>&role=base)"
+            "export it materialized (GET /api/v1/admin/databases/{key}/export?materialize=true) and \
+             import the file as a base (POST /api/v1/admin/import?name=<new>&role=base)"
         ));
     }
     if let DbState::NeedsModel { repo } = &entry.state {
         return Some(format!(
-            "add the model first: POST /api/admin/models {{\"repo\": \"{repo}\"}} (or a \
+            "add the model first: POST /api/v1/admin/models {{\"repo\": \"{repo}\"}} (or a \
              \"path\")"
         ));
     }
@@ -1493,9 +1450,9 @@ fn read_only_help(
         .config
         .as_ref()
         .is_some_and(|c| c.role == DatabaseRole::Base);
-    (!read_only && base && matches!(err, ServerError::Refused { .. })).then(|| {
+    (!read_only && base && matches!(err, ServerError::ReadOnly { .. })).then(|| {
         format!(
-            "write into a layer over it instead: POST /api/admin/databases {{\"name\": \
+            "write into a layer over it instead: POST /api/v1/admin/databases {{\"name\": \
              \"<new>\", \"base\": \"{}\"}}",
             entry.name
         )
@@ -1506,8 +1463,8 @@ fn read_only_help(
 fn restore_help(registry: &Registry, target: &str, err: &ServerError) -> Option<String> {
     let key = fold(target);
     let entry = registry.get(&key).ok()?;
-    (matches!(err, ServerError::Refused { .. }) && entry.state.is_busy())
-        .then(|| format!("unload it first: POST /api/admin/databases/{key}/unload"))
+    (matches!(err, ServerError::Busy { .. }) && entry.state.is_busy())
+        .then(|| format!("unload it first: POST /api/v1/admin/databases/{key}/unload"))
 }
 
 /// A backup as JSON (module docs).
@@ -1581,7 +1538,7 @@ pub(crate) fn export_target<'a>(method: &Method, endpoint: &'a str) -> Option<&'
 
 /// The export spec of the query `models=true|false&materialize=true|false` (`400` for any
 /// other parameter or value).
-pub(crate) fn export_spec(query: Option<&str>) -> Result<ExportSpec, HttpError> {
+pub(crate) fn export_spec(query: Option<&str>) -> Result<ExportSpec, Problem> {
     let mut spec = ExportSpec::new();
     for pair in query
         .unwrap_or_default()
@@ -1593,18 +1550,20 @@ pub(crate) fn export_spec(query: Option<&str>) -> Result<ExportSpec, HttpError> 
             "true" | "1" | "yes" => true,
             "false" | "0" | "no" => false,
             other => {
-                return Err(HttpError::bad_request(format!(
-                    "export: {key}={other} is not true or false"
-                )));
+                return Err(query_problem(
+                    key,
+                    format!("export: {key}={other} is not true or false"),
+                ));
             }
         };
         spec = match key {
             "models" => spec.with_models(flag),
             "materialize" => spec.with_materialize(flag),
             other => {
-                return Err(HttpError::bad_request(format!(
-                    "export: unknown parameter {other:?} (models, materialize)"
-                )));
+                return Err(query_problem(
+                    other,
+                    format!("export: unknown parameter {other:?} (models, materialize)"),
+                ));
             }
         };
     }
@@ -1649,10 +1608,11 @@ impl Download {
                 length,
                 guard,
             }),
-            Err(err) => Err(Response::json(
-                500,
-                &json!({ "error": format!("cannot read the {what}: {err}") }),
-            )),
+            Err(err) => Err(Problem::new(
+                codes::FILE_SYSTEM_ERROR,
+                format!("cannot read the {what}: {err}"),
+            )
+            .response()),
         }
     }
 
@@ -1679,10 +1639,11 @@ impl Download {
         let (mut file, _guard) = self.into_parts();
         let mut bytes = Vec::new();
         if let Err(err) = file.read_to_end(&mut bytes) {
-            return Response::json(
-                500,
-                &json!({ "error": format!("cannot read the download: {err}") }),
-            );
+            return Problem::new(
+                codes::FILE_SYSTEM_ERROR,
+                format!("cannot read the download: {err}"),
+            )
+            .response();
         }
         headers
             .iter()
@@ -1708,8 +1669,7 @@ fn download_headers(file_name: &str) -> Vec<(String, String)> {
 /// `GET databases/<name>/export?...`: the export written into `tmp/`, as a download; an error
 /// as its JSON answer.
 pub(crate) fn export(admin: &Admin, name: &str, query: Option<&str>) -> Result<Download, Response> {
-    let spec = export_spec(query)
-        .map_err(|err| Response::json(err.status(), &json!({ "error": err.message() })))?;
+    let spec = export_spec(query).map_err(|problem| problem.response())?;
     let export = admin
         .export_to_tmp(name, spec)
         .map_err(|err| error_answer(&err, None))?;
@@ -1766,21 +1726,21 @@ pub(crate) fn server_backup(admin: &Admin, query: Option<&str>) -> Result<Downlo
             "true" | "1" | "yes" => true,
             "false" | "0" | "no" => false,
             other => {
-                return Err(Response::json(
-                    400,
-                    &json!({ "error": format!("server-backup: {key}={other} is not 1 or 0") }),
-                ));
+                return Err(query_problem(
+                    key,
+                    format!("server-backup: {key}={other} is not 1 or 0"),
+                )
+                .response());
             }
         };
         match key {
             "with_databases" => with_databases = flag,
             other => {
-                return Err(Response::json(
-                    400,
-                    &json!({
-                        "error": format!("server-backup: unknown parameter {other:?} (with_databases)")
-                    }),
-                ));
+                return Err(query_problem(
+                    other,
+                    format!("server-backup: unknown parameter {other:?} (with_databases)"),
+                )
+                .response());
             }
         }
     }
@@ -1967,7 +1927,7 @@ fn model_json(model: &crate::models::ModelBlob) -> Value {
 /// `POST models?repo=&license=&format=` with the file as the body (a `.gsnap` carrying model
 /// blobs, or a tar archive of a Model2Vec model directory): streamed into `tmp/`, then added
 /// like a path.
-fn model_upload(admin: &Admin, request: &mut Request<'_>) -> Result<Response, HttpError> {
+fn model_upload(admin: &Admin, request: &mut Request<'_>) -> Result<Response, Problem> {
     let mut params = query_params(request.url(), "models", &["repo", "license", "format"])?;
     let non_empty = |value: Option<String>| value.filter(|v| !v.trim().is_empty());
     let repo = non_empty(params.remove("repo"));
@@ -1975,9 +1935,10 @@ fn model_upload(admin: &Admin, request: &mut Request<'_>) -> Result<Response, Ht
     let format = match non_empty(params.remove("format")).as_deref() {
         None => None,
         Some(hint) => Some(ModelFileFormat::parse(hint).ok_or_else(|| {
-            HttpError::bad_request(format!(
-                "models: unknown format {hint:?} (gsnap, tar: also a .tar.gz)"
-            ))
+            query_problem(
+                "format",
+                format!("models: unknown format {hint:?} (gsnap, tar: also a .tar.gz)"),
+            )
         })?),
     };
     let (upload, received) = receive_upload(admin, request, "models")?;
@@ -1988,17 +1949,21 @@ fn model_upload(admin: &Admin, request: &mut Request<'_>) -> Result<Response, Ht
     let found = ModelFileFormat::of(upload.path());
     match (format, found) {
         (_, None) => {
-            return Err(HttpError::bad_request(
+            return Err(Problem::new(
+                codes::INVALID_INPUT,
                 "models: the file is neither a packed snapshot (.gsnap) nor a tar archive \
                  (.tar, .tar.gz) of a Model2Vec model directory",
             ));
         }
         (Some(hint), Some(found)) if !hint.names(found) => {
-            return Err(HttpError::bad_request(format!(
-                "models: the file is a {}, not a {}",
-                found.describe(),
-                hint.describe()
-            )));
+            return Err(Problem::new(
+                codes::INVALID_INPUT,
+                format!(
+                    "models: the file is a {}, not a {}",
+                    found.describe(),
+                    hint.describe()
+                ),
+            ));
         }
         _ => {}
     }
@@ -2060,16 +2025,19 @@ impl ModelFileFormat {
 }
 
 /// `POST models {"path"?, "repo"?, "license"?}`.
-fn model_add(admin: &Admin, request: &mut Request<'_>) -> Result<Response, HttpError> {
+fn model_add(admin: &Admin, request: &mut Request<'_>) -> Result<Response, Problem> {
     let body: ModelAddBody = body_of(request)?;
     let path = body.path.as_ref().map(PathBuf::from);
     if let Some(path) = &path
         && !path.is_absolute()
     {
-        return Err(HttpError::bad_request(format!(
-            "models: the path {:?} is not absolute (the server resolves it on its own machine)",
-            path
-        )));
+        return Err(Problem::new(
+            codes::INVALID_INPUT,
+            format!(
+                "models: the path {:?} is not absolute (the server resolves it on its own machine)",
+                path
+            ),
+        ));
     }
     let from_path = path.is_some();
     let spec = match path {
@@ -2290,7 +2258,7 @@ mod tests {
         registry: &std::sync::Arc<Registry>,
         method: &Method,
         endpoint: &str,
-    ) -> Result<Response, HttpError> {
+    ) -> Result<Response, Problem> {
         let mut request = Request::new(method.clone(), "/", std::io::empty());
         super::route(
             &Admin::offline(registry.clone()),
@@ -2312,7 +2280,7 @@ mod tests {
         url: &str,
         content_type: &str,
         body: &[u8],
-    ) -> Result<Response, HttpError> {
+    ) -> Result<Response, Problem> {
         let mut request = Request::new(method.clone(), url, body)
             .with_header("Content-Type", content_type)
             .with_body_length(Some(body.len()));
@@ -2373,10 +2341,10 @@ mod tests {
         ];
         for (method, endpoint, url, content_type, body) in cases {
             let answer = route_with(&registry, &method, endpoint, url, content_type, body)
-                .unwrap_or_else(|err| panic!("{endpoint}: {}", err.message()));
+                .unwrap_or_else(|err| panic!("{endpoint}: {}", err.detail()));
             assert_eq!(answer.status(), 400, "{endpoint}");
             let answer = json_of(&answer);
-            let error = answer["error"].as_str().unwrap();
+            let error = answer["detail"].as_str().unwrap();
             assert!(error.contains("reserved"), "{endpoint}: {error}");
             assert!(error.contains("backups/jobs/"), "{endpoint}: {error}");
             assert_eq!(answer["help"], crate::names::RESERVED_HELP, "{endpoint}");
@@ -2462,10 +2430,10 @@ mod tests {
             ];
             for (method, endpoint, url, content_type, body) in cases {
                 let answer = route_with(&registry, &method, &endpoint, url, content_type, body)
-                    .unwrap_or_else(|err| panic!("{endpoint}: {}", err.message()));
+                    .unwrap_or_else(|err| panic!("{endpoint}: {}", err.detail()));
                 assert_eq!(answer.status(), 400, "{endpoint} {bad}");
                 let answer = json_of(&answer);
-                let error = answer["error"].as_str().unwrap();
+                let error = answer["detail"].as_str().unwrap();
                 assert!(error.contains("invalid name"), "{endpoint}: {error}");
                 assert!(error.contains(reason), "{endpoint}: {error}");
             }

@@ -88,7 +88,12 @@ fn route(admin: &Admin, method: Method, endpoint: &str, body: Option<Value>) -> 
         .with_body_length(Some(length));
     let response: Response = match crate::admin_api::route(admin, &method, endpoint, &mut request) {
         Ok(response) => response,
-        Err(err) => return (err.status(), json!({ "error": err.message() })),
+        Err(err) => {
+            return (
+                err.status(),
+                serde_json::from_str(&err.to_json_text()).unwrap(),
+            );
+        }
     };
     let json = serde_json::from_slice(response.body()).unwrap_or(Value::Null);
     (response.status(), json)
@@ -367,7 +372,7 @@ fn the_models_routes_and_the_listing_fields() {
         body["help"]
             .as_str()
             .unwrap()
-            .contains("GET /api/admin/models")
+            .contains("GET /api/v1/admin/models")
     );
     admin
         .import(&ImportSource::new(&with), "a", None, None)
@@ -375,7 +380,7 @@ fn the_models_routes_and_the_listing_fields() {
     let (status, body) = route(&admin, Method::Delete, "models/acme/tiny", None);
     assert_eq!(status, 409, "{body}");
     assert!(
-        body["error"].as_str().unwrap().contains("databases a use"),
+        body["detail"].as_str().unwrap().contains("databases a use"),
         "{body}"
     );
     assert!(
@@ -431,7 +436,7 @@ fn the_models_routes_and_the_listing_fields() {
         body["help"]
             .as_str()
             .unwrap()
-            .contains("DELETE /api/admin/databases/l1"),
+            .contains("DELETE /api/v1/admin/databases/l1"),
         "{body}"
     );
 
@@ -453,7 +458,7 @@ fn the_models_routes_and_the_listing_fields() {
         body["help"]
             .as_str()
             .unwrap()
-            .contains("POST /api/admin/databases/l1/unload"),
+            .contains("POST /api/v1/admin/databases/l1/unload"),
         "{body}"
     );
     loader.shutdown().unwrap();
@@ -706,7 +711,10 @@ fn upload(admin: &Admin, endpoint: &str, bytes: Vec<u8>) -> (u16, Value) {
             response.status(),
             serde_json::from_slice(response.body()).unwrap_or(Value::Null),
         ),
-        Err(err) => (err.status(), json!({ "error": err.message() })),
+        Err(err) => (
+            err.status(),
+            serde_json::from_str(&err.to_json_text()).unwrap(),
+        ),
     }
 }
 
@@ -754,7 +762,7 @@ fn a_store_import_fills_a_missing_model_blob_from_the_shared_models() {
     let (status, answer) = route(&admin, Method::Post, "import", Some(body));
     assert_eq!(status, 409, "{answer}");
     assert!(
-        answer["error"].as_str().unwrap().contains("'acme/tiny'"),
+        answer["detail"].as_str().unwrap().contains("'acme/tiny'"),
         "{answer}"
     );
     assert!(admin.registry().get("early-base").is_err());
@@ -874,12 +882,12 @@ fn a_damaged_shared_blob_refuses_the_store_import() {
     let (status, answer) = route(&admin, Method::Post, "import", Some(body));
     assert_eq!(status, 500, "{answer}");
     assert!(
-        answer["error"].as_str().unwrap().contains("damaged"),
+        answer["detail"].as_str().unwrap().contains("damaged"),
         "{answer}"
     );
     assert!(
         answer["help"].as_str().unwrap().contains(&format!(
-            "DELETE /api/admin/models/{}",
+            "DELETE /api/v1/admin/models/{}",
             index.models[0].blob
         )),
         "{answer}"
@@ -965,7 +973,7 @@ fn a_model_upload_refuses_malicious_archives_and_other_files() {
         let (status, answer) = upload(&admin, "models?repo=acme%2Fevil", bytes);
         assert_eq!(status, 400, "{answer}");
         assert!(
-            answer["error"]
+            answer["detail"]
                 .as_str()
                 .unwrap()
                 .contains("not a usable model archive"),
@@ -978,11 +986,11 @@ fn a_model_upload_refuses_malicious_archives_and_other_files() {
     // Neither a snapshot nor a tar; a format that does not match; an unknown parameter; empty.
     let (status, answer) = upload(&admin, "models", b"{\"not\": \"a model\"}".to_vec());
     assert_eq!(status, 400, "{answer}");
-    assert!(answer["error"].as_str().unwrap().contains("neither"));
+    assert!(answer["detail"].as_str().unwrap().contains("neither"));
     let tar = crate::model_archive::tests::model_tar(1, None);
     let (status, answer) = upload(&admin, "models?format=gsnap", tar);
     assert_eq!(status, 400, "{answer}");
-    assert!(answer["error"].as_str().unwrap().contains("not a packed"));
+    assert!(answer["detail"].as_str().unwrap().contains("not a packed"));
     let (status, _) = upload(&admin, "models?path=x", b"x".to_vec());
     assert_eq!(status, 400);
     let (status, _) = upload(&admin, "models?format=zip", b"x".to_vec());
@@ -1045,7 +1053,7 @@ fn a_gzip_compressed_model_archive_is_added_and_bombs_and_broken_files_are_refus
     let (status, answer) = upload(&admin, "models?format=gsnap", tgz.clone());
     assert_eq!(status, 400, "{answer}");
     assert!(
-        answer["error"]
+        answer["detail"]
             .as_str()
             .unwrap()
             .contains("gzip-compressed tar archive"),
@@ -1057,7 +1065,7 @@ fn a_gzip_compressed_model_archive_is_added_and_bombs_and_broken_files_are_refus
     assert!(bomb.len() < 64 * 1024);
     let (status, answer) = upload(&admin, "models?repo=acme%2Fbomb", bomb);
     assert_eq!(status, 400, "{answer}");
-    let error = answer["error"].as_str().unwrap();
+    let error = answer["detail"].as_str().unwrap();
     assert!(
         error.contains("not a usable model archive") && error.contains("more than 1048576"),
         "{answer}"
@@ -1076,7 +1084,7 @@ fn a_gzip_compressed_model_archive_is_added_and_bombs_and_broken_files_are_refus
         let (status, answer) = upload(&admin, "models?repo=acme%2Fbroken", bytes);
         assert_eq!(status, 400, "{answer}");
         assert!(
-            answer["error"].as_str().unwrap().contains(needle),
+            answer["detail"].as_str().unwrap().contains(needle),
             "{answer}"
         );
         assert!(tmp_is_empty(&dir));
@@ -1788,7 +1796,7 @@ fn the_default_model_of_an_unloaded_database_is_set_and_cleared_on_its_closed_st
         Some(json!({"model": "acme/missing"})),
     );
     assert_eq!(status, 400, "{answer}");
-    let error = answer["error"].as_str().unwrap();
+    let error = answer["detail"].as_str().unwrap();
     assert!(error.contains("acme/missing"), "{answer}");
     assert!(
         error.contains("acme/tiny") && error.contains("acme/other"),
@@ -1841,7 +1849,7 @@ fn the_default_model_is_refused_for_a_layer_a_base_and_a_read_only_database() {
     let err = admin
         .set_default_model("kb", Some("acme/tiny"))
         .unwrap_err();
-    assert!(matches!(err, ServerError::Refused { .. }), "{err}");
+    assert!(matches!(err, ServerError::ReadOnly { .. }), "{err}");
     assert!(err.to_string().contains("read-only"), "{err}");
     let (status, answer) = route(
         &admin,
@@ -2131,7 +2139,7 @@ fn attaching_a_model_is_refused_for_layers_bases_read_only_and_unknown_repositor
     );
     assert_eq!(status, 409, "{answer}");
     assert!(
-        answer["error"].as_str().unwrap().contains("add the model"),
+        answer["detail"].as_str().unwrap().contains("add the model"),
         "{answer}"
     );
     assert!(
@@ -2144,7 +2152,7 @@ fn attaching_a_model_is_refused_for_layers_bases_read_only_and_unknown_repositor
         .create("frozen", &CreateSpec::plain().with_role(DatabaseRole::Base))
         .unwrap();
     let err = admin.attach_model("frozen", "acme/dir", false).unwrap_err();
-    assert!(matches!(err, ServerError::Refused { .. }), "{err}");
+    assert!(matches!(err, ServerError::ReadOnly { .. }), "{err}");
     assert!(err.to_string().contains("base"), "{err}");
     admin.create("lay", &CreateSpec::layer("frozen")).unwrap();
     let err = admin.attach_model("lay", "acme/dir", true).unwrap_err();

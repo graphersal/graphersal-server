@@ -6,7 +6,7 @@
 //! | Method | Path | Body | Answer |
 //! |---|---|---|---|
 //! | GET | `databases/<name>/settings` | | `200` the settings (below; `<name>` may be an alias; `ETag` = `revision`) |
-//! | PUT | `databases/<name>/settings` | `{"description"?: text, "read_only"?: bool, "auto_load"?: bool, "durability"?: "every-commit" \| "os" \| "interval-<ms>", "limits"?: {key: n \| null}, "revision"?}` | `200` the settings + `"changed": [field...]` |
+//! | PUT | `databases/<name>/settings` | `{"description"?: text, "read_only"?: bool, "auto_load"?: bool, "durability"?: "every-commit" \| "os" \| "interval-<ms>", "limits"?: {key: n \| null}}` | `200` the settings + `"changed": [field...]` |
 //!
 //! The settings: `name` (the real name), `requested` (the alias asked for, else absent),
 //! `revision` (of its `database.toml`), `database` (the listing row: state, kind, role, base,
@@ -47,16 +47,18 @@
 //! A change takes the real name (an alias is `404` with a help naming the database). Each
 //! field is optional, at least one is given; `limits` sets a key to a whole number
 //! `0..=9223372036854775807` or clears it with `null` (the server's default applies again);
-//! the change is ONE write of `database.toml`, based on `revision` (else `If-Match`; a stale
-//! one is `409` with the current `revision`), and audited field by field. Description and
+//! the change is ONE write of `database.toml`, based on `If-Match` (a stale
+//! one is `412` with the current revision in `details.revision`), and audited field by field. Description and
 //! auto-load apply at once, read-only at once (a loaded database is flipped), a limit at once
 //! (a loaded database's new runs; `Loader::apply_limits`), the durability at the next load
 //! (written at once). Errors: `400` (an empty change, an unknown key, a bad value, mode or
-//! description), `404`, `409` (stale revision, read-only off or a durability other than
+//! description), `404`, `412` (stale `If-Match`), `409` (read-only off or a durability other than
 //! `every-commit` for a base, a failed database),
 //! `500`.
 
-use graphersal_serve::{HttpError, Method, Request, Response};
+use graphersal_serve::{Method, Request, Response};
+
+use crate::problem::{Problem, codes};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -86,8 +88,6 @@ struct ChangeBody {
     durability: Option<String>,
     #[serde(default)]
     limits: Option<Map<String, Value>>,
-    #[serde(default)]
-    revision: Option<String>,
 }
 
 /// Answers `method databases/<name>/settings`; `None` when the path is not this route.
@@ -96,8 +96,8 @@ pub(super) fn route(
     method: &Method,
     segments: &[&str],
     request: &mut Request<'_>,
-    expecting: &dyn Fn(Option<String>) -> Admin,
-) -> Option<Result<Response, HttpError>> {
+    expecting: &dyn Fn() -> Admin,
+) -> Option<Result<Response, Problem>> {
     let ["databases", name, "settings"] = segments else {
         return None;
     };
@@ -106,13 +106,16 @@ pub(super) fn route(
     }
     let name = *name;
     Some(match method {
-        Method::Get | Method::Head => view(admin, name)
-            .map(answer)
-            .ok_or_else(|| HttpError::new(404, format!("no database or alias '{name}'"))),
+        Method::Get | Method::Head => view(admin, name).map(answer).ok_or_else(|| {
+            crate::error::ServerError::NotFound {
+                name: crate::names::fold(name),
+            }
+            .problem()
+        }),
         Method::Put => change(admin, name, request, expecting),
-        _ => Err(HttpError::new(
-            405,
-            format!("method {method} is not allowed on /api/admin/databases/{name}/settings"),
+        _ => Err(Problem::new(
+            codes::METHOD_NOT_ALLOWED,
+            format!("method {method} is not allowed on /api/v1/admin/databases/{name}/settings"),
         )),
     })
 }
@@ -122,13 +125,14 @@ fn change(
     admin: &Admin,
     name: &str,
     request: &mut Request<'_>,
-    expecting: &dyn Fn(Option<String>) -> Admin,
-) -> Result<Response, HttpError> {
+    expecting: &dyn Fn() -> Admin,
+) -> Result<Response, Problem> {
     let body: ChangeBody = body_of(request)?;
     let mut limits = Vec::new();
     for (key, value) in body.limits.iter().flatten() {
-        crate::settings::check_limit_key(key).map_err(HttpError::bad_request)?;
-        let value = limit_value_of_json(key, value).map_err(HttpError::bad_request)?;
+        let invalid = |message: String| Problem::new(codes::INVALID_INPUT, message);
+        crate::settings::check_limit_key(key).map_err(invalid)?;
+        let value = limit_value_of_json(key, value).map_err(invalid)?;
         limits.push((key.clone(), value));
     }
     let durability = body
@@ -136,7 +140,7 @@ fn change(
         .as_deref()
         .map(Durability::parse)
         .transpose()
-        .map_err(HttpError::bad_request)?;
+        .map_err(|message| Problem::new(codes::INVALID_INPUT, message))?;
     let change = SettingsChange {
         description: body.description,
         read_only: body.read_only,
@@ -145,7 +149,7 @@ fn change(
         limits,
     };
     let registry = admin.registry();
-    match expecting(body.revision).change_settings(name, &change) {
+    match expecting().change_settings(name, &change) {
         Ok(entry) => {
             let mut out = view(admin, &entry.name).unwrap_or_else(|| json!({}));
             out["changed"] = json!(changed_fields(&change));
@@ -156,21 +160,21 @@ fn change(
                 ServerError::NotFound { .. } => match registry.aliases().get(&fold(name)) {
                     Some(target) => Some(format!(
                         "'{}' is an alias of '{target}': change the settings of the database \
-                         itself: PUT /api/admin/databases/{target}/settings",
+                         itself: PUT /api/v1/admin/databases/{target}/settings",
                         fold(name)
                     )),
-                    None => {
-                        Some("GET /api/admin/databases lists the databases and aliases".to_string())
-                    }
+                    None => Some(
+                        "GET /api/v1/admin/databases lists the databases and aliases".to_string(),
+                    ),
                 },
                 ServerError::InvalidInput { .. } => Some(format!(
-                    "the editable settings: description, readOnly, autoLoad, durability, limits \
+                    "the editable settings: description, read_only, auto_load, durability, limits \
                      {{{}}}",
                     QUERY_LIMIT_KEYS.join(", ")
                 )),
-                ServerError::Refused { .. } if change.durability.is_some() => Some(
+                ServerError::ReadOnly { .. } if change.durability.is_some() => Some(
                     "a base is never written: set the durability of a layer over it instead: \
-                     PUT /api/admin/databases/<layer>/settings"
+                     PUT /api/v1/admin/databases/<layer>/settings"
                         .to_string(),
                 ),
                 _ => change

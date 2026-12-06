@@ -92,12 +92,10 @@ impl Admin {
                         .as_ref()
                         .is_some_and(|config| config.role == DatabaseRole::Base)
                 {
-                    return Err(ServerError::Refused {
-                        name: entry.name,
-                        message: "a base database is always served read-only (layers are made \
-                                  over it)"
-                            .to_string(),
-                    });
+                    return Err(ServerError::read_only(
+                        entry.name,
+                        "a base database is always served read-only (layers are made over it)",
+                    ));
                 }
                 self.registry
                     .change_settings(&entry.name, self.expected(), change)?

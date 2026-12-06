@@ -68,8 +68,12 @@
 //!   unchanged; the page shows the `server` profile of the principal: the admin tabs, a user's
 //!   "My databases" or anonymous's "Sign in"; no graph), `404` when there is no such file. These files are public (the login page is one).
 //!
-//! A `401` is `{"error", "login": "/"}` with `WWW-Authenticate: Bearer`; a refused session
-//! cookie is cleared with it.
+//! Every error the router makes is a problem document ([`crate::problem`]). A `401` (codes
+//! `2501` no credentials, `2502` a token nobody holds, `2503` an ended session) carries
+//! `details.login: "/"` and, until the next engine minor (the engine's playground reads it),
+//! the same `login` as a top-level member, with `WWW-Authenticate: Bearer`; a refused session
+//! cookie is cleared with it. While the server starts (`7002`) or stops (`7004`) every request
+//! but the probes is answered `503` with `Retry-After: 1`.
 //!
 //! Every answer the server sends carries `Cache-Control: no-store` exactly once ([`no_store`]):
 //! the API answers (root, admin and each database's), the UI files, the errors and redirects.
@@ -87,10 +91,10 @@
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
-use graphersal_serve::{
-    HostCheck, HttpError, Lifecycle, Method, Request, Response, ServeError, Ui,
-};
+use graphersal_serve::{HostCheck, Lifecycle, Method, Request, Response, ServeError, Ui};
 use serde_json::json;
+
+use crate::problem::{Problem, ProblemCode, codes};
 
 use crate::access::{Access, AuthError, Level, Principal, SESSION_COOKIE};
 use crate::loader::Loader;
@@ -378,6 +382,21 @@ impl Router {
         !named("Authorization") && !cookie
     }
 
+    /// The `503` of a request while the server starts (`7002`) or stops (`7004`), with
+    /// `Retry-After: 1` (the probes answer before).
+    fn not_serving(&self) -> Response {
+        match self.lifecycle.state() {
+            Lifecycle::Stopping => Problem::new(codes::STOPPING, "the server is stopping")
+                .with_help("retry once the server runs again")
+                .response(),
+            _ => Problem::new(
+                codes::LOADING,
+                "the server is still starting; GET /readyz answers 200 when it serves requests",
+            )
+            .response(),
+        }
+    }
+
     /// Answers one request, a download buffered into the answer (tests).
     #[cfg(test)]
     pub(crate) fn route(&self, request: Request<'_>) -> Response {
@@ -403,12 +422,12 @@ impl Router {
         if let Some(answer) = self.lifecycle.probe(request.method(), request.url()) {
             return Answer::Response(answer);
         }
-        // Loading or stopping: the lifecycle's 503.
+        // Loading or stopping: 503.
         let Some(loader) = self.loader.get() else {
-            return Answer::Response(self.lifecycle.handle(request));
+            return Answer::Response(self.not_serving());
         };
         if self.lifecycle.state() != Lifecycle::Ready {
-            return Answer::Response(self.lifecycle.handle(request));
+            return Answer::Response(self.not_serving());
         }
         if let Err(refused) = self.host_check.check(&request) {
             return Answer::Response(error_response(refused));
@@ -433,10 +452,13 @@ impl Router {
         // there (crate::api_version).
         let api = crate::api_version::ApiPath::parse(shown);
         if let Some(home) = api.and_then(|api| api.misplaced(&method)) {
-            return Answer::Response(error_response(HttpError::new(
-                404,
-                format!("unknown endpoint {shown}: it is served at {home}"),
-            )));
+            return Answer::Response(error_response(
+                Problem::new(
+                    codes::ENDPOINT_MOVED,
+                    format!("unknown endpoint {shown}: it is served at {home}"),
+                )
+                .with_detail_field("served_at", json!(home)),
+            ));
         }
         // Every check below sees the unversioned path, whichever form the request used; an
         // answer to a deprecated alias carries `Deprecation` and `Link`.
@@ -464,7 +486,7 @@ impl Router {
         (path, shown, query, url): (&str, &str, Option<&str>, &str),
     ) -> Answer {
         let Some(access) = self.access.get() else {
-            return Answer::Response(self.lifecycle.handle(request));
+            return Answer::Response(self.not_serving());
         };
         let method = request.method().clone();
         if path == LOGIN || path == LOGOUT {
@@ -516,6 +538,7 @@ impl Router {
                 // (SEC M2): otherwise its `initialize` flood could evict users' sessions.
                 Some(_) if principal.is_anonymous() && !access.anonymous_has_grant() => {
                     return Answer::Response(unauthorized(
+                        codes::NOT_AUTHENTICATED,
                         "log in to use MCP: send a user token (Authorization: Bearer)",
                         None,
                     ));
@@ -528,8 +551,8 @@ impl Router {
                     };
                     return Answer::Response(crate::mcp::route(mcp, &directory, &mut request));
                 }
-                None => Err(HttpError::new(
-                    404,
+                None => Err(Problem::new(
+                    codes::FEATURE_OFF,
                     "the MCP endpoint is off: server.toml [mcp] enabled = false",
                 )),
             }
@@ -565,28 +588,33 @@ impl Router {
             if principal.kind == crate::access::PrincipalKind::Everyone
                 && crate::admin_api::issues_credentials(&method, endpoint)
             {
-                return Answer::Response(Response::json(
-                    403,
-                    &serde_json::json!({
-                        "error": "making a user or a token needs the operator token or an admin \
-                                  user's token, also with access control off",
-                        "help": "run graphersal-server user add NAME (or user token NAME) --dir \
-                                 DIR as the directory's owner, or send an admin user's token",
-                    }),
-                ));
+                return Answer::Response(
+                    Problem::new(
+                        codes::OPERATOR_REQUIRED,
+                        "making a user or a token needs the operator token or an admin user's \
+                         token, also with access control off",
+                    )
+                    .with_help(
+                        "run graphersal-server user add NAME (or user token NAME) --dir DIR as \
+                         the directory's owner, or send an admin user's token",
+                    )
+                    .response(),
+                );
             }
             if crate::admin_api::is_server_backup(&method, endpoint) {
                 if principal.kind == crate::access::PrincipalKind::Everyone {
-                    return Answer::Response(Response::json(
-                        403,
-                        &serde_json::json!({
-                            "error": "a server backup holds the users' token hashes: it needs the \
-                                      operator token or an admin user's token, also with access \
-                                      control off",
-                            "help": "run graphersal-server backup --dir DIR as the directory's \
-                                     owner, or send an admin user's token",
-                        }),
-                    ));
+                    return Answer::Response(
+                        Problem::new(
+                            codes::OPERATOR_REQUIRED,
+                            "a server backup holds the users' token hashes: it needs the operator \
+                             token or an admin user's token, also with access control off",
+                        )
+                        .with_help(
+                            "run graphersal-server backup --dir DIR as the directory's owner, or \
+                             send an admin user's token",
+                        )
+                        .response(),
+                    );
                 }
                 return match crate::admin_api::server_backup(&admin, query) {
                     Ok(download) => Answer::Download(download),
@@ -601,7 +629,10 @@ impl Router {
             }
             crate::admin_api::route(&admin, &method, endpoint, &mut request)
         } else if path == "/api" || path.starts_with("/api/") {
-            Err(HttpError::new(404, format!("unknown endpoint {shown}")))
+            Err(Problem::new(
+                codes::UNKNOWN_ENDPOINT,
+                format!("unknown endpoint {shown}"),
+            ))
         } else if let Some(name) = path.strip_prefix(crate::ui_assets::FILES_PREFIX) {
             if read {
                 profile_file(path, name)
@@ -636,7 +667,11 @@ impl Router {
             if is_page_request(request.method(), path) {
                 return redirect_to_login(url);
             }
-            return unauthorized("log in to reach this database", None);
+            return unauthorized(
+                codes::NOT_AUTHENTICATED,
+                "log in to reach this database",
+                None,
+            );
         };
         let Some(rest) = rest else {
             return mounts::redirect_to_slash(path, query);
@@ -772,9 +807,9 @@ impl Router {
 
     /// The base URL of `request` for the API descriptions: `[http] public_scheme` and its
     /// `Host` (checked before); `400` without one.
-    fn base_url(&self, request: &Request<'_>) -> Result<String, HttpError> {
+    fn base_url(&self, request: &Request<'_>) -> Result<String, Problem> {
         crate::openapi::request_base_url(self.modes().secure_cookies, request.header("Host"))
-            .ok_or_else(|| HttpError::bad_request("the request names no Host"))
+            .ok_or_else(|| Problem::new(codes::MISSING_HOST, "the request names no Host"))
     }
 
     /// `GET /openapi.json` (also `/api/v1/openapi.json`): the server's public API description;
@@ -784,7 +819,7 @@ impl Router {
         &self,
         request: &Request<'_>,
         file: crate::api_version::ApiClass,
-    ) -> Result<Response, HttpError> {
+    ) -> Result<Response, Problem> {
         let base = self.base_url(request)?;
         let spec = match file {
             crate::api_version::ApiClass::Public => crate::openapi::server_spec(&base),
@@ -792,7 +827,7 @@ impl Router {
         };
         let spec = spec.map_err(|err| {
             tracing::error!(target: "graphersal_server", "{err}");
-            HttpError::new(500, err.to_string())
+            Problem::new(codes::INTERNAL_ERROR, err.to_string())
         })?;
         Ok(Response::json(200, &spec))
     }
@@ -808,11 +843,11 @@ impl Router {
         request: &Request<'_>,
         name: &str,
         file: crate::openapi::DatabaseFile,
-    ) -> Result<Response, HttpError> {
+    ) -> Result<Response, Problem> {
         let base = self.base_url(request)?;
         let engine = crate::openapi::engine_spec_of(file).map_err(|err| {
             tracing::error!(target: "graphersal_server", "{err}");
-            HttpError::new(500, err.to_string())
+            Problem::new(codes::INTERNAL_ERROR, err.to_string())
         })?;
         let anonymous = !self.modes().access_enabled
             || access
@@ -826,7 +861,7 @@ impl Router {
     }
 
     /// `GET /api/info` for `principal` (module docs).
-    fn info_for(&self, loader: &Loader, principal: &Principal) -> Result<Response, HttpError> {
+    fn info_for(&self, loader: &Loader, principal: &Principal) -> Result<Response, Problem> {
         let view = crate::ui_assets::View::of(principal);
         let mut answer = if principal.is_anonymous() {
             anonymous_info(self.show_version_to_anonymous())?
@@ -846,8 +881,8 @@ impl Router {
     }
 
     /// A file of the playground at the root (`/` and a directory: its `index.html`).
-    fn serve_ui(&self, path: &str) -> Result<Response, HttpError> {
-        let not_found = || HttpError::new(404, format!("not found: {path}"));
+    fn serve_ui(&self, path: &str) -> Result<Response, Problem> {
+        let not_found = || Problem::new(codes::NOT_FOUND, format!("not found: {path}"));
         let decoded = percent_decode(path).ok_or_else(not_found)?;
         let (bytes, name) = self
             .ui
@@ -882,9 +917,9 @@ fn database_spec_deprecation(answer: Response, name: &str, rest: &str) -> Respon
 
 /// A file of the `server` UI profile (`name` = the path after `/server-ui/`), `404` when the
 /// profile has no such file.
-fn profile_file(path: &str, name: &str) -> Result<Response, HttpError> {
+fn profile_file(path: &str, name: &str) -> Result<Response, Problem> {
     let (bytes, kind) = crate::ui_assets::file(name)
-        .ok_or_else(|| HttpError::new(404, format!("not found: {path}")))?;
+        .ok_or_else(|| Problem::new(codes::NOT_FOUND, format!("not found: {path}")))?;
     Ok(Response::new(200, bytes.to_vec())
         .with_header("Content-Type", kind)
         .with_header("Cache-Control", "no-store")
@@ -909,10 +944,14 @@ fn is_page_request(method: &Method, path: &str) -> bool {
         || crate::openapi::database_file_of(rest).is_some())
 }
 
-/// `401 {"error": message, "login": "/"}` with `WWW-Authenticate: Bearer`; `clear`: the
-/// `Set-Cookie` value that clears the session cookie too.
-fn unauthorized(message: &str, clear: Option<String>) -> Response {
-    let response = Response::json(401, &json!({ "error": message, "login": LOGIN_PAGE }))
+/// The `401` problem of `code` saying `message`, with `details.login` (the login page) and
+/// `WWW-Authenticate: Bearer`; `clear`: the `Set-Cookie` value that clears the session cookie
+/// too. The top-level `login` member stays until the next engine minor: the engine's playground
+/// reads it (graphersal-serve 0.11); then only `details.login` remains.
+fn unauthorized(code: ProblemCode, message: &str, clear: Option<String>) -> Response {
+    let response = Problem::new(code, message)
+        .with_detail_field("login", json!(LOGIN_PAGE))
+        .response_with(&[("login", json!(LOGIN_PAGE))])
         .with_header("WWW-Authenticate", "Bearer");
     match clear {
         Some(cookie) => response.with_header("Set-Cookie", &cookie),
@@ -945,7 +984,13 @@ fn refused_credentials(
     if session && is_page_request(method, path) {
         return redirect_to_login(url).with_header("Set-Cookie", &modes.cleared_session_cookie());
     }
+    let code = if session {
+        codes::SESSION_ENDED
+    } else {
+        codes::TOKEN_INVALID
+    };
     unauthorized(
+        code,
         &err.to_string(),
         session.then(|| modes.cleared_session_cookie()),
     )
@@ -955,9 +1000,16 @@ fn refused_credentials(
 /// admin role (as if the API did not exist).
 fn admin_refused(principal: &Principal, path: &str) -> Response {
     if principal.is_anonymous() {
-        unauthorized("log in as an admin to use the admin API", None)
+        unauthorized(
+            codes::NOT_AUTHENTICATED,
+            "log in as an admin to use the admin API",
+            None,
+        )
     } else {
-        error_response(HttpError::new(404, format!("unknown endpoint {path}")))
+        error_response(Problem::new(
+            codes::UNKNOWN_ENDPOINT,
+            format!("unknown endpoint {path}"),
+        ))
     }
 }
 
@@ -967,7 +1019,7 @@ pub(crate) const MAX_LOGIN_BODY: usize = 4 * 1024;
 
 /// The JSON object of a body of at most `max` bytes (`413` beyond it, declared or read; `415`
 /// without `Content-Type: application/json`).
-fn small_json_body(request: &mut Request<'_>, max: usize) -> Result<serde_json::Value, HttpError> {
+fn small_json_body(request: &mut Request<'_>, max: usize) -> Result<serde_json::Value, Problem> {
     use std::io::Read;
     let json_type = request.header("Content-Type").is_some_and(|t| {
         t.trim_start()
@@ -975,12 +1027,17 @@ fn small_json_body(request: &mut Request<'_>, max: usize) -> Result<serde_json::
             .starts_with("application/json")
     });
     if !json_type {
-        return Err(HttpError::new(
-            415,
+        return Err(Problem::new(
+            codes::UNSUPPORTED_MEDIA_TYPE,
             "send the body as Content-Type: application/json",
         ));
     }
-    let too_large = || HttpError::new(413, format!("the body is larger than {max} bytes"));
+    let too_large = || {
+        Problem::new(
+            codes::BODY_TOO_LARGE,
+            format!("the body is larger than {max} bytes"),
+        )
+    };
     if request.body_length().is_some_and(|len| len > max) {
         return Err(too_large());
     }
@@ -989,14 +1046,23 @@ fn small_json_body(request: &mut Request<'_>, max: usize) -> Result<serde_json::
         .body()
         .take(max as u64 + 1)
         .read_to_end(&mut bytes)
-        .map_err(|err| HttpError::bad_request(format!("cannot read the body: {err}")))?;
+        .map_err(|err| {
+            Problem::new(
+                codes::INVALID_REQUEST_BODY,
+                format!("cannot read the body: {err}"),
+            )
+        })?;
     if bytes.len() > max {
         return Err(too_large());
     }
-    let body: serde_json::Value = serde_json::from_slice(&bytes)
-        .map_err(|err| HttpError::bad_request(format!("malformed JSON body: {err}")))?;
+    let body: serde_json::Value = serde_json::from_slice(&bytes).map_err(|err| {
+        Problem::new(codes::MALFORMED_JSON, format!("malformed JSON body: {err}"))
+    })?;
     if !body.is_object() {
-        return Err(HttpError::bad_request("the body must be a JSON object"));
+        return Err(Problem::new(
+            codes::INVALID_REQUEST_BODY,
+            "the body must be a JSON object",
+        ));
     }
     Ok(body)
 }
@@ -1010,10 +1076,10 @@ struct LoginBody {
 
 /// `POST /api/login {"token"}`: a browser session for the user token, its id in the
 /// `gs_session` cookie; `401` for a token no user holds.
-fn login(access: &Access, modes: &Modes, request: &mut Request<'_>) -> Result<Response, HttpError> {
+fn login(access: &Access, modes: &Modes, request: &mut Request<'_>) -> Result<Response, Problem> {
     let body = small_json_body(request, MAX_LOGIN_BODY)?;
     let body: LoginBody = serde_json::from_value(body)
-        .map_err(|err| HttpError::bad_request(format!("the body must be {{\"token\"}}: {err}")))?;
+        .map_err(|err| crate::problem::body_problem_as(&err, "the body must be {\"token\"}"))?;
     match access.login(body.token.trim()) {
         Ok((id, principal)) => {
             let cookie = modes.session_cookie(id.expose());
@@ -1029,22 +1095,22 @@ fn login(access: &Access, modes: &Modes, request: &mut Request<'_>) -> Result<Re
         }
         Err(AuthError::Unavailable(message)) => {
             tracing::error!(target: "graphersal_server", "login: {message}");
-            Err(HttpError::new(
-                500,
+            Err(Problem::new(
+                codes::INTERNAL_ERROR,
                 format!("cannot start a session: {message}"),
             ))
         }
-        Err(err) => Ok(unauthorized(&err.to_string(), None)),
+        Err(err) => Ok(unauthorized(codes::TOKEN_INVALID, &err.to_string(), None)),
     }
 }
 
 /// `POST /api/logout`: the browser session of the request's cookie ends (if any) and the cookie
 /// is cleared; `{"logged_out": bool}` (`false`: there was no live session).
-fn logout(access: &Access, modes: &Modes, request: &Request<'_>) -> Result<Response, HttpError> {
+fn logout(access: &Access, modes: &Modes, request: &Request<'_>) -> Result<Response, Problem> {
     let ended = match crate::access::cookie(request, SESSION_COOKIE) {
         Some(id) => access.logout(id).map_err(|err| {
             tracing::error!(target: "graphersal_server", "logout: {err}");
-            HttpError::new(500, err.to_string())
+            Problem::new(codes::INTERNAL_ERROR, err.to_string())
         })?,
         None => false,
     };
@@ -1097,18 +1163,17 @@ pub(crate) fn no_store(response: Response) -> Response {
 }
 
 /// `405` for `method` on `path`.
-fn not_allowed(method: &Method, path: &str) -> HttpError {
-    HttpError::new(405, format!("method {method} is not allowed on {path}"))
+fn not_allowed(method: &Method, path: &str) -> Problem {
+    Problem::new(
+        codes::METHOD_NOT_ALLOWED,
+        format!("method {method} is not allowed on {path}"),
+    )
 }
 
-/// The `{"error": message}` answer of a refused request (as `graphersal_serve` answers it).
-fn error_response(error: HttpError) -> Response {
-    let response = Response::json(error.status(), &json!({ "error": error.message() }));
-    if error.status() == 503 {
-        response.with_header("Retry-After", "1")
-    } else {
-        response
-    }
+/// The problem document of a refused request (an engine helper's `HttpError` classified by
+/// [`Problem::from`]).
+fn error_response(problem: impl Into<Problem>) -> Response {
+    problem.into().response()
 }
 
 /// `GET /api/info` at the root: the server's identity (`server: "graphersal-server"`), the
@@ -1122,7 +1187,7 @@ fn error_response(error: HttpError) -> Response {
 /// it; the profile's modules read it from `api.info.host`); `mcp` is the MCP endpoint's status
 /// (`{endpoint: "/mcp", readOnly, client}`), null when MCP is off.
 #[cfg(test)]
-fn info(upload_bytes: u64, mcp: Option<serde_json::Value>) -> Result<Response, HttpError> {
+fn info(upload_bytes: u64, mcp: Option<serde_json::Value>) -> Result<Response, Problem> {
     Ok(Response::json(
         200,
         &info_value(upload_bytes, mcp, crate::ui_assets::View::Admin)?,
@@ -1131,10 +1196,10 @@ fn info(upload_bytes: u64, mcp: Option<serde_json::Value>) -> Result<Response, H
 
 /// The server's UI profile for `view` ([`crate::ui_assets::profile_for`]: an admin's tabs, a
 /// user's "My databases", anonymous's "Sign in"); `500` when it cannot be built.
-fn ui_profile(view: crate::ui_assets::View) -> Result<serde_json::Value, HttpError> {
+fn ui_profile(view: crate::ui_assets::View) -> Result<serde_json::Value, Problem> {
     crate::ui_assets::profile_for(view).map_err(|err| {
         tracing::error!("{err}");
-        HttpError::new(500, err)
+        Problem::new(codes::INTERNAL_ERROR, err)
     })
 }
 
@@ -1143,7 +1208,7 @@ fn info_value(
     upload_bytes: u64,
     mcp: Option<serde_json::Value>,
     view: crate::ui_assets::View,
-) -> Result<serde_json::Value, HttpError> {
+) -> Result<serde_json::Value, Problem> {
     let profile = ui_profile(view)?;
     Ok(json!({
             "server": SERVER_NAME,
@@ -1166,7 +1231,7 @@ fn info_value(
 /// takes the answer as its engine's by `protocol` and shows `uiProfile`; `login` names the
 /// login page), and `version` and `engine_version` when `show_version` (`[http]
 /// show_version_to_anonymous`, default `true`); the router adds the principal.
-fn anonymous_info(show_version: bool) -> Result<serde_json::Value, HttpError> {
+fn anonymous_info(show_version: bool) -> Result<serde_json::Value, Problem> {
     let mut answer = json!({
         "server": SERVER_NAME,
         "protocol": graphersal_serve::PROTOCOL,
@@ -1428,7 +1493,12 @@ mod tests {
         assert!(!String::from_utf8_lossy(other.body()).contains("server-ui.css"));
         let missing = get(&router, "/db/x/api/info", Some("127.0.0.1:8484"));
         assert_eq!(missing.status(), 404);
-        assert!(json_of(&missing)["error"].as_str().unwrap().contains("'x'"));
+        assert!(
+            json_of(&missing)["detail"]
+                .as_str()
+                .unwrap()
+                .contains("'x'")
+        );
         let post = router.route(
             Request::new(Method::Post, "/api/info", std::io::empty())
                 .with_header("Host", "127.0.0.1:8484"),

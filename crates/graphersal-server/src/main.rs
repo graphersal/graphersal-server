@@ -111,7 +111,7 @@ Usage:
       directory without access.toml, the first admin's token, once) and its address on
       stdout. Refused while a server runs on DIR; on failure the log's last lines.
   graphersal-server stop --dir DIR [--timeout SECS]
-      Asks the server running on DIR to stop (POST /api/admin/shutdown with the operator
+      Asks the server running on DIR to stop (POST /api/v1/admin/shutdown with the operator
       token of DIR/server.run; SIGTERM when its API cannot be reached, unix) and waits until
       it stopped (at most SECS, default 60). No server: prints `not running` (exit 0) and
       removes a stale server.run.

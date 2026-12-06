@@ -407,7 +407,7 @@ impl Admin {
                 name: running.repo.clone(),
                 message: format!(
                     "a download of {} ({}) is running: wait for it, or cancel it (POST \
-                     /api/admin/models/download/cancel)",
+                     /api/v1/admin/models/download/cancel)",
                     running.repo, running.revision
                 ),
             })?;

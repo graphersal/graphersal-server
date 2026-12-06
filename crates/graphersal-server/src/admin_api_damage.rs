@@ -45,7 +45,9 @@
 //! stay, `with`'s name and grants are gone. `409` for a layer, base or failed database, or
 //! while an alias names `with`.
 
-use graphersal_serve::{HttpError, Method, Request, Response};
+use graphersal_serve::{Method, Request, Response};
+
+use crate::problem::{Problem, codes};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -78,12 +80,12 @@ pub(super) fn route(
     method: &Method,
     segments: &[&str],
     request: &mut Request<'_>,
-) -> Option<Result<Response, HttpError>> {
+) -> Option<Result<Response, Problem>> {
     let read = matches!(method, Method::Get | Method::Head);
     let not_allowed = |path: &str| {
-        Err(HttpError::new(
-            405,
-            format!("method {method} is not allowed on /api/admin/{path}"),
+        Err(Problem::new(
+            codes::METHOD_NOT_ALLOWED,
+            format!("method {method} is not allowed on /api/v1/admin/{path}"),
         ))
     };
     Some(match segments {
@@ -107,12 +109,10 @@ pub(super) fn route(
                 Ok(text) => match serde_json::from_str::<RepairBody>(&text) {
                     Ok(body) => body,
                     Err(err) => {
-                        return Some(Err(HttpError::bad_request(format!(
-                            "invalid request body: {err}"
-                        ))));
+                        return Some(Err(crate::problem::body_problem(&err)));
                     }
                 },
-                Err(err) => return Some(Err(err)),
+                Err(err) => return Some(Err(err.into())),
             };
             Ok(repair(admin, name, body.name.as_deref()))
         }
@@ -122,12 +122,15 @@ pub(super) fn route(
                 Err(err) => return Some(Err(err)),
             };
             if !body.confirm {
-                return Some(Err(HttpError::bad_request(format!(
-                    "a swap moves the database '{}' to trash/ and gives its name to '{}': \
+                return Some(Err(Problem::new(
+                    codes::INVALID_INPUT,
+                    format!(
+                        "a swap moves the database '{}' to trash/ and gives its name to '{}': \
                      confirm it with \"confirm\": true",
-                    fold(name),
-                    fold(&body.with)
-                ))));
+                        fold(name),
+                        fold(&body.with)
+                    ),
+                )));
             }
             Ok(swap(admin, name, &body.with))
         }
@@ -187,7 +190,7 @@ pub(crate) fn model_help(facts: &VerifyFacts) -> String {
         }
     }
     parts.push(
-        "the admin API: POST /api/admin/models {\"path\": \"<model directory, .tar or \
+        "the admin API: POST /api/v1/admin/models {\"path\": \"<model directory, .tar or \
          .gsnap>\"} or {\"repo\": \"<owner/name>\"}"
             .to_string(),
     );
@@ -197,10 +200,10 @@ pub(crate) fn model_help(facts: &VerifyFacts) -> String {
 /// What to do about the damaged database `name`.
 pub(crate) fn damage_help(name: &str) -> String {
     format!(
-        "repair it into a new database: POST /api/admin/databases/{name}/repair (the damaged \
+        "repair it into a new database: POST /api/v1/admin/databases/{name}/repair (the damaged \
          one is not changed; then let the copy take its name: POST \
-         /api/admin/databases/{name}/swap {{\"with\": \"{name}-repaired\", \"confirm\": \
-         true}}), or restore a backup: GET /api/admin/databases/{name}/backups"
+         /api/v1/admin/databases/{name}/swap {{\"with\": \"{name}-repaired\", \"confirm\": \
+         true}}), or restore a backup: GET /api/v1/admin/databases/{name}/backups"
     )
 }
 
@@ -236,15 +239,15 @@ fn repair(admin: &Admin, name: &str, new_name: Option<&str>) -> Response {
             entry["repair"] = repair_json(&repaired.report);
             entry["next"] = json!({
                 "swap": format!(
-                    "POST /api/admin/databases/{source}/swap {{\"with\": \"{new}\", \"confirm\": true}}"
+                    "POST /api/v1/admin/databases/{source}/swap {{\"with\": \"{new}\", \"confirm\": true}}"
                 ),
                 "keep": format!(
                     "nothing to do: '{source}' stays as it is (in maintenance while damaged) and \
                      '{new}' is a database of its own; delete one later with DELETE \
-                     /api/admin/databases/<name>"
+                     /api/v1/admin/databases/<name>"
                 ),
                 "restore": format!(
-                    "or restore a backup instead: GET /api/admin/databases/{source}/backups"
+                    "or restore a backup instead: GET /api/v1/admin/databases/{source}/backups"
                 ),
             });
             Response::json(201, &entry)
@@ -252,8 +255,8 @@ fn repair(admin: &Admin, name: &str, new_name: Option<&str>) -> Response {
         Err(err) => {
             let help = match &err {
                 crate::error::ServerError::Refused { .. } => Some(format!(
-                    "restore a backup: GET /api/admin/databases/{}/backups, then POST \
-                     /api/admin/databases/{}/restore {{\"backup\": \"<backup>\", \"name\": \
+                    "restore a backup: GET /api/v1/admin/databases/{}/backups, then POST \
+                     /api/v1/admin/databases/{}/restore {{\"backup\": \"<backup>\", \"name\": \
                      \"<new>\"}}",
                     fold(name),
                     fold(name)

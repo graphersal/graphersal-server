@@ -80,7 +80,7 @@ fn a_connection_over_the_cap_is_answered_503_with_retry_after() {
     assert!(answer.contains("\r\nConnection: close\r\n"), "{answer}");
     let body: Value = serde_json::from_str(answer.split("\r\n\r\n").nth(1).unwrap()).unwrap();
     assert!(
-        body["error"]
+        body["detail"]
             .as_str()
             .unwrap()
             .contains("connection limit (1 open"),

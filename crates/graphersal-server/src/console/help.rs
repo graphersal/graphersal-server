@@ -20,8 +20,9 @@ use super::render::BIN;
 
 /// The methods a help names a route with.
 const METHODS: [&str; 4] = ["GET", "POST", "PUT", "DELETE"];
-/// The admin API's prefix.
-const PREFIX: &str = "/api/admin/";
+/// The admin API's prefixes: the versioned one the server's help texts name, and the former
+/// unversioned one (an older server's texts).
+const PREFIXES: [&str; 2] = ["/api/v1/admin/", "/api/admin/"];
 
 /// `help` with every admin route it names replaced by its console command on the server
 /// directory `dir_arg` (already a shell word).
@@ -61,12 +62,13 @@ pub(crate) fn console_help(help: &str, dir_arg: &str) -> String {
     out
 }
 
-/// The first `METHOD /api/admin/` in `text`: its byte offset and the method.
+/// The first `METHOD /api/v1/admin/` (or `METHOD /api/admin/`) in `text`: its byte offset and the method.
 fn next_route(text: &str) -> Option<(usize, &'static str)> {
     METHODS
         .iter()
-        .filter_map(|method| {
-            text.find(&format!("{method} {PREFIX}"))
+        .flat_map(|method| PREFIXES.iter().map(move |prefix| (method, prefix)))
+        .filter_map(|(method, prefix)| {
+            text.find(&format!("{method} {prefix}"))
                 .map(|at| (at, *method))
         })
         .min_by_key(|(at, _)| *at)
@@ -75,7 +77,9 @@ fn next_route(text: &str) -> Option<(usize, &'static str)> {
 /// The console command of the route `method path` (with its JSON `body`), `None` when the
 /// console has none.
 fn command(method: &str, path: &str, body: Option<&Value>, dir_arg: &str) -> Option<String> {
-    let path = path.strip_prefix(PREFIX)?;
+    let path = PREFIXES
+        .iter()
+        .find_map(|prefix| path.strip_prefix(prefix))?;
     let (path, query) = path.split_once('?').unwrap_or((path, ""));
     let param = |key: &str| {
         query
@@ -250,6 +254,25 @@ fn word(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn versioned_admin_paths_become_console_commands_too() {
+        assert_eq!(
+            console_help("GET /api/v1/admin/imports lists the import inbox", "srv"),
+            console_help("GET /api/admin/imports lists the import inbox", "srv"),
+        );
+        assert_eq!(
+            console_help(
+                "unload it first: POST /api/v1/admin/databases/acme/unload",
+                "srv"
+            ),
+            console_help(
+                "unload it first: POST /api/admin/databases/acme/unload",
+                "srv"
+            ),
+        );
+        assert!(!console_help("GET /api/v1/admin/databases lists them", "srv").contains("/api/"),);
+    }
 
     #[test]
     fn the_inbox_listing_becomes_import_list() {

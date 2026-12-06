@@ -30,6 +30,7 @@ use serde_json::{Value, json};
 use crate::access::{Access, Principal, PrincipalKind};
 use crate::audit::AuditEvent;
 use crate::loader::Loader;
+use crate::problem::{Problem, codes};
 use crate::registry::DbState;
 use crate::serve::StopHook;
 use crate::usage::{MemoryFigures, MemorySettings, memory_json};
@@ -112,10 +113,13 @@ pub(crate) fn route(
     match endpoint {
         SERVER if read => Some(Response::json(200, &server_json(facts, loader))),
         SHUTDOWN if *method == Method::Post => Some(shutdown(hook, access, principal)),
-        SERVER | SHUTDOWN => Some(Response::json(
-            405,
-            &json!({ "error": format!("method {method} is not allowed on /api/admin/{endpoint}") }),
-        )),
+        SERVER | SHUTDOWN => Some(
+            Problem::new(
+                codes::METHOD_NOT_ALLOWED,
+                format!("method {method} is not allowed on /api/v1/admin/{endpoint}"),
+            )
+            .response(),
+        ),
         _ => None,
     }
 }
@@ -199,26 +203,27 @@ fn server_json(facts: Option<&ServerFacts>, loader: &Loader) -> Value {
 /// `POST /api/admin/shutdown` (module docs).
 fn shutdown(hook: Option<&StopHook>, access: &Access, principal: &Principal) -> Response {
     if principal.kind == PrincipalKind::Everyone {
-        return Response::json(
-            403,
-            &json!({
-                "error": "stopping the server needs the operator token or an admin user's \
-                          token, also with access control off",
-                "help": "run graphersal-server stop --dir DIR as the directory's owner (the \
-                         operator token of server.run), or send an admin user's token",
-            }),
-        );
+        return Problem::new(
+            codes::OPERATOR_REQUIRED,
+            "stopping the server needs the operator token or an admin user's token, also with \
+             access control off",
+        )
+        .with_help(
+            "run graphersal-server stop --dir DIR as the directory's owner (the operator token \
+             of server.run), or send an admin user's token",
+        )
+        .response();
     }
     let Some(hook) = hook else {
-        return Response::json(
-            409,
-            &json!({
-                "error": "this server cannot be stopped through its API: the process that \
-                          started it gave no stop hook",
-                "help": "stop it in the process that runs it (Ctrl+C or SIGTERM for \
-                         graphersal-server serve)",
-            }),
-        );
+        return Problem::new(
+            codes::NOT_STOPPABLE,
+            "this server cannot be stopped through its API: the process that started it gave \
+             no stop hook",
+        )
+        .with_help(
+            "stop it in the process that runs it (Ctrl+C or SIGTERM for graphersal-server serve)",
+        )
+        .response();
     };
     access
         .audit_as(principal)

@@ -369,7 +369,7 @@ fn a_reset_waits_for_a_running_query_then_refuses() {
     let reading = store.graph().read();
     let refused = super::layer::reset_graph("l1", store.graph(), Duration::from_millis(200));
     assert!(
-        matches!(&refused, Err(ServerError::Refused { message, .. }) if message.contains("runs/cancel")),
+        matches!(&refused, Err(ServerError::Busy { message, .. }) if message.contains("runs/cancel")),
         "{refused:?}"
     );
     drop(reading);

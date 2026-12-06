@@ -157,6 +157,7 @@ fn download(server: RunInfo, out: &Path, with_databases: bool) -> Result<Outcome
                 answer.status
             ),
             help: None,
+            code: None,
         });
     }
     std::fs::rename(&part, out).map_err(|err| {

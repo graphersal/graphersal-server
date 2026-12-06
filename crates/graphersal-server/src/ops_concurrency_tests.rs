@@ -1,5 +1,5 @@
 //! Concurrent admin changes over a real listener: the revisions of the shared objects
-//! (`crate::revision`: a stale change is `409`, nothing changed) and a stress test of many
+//! (`crate::revision`: a stale `If-Match` is `412`, nothing changed) and a stress test of many
 //! clients changing users, grants, aliases, flags and databases at once (every acknowledged
 //! change is on disk and in memory, the files parse, no temporary file is left, the memory
 //! equals a fresh load).
@@ -135,13 +135,29 @@ fn revision_of(answer: &Answer) -> String {
         .to_string()
 }
 
-/// A refused stale change: `409`, the help, the current revision.
+/// A refused stale change: `412` (code 5009), the help, the current revision in `details`.
 fn assert_conflict(answer: &Answer, current: &str) {
-    assert_eq!(answer.status, 409, "{}", answer.body);
+    assert_eq!(answer.status, 412, "{}", answer.body);
+    assert_eq!(answer.body["code"], 5009, "{}", answer.body);
     assert_eq!(answer.body["help"], CONFLICT_HELP, "{}", answer.body);
-    assert_eq!(answer.body["revision"], current, "{}", answer.body);
-    let error = answer.body["error"].as_str().unwrap_or_default();
+    assert_eq!(
+        answer.body["details"]["revision"], current,
+        "{}",
+        answer.body
+    );
+    let error = answer.body["detail"].as_str().unwrap_or_default();
     assert!(error.contains("changed by someone else"), "{error}");
+}
+
+/// A body naming `revision` (before 0.5.0 the other way to send it): an unknown field.
+fn assert_unknown_revision_field(answer: &Answer) {
+    assert_eq!(answer.status, 400, "{}", answer.body);
+    assert_eq!(answer.body["code"], 4, "{}", answer.body);
+    assert_eq!(
+        answer.body["details"]["field"], "revision",
+        "{}",
+        answer.body
+    );
 }
 
 #[test]
@@ -170,10 +186,7 @@ fn stale_revisions_are_refused_and_change_nothing() {
     let grant = json!({"subject": "bob", "database": "acme", "level": "read"});
     let mut stale = grant.clone();
     stale["revision"] = json!(r1);
-    assert_conflict(
-        &client.send("POST", "/api/admin/grants", Some(&stale), None),
-        &r2,
-    );
+    assert_unknown_revision_field(&client.send("POST", "/api/admin/grants", Some(&stale), None));
     assert_conflict(
         &client.send("POST", "/api/admin/grants", Some(&grant), Some(&r1)),
         &r2,
@@ -193,8 +206,8 @@ fn stale_revisions_are_refused_and_change_nothing() {
     let roles = client.send(
         "PUT",
         "/api/admin/users/bob/admin",
-        Some(&json!({"admin": true, "revision": r2})),
-        None,
+        Some(&json!({"admin": true})),
+        Some(&r2),
     );
     assert_conflict(&roles, &r3);
     assert_eq!(
@@ -214,8 +227,8 @@ fn stale_revisions_are_refused_and_change_nothing() {
     let set = client.send(
         "PUT",
         "/api/admin/aliases/live",
-        Some(&json!({"target": "acme", "revision": a1})),
-        None,
+        Some(&json!({"target": "acme"})),
+        Some(&a1),
     );
     assert_eq!(set.status, 200, "{}", set.body);
     let aliases = client.get("/api/admin/aliases");
@@ -228,8 +241,8 @@ fn stale_revisions_are_refused_and_change_nothing() {
     let flip = client.send(
         "PUT",
         "/api/admin/aliases/live",
-        Some(&json!({"target": "beta", "revision": a1})),
-        None,
+        Some(&json!({"target": "beta"})),
+        Some(&a1),
     );
     assert_conflict(&flip, &a2);
     let rename = client.send(
@@ -272,8 +285,8 @@ fn stale_revisions_are_refused_and_change_nothing() {
     let on = client.send(
         "PUT",
         "/api/admin/databases/acme/read-only",
-        Some(&json!({"read_only": true, "revision": d1})),
-        None,
+        Some(&json!({"read_only": true})),
+        Some(&d1),
     );
     assert_eq!(on.status, 200, "{}", on.body);
     let d2 = revision_of(&on);
@@ -288,8 +301,8 @@ fn stale_revisions_are_refused_and_change_nothing() {
     let off = client.send(
         "PUT",
         "/api/admin/databases/acme/read-only",
-        Some(&json!({"read_only": false, "revision": d1})),
-        None,
+        Some(&json!({"read_only": false})),
+        Some(&d1),
     );
     assert_conflict(&off, &d2);
     let on_disk = DatabaseConfig::read(&dir.databases().join("acme")).unwrap();
@@ -302,8 +315,8 @@ fn stale_revisions_are_refused_and_change_nothing() {
     let auto = client.send(
         "PUT",
         "/api/admin/databases/beta/auto-load",
-        Some(&json!({"auto_load": true, "revision": beta})),
-        None,
+        Some(&json!({"auto_load": true})),
+        Some(&beta),
     );
     assert_eq!(auto.status, 200, "{}", auto.body);
     running.stop().unwrap();
@@ -335,7 +348,7 @@ struct Model {
     auto_load: bool,
     /// The `auto_load` values of the shared database this client set (acknowledged).
     shared: Vec<bool>,
-    /// The changes sent with a revision that met a `409` (retried without one).
+    /// The changes sent with a revision that met a `412` (retried without one).
     conflicts: usize,
 }
 
@@ -348,7 +361,7 @@ fn fixed(i: usize) -> String {
 }
 
 /// One client's run: `ROUNDS` mixed admin changes; some carry the revision just read (a
-/// `409` is retried without one).
+/// `412` is retried without one).
 fn client_run(client: &Client, me: usize) -> Model {
     let mut model = Model::default();
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ ((me as u64 + 1) * 0x1000_0001));
@@ -369,7 +382,7 @@ fn client_run(client: &Client, me: usize) -> Model {
         let aliases: Vec<String> = model.aliases.keys().cloned().collect();
         let created: Vec<String> = model.created.iter().cloned().collect();
         let action = rng.below(14);
-        // Sends with the revision of `revision_path` when `checked`; a `409` is retried
+        // Sends with the revision of `revision_path` when `checked`; a `412` is retried
         // without (the object changed meanwhile: another client's change).
         let send = |method: &str, path: &str, body: Option<Value>, revision_path: &str| {
             if checked {
@@ -377,7 +390,7 @@ fn client_run(client: &Client, me: usize) -> Model {
                     .as_str()
                     .map(str::to_string);
                 let answer = client.send(method, path, body.as_ref(), revision.as_deref());
-                if answer.status != 409 {
+                if answer.status != 412 {
                     return answer;
                 }
                 assert_eq!(answer.body["help"], CONFLICT_HELP, "{}", answer.body);

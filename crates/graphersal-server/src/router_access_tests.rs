@@ -251,7 +251,7 @@ fn the_admin_api_and_runs_are_for_admins_only() {
             let refused = get(&fx, Who::Bearer(user), url);
             assert_eq!(refused.status(), 404, "{url}");
             assert_eq!(
-                json_of(&refused)["error"],
+                json_of(&refused)["detail"],
                 format!("unknown endpoint {url}"),
                 "as if the API did not exist: {url}"
             );
@@ -363,10 +363,16 @@ fn database_routes_follow_the_grant_and_hide_the_rest() {
             assert_eq!(hidden.status(), 404, "{url}");
             assert_eq!(
                 json_of(&hidden),
-                json!({
-                    "error": format!("no database or alias '{name}'"),
-                    "help": "GET /api/admin/databases lists the databases and aliases",
-                }),
+                serde_json::from_str::<Value>(
+                    &crate::problem::Problem::new(
+                        crate::problem::codes::DATABASE_NOT_FOUND,
+                        format!("no database or alias '{name}'"),
+                    )
+                    .with_help("GET /api/v1/databases lists the databases you can reach")
+                    .with_detail_field("name", json!(name))
+                    .to_json_text()
+                )
+                .unwrap(),
                 "{url}"
             );
         }
@@ -796,6 +802,12 @@ fn put(fx: &Fixture, who: Who<'_>, url: &str, body: Value) -> Response {
     send(fx, who, Method::Put, url, Some(body), &[])
 }
 
+/// [`put`] based on `revision` (`If-Match`).
+fn put_if(fx: &Fixture, who: Who<'_>, url: &str, body: Value, revision: &str) -> Response {
+    let tag = crate::revision::etag(revision);
+    send(fx, who, Method::Put, url, Some(body), &[("If-Match", &tag)])
+}
+
 /// `response`'s JSON, asserting `status`.
 fn expect(response: Response, status: u16) -> Value {
     assert_eq!(
@@ -818,7 +830,7 @@ fn the_users_api_is_for_admins_and_manages_users_and_grants() {
     ] {
         assert_unauthorized(&get(&fx, Who::Anonymous, url), url);
         let refused = expect(get(&fx, Who::Bearer(bob), url), 404);
-        assert_eq!(refused["error"], format!("unknown endpoint {url}"));
+        assert_eq!(refused["detail"], format!("unknown endpoint {url}"));
     }
     assert_unauthorized(
         &post(
@@ -897,7 +909,7 @@ fn the_users_api_is_for_admins_and_manages_users_and_grants() {
         409,
     );
     assert!(
-        again["error"].as_str().unwrap().contains("exists"),
+        again["detail"].as_str().unwrap().contains("exists"),
         "{again}"
     );
     expect(
@@ -1186,7 +1198,7 @@ fn the_last_admin_is_never_removed_demoted_or_locked_out() {
         for who in [Who::Bearer(alice), Who::Bearer(OPERATOR)] {
             let refused = expect(send(&fx, who, method.clone(), url, body.clone(), &[]), 409);
             assert!(
-                refused["error"]
+                refused["detail"]
                     .as_str()
                     .unwrap()
                     .contains("'alice' is the last admin"),
@@ -1196,7 +1208,7 @@ fn the_last_admin_is_never_removed_demoted_or_locked_out() {
                 refused["help"]
                     .as_str()
                     .unwrap()
-                    .contains("POST /api/admin/users/<name>/token"),
+                    .contains("POST /api/v1/admin/users/<name>/token"),
                 "{refused}"
             );
         }
@@ -1705,7 +1717,7 @@ fn the_import_inbox_is_listed_and_imported_by_admins_only_and_stays_inside() {
         missing["help"]
             .as_str()
             .unwrap()
-            .contains("GET /api/admin/imports")
+            .contains("GET /api/v1/admin/imports")
     );
     // Both or neither of path and inbox: 400.
     for body in [
@@ -1731,7 +1743,7 @@ fn the_import_inbox_is_listed_and_imported_by_admins_only_and_stays_inside() {
             409,
         );
         assert!(
-            answer["error"]
+            answer["detail"]
                 .as_str()
                 .unwrap()
                 .contains("outside imports/"),
@@ -1820,7 +1832,9 @@ fn a_grant_on_an_alias_reaches_its_current_target_only_through_the_alias() {
     assert_eq!(real.status(), 404);
     let unknown = get(&fx, Who::Bearer(carol), "/db/zz/api/info");
     assert_eq!(
-        String::from_utf8_lossy(real.body()).replace("'h'", "'zz'"),
+        String::from_utf8_lossy(real.body())
+            .replace("'h'", "'zz'")
+            .replace("\"name\":\"h\"", "\"name\":\"zz\""),
         String::from_utf8_lossy(unknown.body())
     );
     // Anonymous has no grant on the alias: 401 as for every name.
@@ -2416,31 +2430,21 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
 
     // Off: both endpoints 503 with help, a stale revision is refused, back on: the sessions go on.
     let off = expect(
-        put(
-            &fx,
-            alice,
-            "/api/admin/mcp",
-            json!({"enabled": false, "revision": r0}),
-        ),
+        put_if(&fx, alice, "/api/admin/mcp", json!({"enabled": false}), &r0),
         200,
     );
     assert_eq!(off["enabled"], false);
     assert_eq!(off["serving"], false);
     let stale = expect(
-        put(
-            &fx,
-            alice,
-            "/api/admin/mcp",
-            json!({"enabled": true, "revision": r0}),
-        ),
-        409,
+        put_if(&fx, alice, "/api/admin/mcp", json!({"enabled": true}), &r0),
+        412,
     );
-    assert_eq!(stale["revision"], off["revision"]);
+    assert_eq!(stale["details"]["revision"], off["revision"]);
     for (path, id, who) in [("/mcp", &session, bob), ("/db/w/mcp", &mounted, alice)] {
         let refused = mcp(&fx, who, path, Some(id), list.clone());
         assert_eq!(refused.status(), 503, "{path}");
         let body = json_of(&refused);
-        assert_eq!(body["error"], "MCP is switched off on this server");
+        assert_eq!(body["detail"], "MCP is switched off on this server");
         assert!(body["help"].as_str().unwrap().contains("mcp on"), "{body}");
     }
     let text = std::fs::read_to_string(fx.loader.registry().dir().mcp_settings_path()).unwrap();
@@ -2498,7 +2502,7 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
     assert!(error, "{text}");
     let refused = mcp(&fx, alice, "/db/w/mcp", Some(&mounted), list.clone());
     assert_eq!(refused.status(), 404);
-    assert_eq!(json_of(&refused)["error"], "MCP is switched off for 'w'");
+    assert_eq!(json_of(&refused)["detail"], "MCP is switched off for 'w'");
     let before = person_count(&fx, "w");
     execute(&fx, bob, "w", WRITE);
     assert_eq!(person_count(&fx, "w"), before + 1, "HTTP is not touched");
@@ -2673,7 +2677,7 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
         unknown["help"]
             .as_str()
             .unwrap()
-            .contains("GET /api/admin/mcp"),
+            .contains("GET /api/v1/admin/mcp"),
         "{unknown}"
     );
     expect(
@@ -2681,13 +2685,14 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
         400,
     );
     expect(
-        put(
+        put_if(
             &fx,
             alice,
             "/api/admin/mcp/databases/w",
-            json!({"exposed": false, "revision": r0}),
+            json!({"exposed": false}),
+            &r0,
         ),
-        409,
+        412,
     );
     assert_eq!(get(&fx, alice, "/api/admin/mcp/other").status(), 404);
     assert_eq!(post(&fx, alice, "/api/admin/mcp", json!({})).status(), 405);
@@ -2949,11 +2954,12 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
         Some(crate::revision::etag(&revision).as_str())
     );
     let changed = expect(
-        put(
+        put_if(
             &fx,
             alice,
             url,
-            json!({"description": "Acme's graph", "revision": revision}),
+            json!({"description": "Acme's graph"}),
+            &revision,
         ),
         200,
     );
@@ -2961,17 +2967,12 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
     assert_eq!(changed["database"]["description"], "Acme's graph");
     let new_revision = changed["revision"].as_str().unwrap().to_string();
     assert_ne!(new_revision, revision);
-    // The old revision is stale now: 409 with the current one, nothing changed.
+    // The old revision is stale now: 412 with the current one, nothing changed.
     let stale = expect(
-        put(
-            &fx,
-            alice,
-            url,
-            json!({"description": "lost", "revision": revision}),
-        ),
-        409,
+        put_if(&fx, alice, url, json!({"description": "lost"}), &revision),
+        412,
     );
-    assert_eq!(stale["revision"], new_revision.as_str());
+    assert_eq!(stale["details"]["revision"], new_revision.as_str());
     assert!(
         stale["help"].as_str().unwrap().contains("reload"),
         "{stale}"
@@ -2984,7 +2985,7 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
         Some(json!({"auto_load": true})),
         &[("If-Match", &crate::revision::etag(&revision))],
     );
-    assert_eq!(stale.status(), 409);
+    assert_eq!(stale.status(), 412);
     let now = expect(get(&fx, alice, url), 200);
     assert_eq!(now["database"]["description"], "Acme's graph");
     assert_eq!(now["database"]["auto_load"], false);
@@ -2992,11 +2993,12 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
     // Read-only and auto-load in one change: the loaded database is flipped at once.
     let before = person_count(&fx, "w");
     let changed = expect(
-        put(
+        put_if(
             &fx,
             alice,
             url,
-            json!({"read_only": true, "auto_load": true, "revision": new_revision}),
+            json!({"read_only": true, "auto_load": true}),
+            &new_revision,
         ),
         200,
     );
@@ -3092,7 +3094,7 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
     ] {
         let refusal = expect(put(&fx, alice, url, body.clone()), 400);
         assert!(
-            refusal["error"].as_str().unwrap().contains(needle),
+            refusal["detail"].as_str().unwrap().contains(needle),
             "{body}: {refusal}"
         );
     }
@@ -3114,7 +3116,7 @@ fn database_settings_show_everything_and_change_with_revisions_validation_and_au
         refusal["help"]
             .as_str()
             .unwrap()
-            .contains("PUT /api/admin/databases/r/settings"),
+            .contains("PUT /api/v1/admin/databases/r/settings"),
         "{refusal}"
     );
     assert_eq!(
@@ -3227,7 +3229,7 @@ fn database_durability_is_written_at_once_and_applies_at_the_next_load() {
     for bad in ["never", "interval-0", "interval-3600001", "OS"] {
         let refusal = expect(put(&fx, alice, url, json!({"durability": bad})), 400);
         assert!(
-            refusal["error"].as_str().unwrap().contains("every-commit"),
+            refusal["detail"].as_str().unwrap().contains("every-commit"),
             "{bad}: {refusal}"
         );
     }
@@ -3293,7 +3295,7 @@ fn database_durability_is_written_at_once_and_applies_at_the_next_load() {
     let base_url = "/api/admin/databases/h/settings";
     let refusal = expect(put(&fx, alice, base_url, json!({"durability": "os"})), 409);
     assert!(
-        refusal["error"]
+        refusal["detail"]
             .as_str()
             .unwrap()
             .contains("never opened for writing"),
@@ -3453,7 +3455,7 @@ fn the_server_backup_download_is_for_admins_only_and_audited() {
     let refused = get(&open, Who::Anonymous, "/api/admin/server-backup");
     assert_eq!(refused.status(), 403);
     assert!(
-        json_of(&refused)["error"]
+        json_of(&refused)["detail"]
             .as_str()
             .unwrap()
             .contains("token hashes")
@@ -3785,13 +3787,15 @@ fn handles(fx: &Fixture, method: &Method, url: &str) -> bool {
     if answer.status() == 404 {
         let error = serde_json::from_slice::<Value>(answer.body())
             .ok()
-            .and_then(|v| v["error"].as_str().map(str::to_string))
+            .and_then(|v| v["detail"].as_str().map(str::to_string))
             .unwrap_or_default();
         if error.starts_with("unknown") || error.starts_with("not found") || error.is_empty() {
             return false;
         }
     }
-    kind.starts_with("application/json") || kind.starts_with("application/octet-stream")
+    kind.starts_with("application/json")
+        || kind.starts_with("application/problem+json")
+        || kind.starts_with("application/octet-stream")
 }
 
 /// `{x}` segments as `{}`.
@@ -3826,11 +3830,12 @@ fn server_settings_are_for_admins_audited_and_based_on_the_files_revision() {
     assert_eq!(view["restart_pending"], json!([]));
     assert_eq!(view["mcp_expose_new"], json!(false));
     let changed = expect(
-        put(
+        put_if(
             &fx,
             alice,
             "/api/admin/config",
-            json!({"set": {"limits.query.timeout_ms": 250, "jobs.backup_root": "vault"}, "revision": revision}),
+            json!({"set": {"limits.query.timeout_ms": 250, "jobs.backup_root": "vault"}}),
+            &revision,
         ),
         200,
     );
@@ -3866,15 +3871,16 @@ fn server_settings_are_for_admins_audited_and_based_on_the_files_revision() {
     );
     // The old revision is refused, nothing changed.
     let stale = expect(
-        put(
+        put_if(
             &fx,
             alice,
             "/api/admin/config",
-            json!({"set": {"limits.query.timeout_ms": 1}, "revision": revision}),
+            json!({"set": {"limits.query.timeout_ms": 1}}),
+            &revision,
         ),
-        409,
+        412,
     );
-    assert_eq!(stale["revision"], changed["revision"]);
+    assert_eq!(stale["details"]["revision"], changed["revision"]);
     let view = expect(get(&fx, alice, "/api/admin/config"), 200);
     let timeout = view["keys"]
         .as_array()
@@ -4010,7 +4016,7 @@ fn a_layer_reset_over_http_discards_the_changes_and_keeps_grants_aliases_and_mcp
         400,
     );
     assert!(
-        unconfirmed["error"].as_str().unwrap().contains("confirm"),
+        unconfirmed["detail"].as_str().unwrap().contains("confirm"),
         "{unconfirmed}"
     );
     let plain = expect(
@@ -4023,7 +4029,7 @@ fn a_layer_reset_over_http_discards_the_changes_and_keeps_grants_aliases_and_mcp
         409,
     );
     assert!(
-        plain["error"].as_str().unwrap().contains("not a layer"),
+        plain["detail"].as_str().unwrap().contains("not a layer"),
         "{plain}"
     );
     assert!(
@@ -4040,7 +4046,7 @@ fn a_layer_reset_over_http_discards_the_changes_and_keeps_grants_aliases_and_mcp
         409,
     );
     assert!(
-        base["error"].as_str().unwrap().contains("base database"),
+        base["detail"].as_str().unwrap().contains("base database"),
         "{base}"
     );
     assert!(base["help"].as_str().unwrap().contains("l0"), "{base}");
@@ -4122,7 +4128,7 @@ fn access_off_refuses_new_users_and_tokens_to_everyone() {
         let created = post(&fx, who, "/api/admin/users", json!({"name": "eve"}));
         assert_eq!(created.status(), 403, "{}", json_of(&created));
         assert!(
-            json_of(&created)["error"]
+            json_of(&created)["detail"]
                 .as_str()
                 .unwrap()
                 .contains("also with access control off")
@@ -4435,7 +4441,7 @@ fn the_model_download_routes_are_for_admins_only() {
     );
     assert_eq!(refused.status(), 400, "{}", json_of(&refused));
     assert!(
-        json_of(&refused)["error"]
+        json_of(&refused)["detail"]
             .as_str()
             .unwrap()
             .contains("not a Hugging Face repository name")
@@ -4713,7 +4719,7 @@ fn mcp_profiles_apply_per_name_at_once_follow_aliases_and_are_checked() {
         json!({"profile": {"tools": {"inclde": ["gql"]}}}),
     );
     assert_eq!(typo.status(), 400);
-    let error = json_of(&typo)["error"].as_str().unwrap().to_string();
+    let error = json_of(&typo)["detail"].as_str().unwrap().to_string();
     assert!(error.contains("did you mean \"tools.include\""), "{error}");
     let file = put(
         &fx,
@@ -4733,13 +4739,14 @@ fn mcp_profiles_apply_per_name_at_once_follow_aliases_and_are_checked() {
         404
     );
     // A stale revision is refused.
-    let stale = put(
+    let stale = put_if(
         &fx,
         Who::Bearer(alice),
         "/api/admin/mcp/databases/w/profile",
-        json!({"profile": {}, "revision": "0000000000000000"}),
+        json!({"profile": {}}),
+        "0000000000000000",
     );
-    assert_eq!(stale.status(), 409);
+    assert_eq!(stale.status(), 412);
 
     // The server default: names without a profile of their own, and /mcp for everything.
     let default =
@@ -4913,7 +4920,7 @@ fn saved_query_tools_of_a_profile_are_listed_run_and_previewed() {
     );
     assert_eq!(bad.status(), 400);
     assert!(
-        json_of(&bad)["error"]
+        json_of(&bad)["detail"]
             .as_str()
             .unwrap()
             .contains("did you mean \"schema\"")
@@ -5782,4 +5789,413 @@ fn databases_row_level_and_read_only_differ() {
         .unwrap();
     assert_eq!(w["level"], "read");
     assert_eq!(w["read_only"], true);
+}
+
+/// `method url` with the raw `body` and its `content_type` as the operator (the cases `send`
+/// cannot build: a body that is not JSON, another media type).
+fn send_raw(fx: &Fixture, method: Method, url: &str, content_type: &str, body: &[u8]) -> Response {
+    let request = Request::new(method, url, std::io::Cursor::new(body.to_vec()))
+        .with_body_length(Some(body.len()))
+        .with_header("Host", HOST)
+        .with_header("Content-Type", content_type)
+        .with_header("Authorization", &format!("Bearer {OPERATOR}"));
+    fx.router.route(request)
+}
+
+/// The problem document of `response` (problem): its media type, the members of RFC 9457 and
+/// the code table's `type`, `title`, `status` and `retryable` for `code`.
+fn assert_problem(response: &Response, status: u16, code: u16, what: &str) -> Value {
+    let body = String::from_utf8_lossy(response.body()).to_string();
+    assert_eq!(response.status(), status, "{what}: {body}");
+    assert_eq!(
+        header(response, "Content-Type"),
+        Some(crate::problem::PROBLEM_CONTENT_TYPE),
+        "{what}"
+    );
+    assert_eq!(
+        header(response, "Cache-Control"),
+        Some("no-store"),
+        "{what}"
+    );
+    let problem = json_of(response);
+    let entry = crate::problem::ProblemCode::of(code)
+        .unwrap_or_else(|| panic!("{what}: {code} is not in the table"));
+    assert_eq!(problem["code"], code, "{what}: {body}");
+    assert_eq!(problem["status"], status, "{what}: {body}");
+    assert_eq!(
+        entry.status(),
+        status,
+        "{what}: the table's status of {code}"
+    );
+    assert_eq!(problem["title"], entry.title(), "{what}");
+    assert_eq!(problem["type"], entry.type_uri(), "{what}");
+    assert_eq!(problem["retryable"], entry.retryable(), "{what}");
+    assert!(
+        problem["detail"].as_str().is_some_and(|d| !d.is_empty()),
+        "{what}: {body}"
+    );
+    assert!(problem.get("error").is_none(), "{what}: no old error key");
+    assert!(problem.get("instance").is_none(), "{what}");
+    if entry.retryable() && status == 503 {
+        assert_eq!(header(response, "Retry-After"), Some("1"), "{what}");
+    }
+    problem
+}
+
+/// Every error answer the server makes is a problem document of RFC 9457 with the code of its
+/// case (table-driven over the router, the admin API and the mounts).
+#[test]
+fn every_error_answer_is_a_problem_document() {
+    let fx = fixture("problem-documents");
+    let (alice, bob) = (Who::Bearer(&fx.alice), Who::Bearer(&fx.bob));
+    expect(
+        post(&fx, alice, "/api/admin/databases", json!({"name": "u"})),
+        201,
+    );
+    expect(
+        post(
+            &fx,
+            alice,
+            "/api/admin/databases",
+            json!({"name": "frozen", "role": "base"}),
+        ),
+        201,
+    );
+    let cases: Vec<(&str, Response, u16, u16)> = vec![
+        (
+            "anonymous on the admin API",
+            get(&fx, Who::Anonymous, "/api/v1/admin/databases"),
+            401,
+            2501,
+        ),
+        (
+            "a token nobody holds",
+            get(&fx, Who::Bearer("nope"), "/api/v1/admin/databases"),
+            401,
+            2502,
+        ),
+        (
+            "a user without the admin role",
+            get(&fx, bob, "/api/v1/admin/databases"),
+            404,
+            7,
+        ),
+        (
+            "an unknown endpoint",
+            get(&fx, alice, "/api/v1/nothing-here"),
+            404,
+            7,
+        ),
+        (
+            "an unknown admin endpoint",
+            get(&fx, alice, "/api/v1/admin/nothing-here"),
+            404,
+            7,
+        ),
+        (
+            "a public endpoint under /api/ui/",
+            get(&fx, alice, "/api/ui/admin/databases"),
+            404,
+            9,
+        ),
+        (
+            "a method not allowed",
+            send(&fx, alice, Method::Delete, "/api/v1/info", None, &[]),
+            405,
+            8,
+        ),
+        (
+            "malformed JSON",
+            send_raw(
+                &fx,
+                Method::Post,
+                "/api/v1/admin/databases",
+                "application/json",
+                b"{",
+            ),
+            400,
+            2,
+        ),
+        (
+            "another media type",
+            send_raw(
+                &fx,
+                Method::Post,
+                "/api/v1/admin/databases",
+                "text/plain",
+                b"{}",
+            ),
+            415,
+            3,
+        ),
+        (
+            "an unknown body field",
+            post(
+                &fx,
+                alice,
+                "/api/v1/admin/databases",
+                json!({"name": "x", "colour": "red"}),
+            ),
+            400,
+            4,
+        ),
+        (
+            "a missing body field",
+            post(&fx, alice, "/api/v1/admin/databases", json!({})),
+            400,
+            5,
+        ),
+        (
+            "an unknown query parameter",
+            get(&fx, alice, "/api/v1/admin/databases/w/export?x=1"),
+            400,
+            11,
+        ),
+        (
+            "a missing UI file",
+            get(&fx, Who::Anonymous, "/no-such-file.html"),
+            404,
+            12,
+        ),
+        (
+            "an invalid name",
+            post(
+                &fx,
+                alice,
+                "/api/v1/admin/databases",
+                json!({"name": "Bad"}),
+            ),
+            400,
+            1501,
+        ),
+        (
+            "a refused Host",
+            get_from_host(&fx, "/api/v1/info", "evil.example", None),
+            403,
+            2005,
+        ),
+        (
+            "a refused Origin",
+            get_from_host(&fx, "/api/v1/info", HOST, Some("http://evil.example")),
+            403,
+            2006,
+        ),
+        (
+            "no database of this name",
+            get(&fx, alice, "/api/v1/admin/databases/nope"),
+            404,
+            7501,
+        ),
+        (
+            "a mount of no database",
+            get(&fx, alice, "/db/nope/api/info"),
+            404,
+            7501,
+        ),
+        (
+            "a mount of an unloaded database",
+            get(&fx, alice, "/db/u/api/info"),
+            409,
+            7503,
+        ),
+        (
+            "a taken name",
+            post(&fx, alice, "/api/v1/admin/databases", json!({"name": "w"})),
+            409,
+            7506,
+        ),
+        (
+            "a loaded database deleted",
+            send(
+                &fx,
+                alice,
+                Method::Delete,
+                "/api/v1/admin/databases/w",
+                None,
+                &[],
+            ),
+            409,
+            7507,
+        ),
+        (
+            "a base made writable",
+            put(
+                &fx,
+                alice,
+                "/api/v1/admin/databases/frozen/read-only",
+                json!({"read_only": false}),
+            ),
+            409,
+            7003,
+        ),
+        (
+            "an unknown user",
+            send(
+                &fx,
+                alice,
+                Method::Delete,
+                "/api/v1/admin/users/nobody",
+                None,
+                &[],
+            ),
+            404,
+            9502,
+        ),
+        (
+            "an unknown backup",
+            post(
+                &fx,
+                alice,
+                "/api/v1/admin/databases/u/restore",
+                json!({"backup": "2000-01-01T00-00-00Z"}),
+            ),
+            404,
+            9504,
+        ),
+        (
+            "a stale If-Match",
+            put_if(
+                &fx,
+                alice,
+                "/api/v1/admin/aliases/cur",
+                json!({"target": "r"}),
+                "0000000000000000",
+            ),
+            412,
+            5009,
+        ),
+    ];
+    for (what, response, status, code) in &cases {
+        assert_problem(response, *status, *code, what);
+    }
+    // Every code the cases name is in the table and differs per case kind.
+    assert!(cases.len() >= 25);
+}
+
+/// A `401` carries `details.login` and, until the next engine minor, the top-level `login`.
+#[test]
+fn a_401_is_a_problem_document_naming_the_login_page() {
+    let fx = fixture("problem-401");
+    let refused = get(&fx, Who::Anonymous, "/api/v1/admin/databases");
+    let problem = assert_problem(&refused, 401, 2501, "anonymous");
+    assert_eq!(problem["details"]["login"], "/");
+    assert_eq!(problem["login"], "/");
+    assert_eq!(header(&refused, "WWW-Authenticate"), Some("Bearer"));
+    let ended = get(&fx, Who::Cookie("not-a-session"), "/api/v1/admin/databases");
+    let problem = assert_problem(&ended, 401, 2503, "an ended session");
+    assert_eq!(problem["details"]["login"], "/");
+    assert!(
+        header(&ended, "Set-Cookie").is_some(),
+        "the cookie is cleared"
+    );
+}
+
+/// A database that is loading answers `503` with `Retry-After: 1` (code 7002) and its state.
+#[test]
+fn a_loading_database_is_503_with_retry_after() {
+    let fx = fixture("problem-loading");
+    let alice = Who::Bearer(&fx.alice);
+    expect(
+        post(&fx, alice, "/api/admin/databases", json!({"name": "u"})),
+        201,
+    );
+    fx.loader
+        .registry()
+        .set_state("u", DbState::Loading)
+        .unwrap();
+    let answer = get(&fx, alice, "/db/u/api/info");
+    let problem = assert_problem(&answer, 503, 7002, "loading");
+    assert_eq!(header(&answer, "Retry-After"), Some("1"));
+    assert_eq!(problem["retryable"], true);
+    assert_eq!(problem["details"]["state"], "loading");
+    assert_eq!(problem["details"]["name"], "u");
+    fx.loader
+        .registry()
+        .set_state("u", DbState::Unloaded)
+        .unwrap();
+    let answer = get(&fx, alice, "/db/u/api/info");
+    let problem = assert_problem(&answer, 409, 7503, "unloaded");
+    assert!(header(&answer, "Retry-After").is_none());
+    assert_eq!(problem["details"]["state"], "unloaded");
+}
+
+/// A stale `If-Match` is `412` (code 5009) naming the current revision; nothing changes; the
+/// current revision passes.
+#[test]
+fn a_stale_if_match_is_412_with_the_current_revision() {
+    let fx = fixture("problem-412");
+    let alice = Who::Bearer(&fx.alice);
+    let aliases = expect(get(&fx, alice, "/api/v1/admin/aliases"), 200);
+    let current = aliases["revision"].as_str().unwrap().to_string();
+    let stale = put_if(
+        &fx,
+        alice,
+        "/api/v1/admin/aliases/cur",
+        json!({"target": "w"}),
+        "0000000000000000",
+    );
+    let problem = assert_problem(&stale, 412, 5009, "stale");
+    assert_eq!(problem["details"]["revision"], current.as_str());
+    assert_eq!(problem["help"], crate::revision::CONFLICT_HELP);
+    assert_eq!(
+        fx.loader.registry().aliases()["cur"],
+        "r",
+        "nothing changed"
+    );
+    let done = put_if(
+        &fx,
+        alice,
+        "/api/v1/admin/aliases/cur",
+        json!({"target": "w"}),
+        &current,
+    );
+    assert_eq!(done.status(), 200, "{}", json_of(&done));
+    assert_eq!(fx.loader.registry().aliases()["cur"], "w");
+}
+
+/// An unknown body field is `400` with code 0004 naming the field; the former body field
+/// `revision` is one now (revisions travel in `If-Match`).
+#[test]
+fn an_unknown_body_field_has_its_code() {
+    let fx = fixture("problem-unknown-field");
+    let alice = Who::Bearer(&fx.alice);
+    for (method, url, body) in [
+        (
+            Method::Put,
+            "/api/v1/admin/aliases/cur",
+            json!({"target": "w", "revision": "x"}),
+        ),
+        (
+            Method::Post,
+            "/api/v1/admin/databases",
+            json!({"name": "x", "colour": "red"}),
+        ),
+        (
+            Method::Put,
+            "/api/v1/admin/config",
+            json!({"set": {"limits.query.timeout_ms": 5}, "revision": "x"}),
+        ),
+        (
+            Method::Post,
+            "/api/ui/admin/mcp/preview",
+            json!({"profile": {}, "nam": "w"}),
+        ),
+    ] {
+        let what = format!("{method} {url}");
+        let answer = send(&fx, alice, method, url, Some(body.clone()), &[]);
+        let problem = assert_problem(&answer, 400, 4, &what);
+        let field = body
+            .as_object()
+            .unwrap()
+            .keys()
+            .find(|k| ["revision", "colour", "nam"].contains(&k.as_str()))
+            .unwrap()
+            .clone();
+        assert_eq!(problem["details"]["field"], field.as_str(), "{what}");
+    }
+    assert_eq!(
+        fx.loader.registry().aliases()["cur"],
+        "r",
+        "nothing changed"
+    );
 }

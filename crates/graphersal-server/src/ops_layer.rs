@@ -176,14 +176,15 @@ pub(super) fn reset_graph(
             Ok(Some(guard)) => break guard,
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
             Ok(None) => {
-                return Err(ServerError::Refused {
-                    name: key.to_string(),
-                    message: format!(
+                return Err(ServerError::busy(
+                    key,
+                    format!(
                         "a query still runs on it after {} s: stop it (GET \
-                         /api/admin/databases/{key}/runs, then .../runs/cancel) and reset again",
+                         /api/v1/admin/databases/{key}/runs, then .../runs/cancel) and reset \
+                         again",
                         wait.as_secs()
                     ),
-                });
+                ));
             }
             Err(err) => return Err(unreadable(key, &err)),
         }

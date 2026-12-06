@@ -979,10 +979,11 @@ fn offline(
             let json = serde_json::from_slice(response.body()).unwrap_or(Value::Null);
             answer_of(response.status(), json)
         }
-        Err(err) => Err(ServerError::Remote {
-            status: err.status(),
-            message: err.message().to_string(),
-            help: None,
+        Err(problem) => Err(ServerError::Remote {
+            status: problem.status(),
+            message: problem.detail().to_string(),
+            help: problem.help().map(str::to_string),
+            code: Some(problem.code().code()),
         }),
     }
 }
@@ -1009,10 +1010,12 @@ fn export_offline(admin: &Admin, command: &DbCommand) -> Result<Value, ServerErr
 
 /// An admin core error as the API would answer it ([`ServerError::Remote`]).
 fn remote_error(err: &ServerError) -> ServerError {
+    let problem = err.problem();
     ServerError::Remote {
-        status: crate::admin_api::status_of(err),
+        status: problem.status(),
         message: err.to_string(),
         help: None,
+        code: Some(problem.code().code()),
     }
 }
 
@@ -1173,16 +1176,19 @@ fn wait_for_download(server: &RunInfo, answer: Value) -> Result<Value, ServerErr
     Ok(current)
 }
 
-/// `Ok(body)` for a success, [`ServerError::Remote`] for an error status.
+/// `Ok(body)` for a success, [`ServerError::Remote`] for an error status: the problem
+/// document's `detail`, `help` and `code` (an older server's `{error, help}` body: its
+/// `error`).
 pub(crate) fn answer_of(status: u16, json: Value) -> Result<Value, ServerError> {
     if status < 400 {
         return Ok(json);
     }
-    let text = |key: &str| json.get(key).and_then(Value::as_str).map(str::to_string);
+    let (message, help, code) = crate::problem::read_answer(&json);
     Err(ServerError::Remote {
         status,
-        message: text("error").unwrap_or_else(|| format!("the server answered {status}")),
-        help: text("help"),
+        message: message.unwrap_or_else(|| format!("the server answered {status}")),
+        help,
+        code,
     })
 }
 

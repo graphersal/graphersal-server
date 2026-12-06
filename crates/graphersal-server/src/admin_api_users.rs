@@ -5,15 +5,15 @@
 //! | Method | Path | Body | Answer |
 //! |---|---|---|---|
 //! | GET | `users` | | `200 {"users": [user...], "grants": [grant...], "revision"}` (+ `ETag`) |
-//! | POST | `users` | `{"name", "admin"?, "revision"?}` | `201` user + `"token"` (shown once) |
+//! | POST | `users` | `{"name", "admin"?}` | `201` user + `"token"` (shown once) |
 //! | GET | `users/<name>` | | `200` user |
 //! | DELETE | `users/<name>` | | `200 {"name", "removed": true, "grants_removed", "mcp_sessions_ended"}` |
 //! | POST | `users/<name>/token` | | `200` user + `"token"` (shown once) + `"mcp_sessions_ended"` |
 //! | DELETE | `users/<name>/token` | | `200` user (`hasToken: false`) + `"mcp_sessions_ended"` |
-//! | PUT | `users/<name>/admin` | `{"admin": bool, "revision"?}` | `200` user |
-//! | PUT | `users/<name>/roles` | `{"roles": [role...], "revision"?}` | `200` user |
+//! | PUT | `users/<name>/admin` | `{"admin": bool}` | `200` user |
+//! | PUT | `users/<name>/roles` | `{"roles": [role...]}` | `200` user |
 //! | GET | `grants` | | `200 {"grants": [grant...], "revision"}` (+ `ETag`) |
-//! | POST | `grants` | `{"subject", "database", "level", "revision"?}` | `200` grant (set, or its level replaced) |
+//! | POST | `grants` | `{"subject", "database", "level"}` | `200` grant (set, or its level replaced) |
 //! | DELETE | `grants/<subject>/<database>` | | `200 {"subject", "database", "revoked": bool}` |
 //!
 //! A user: `name`, `roles`, `admin` (has the `admin` role), `has_token`, `token_last4` (the last
@@ -28,15 +28,17 @@
 //! on an alias reaches its current target only through the alias's name. Path segments may be
 //! percent-encoded (`user%3Abob`).
 //!
-//! Every change may be based on the revision of `access.toml` (`revision` in the body, else
-//! `If-Match`; [`crate::revision`]): a stale one is `409` with the current `revision`.
+//! Every change may be based on the revision of `access.toml` (in
+//! `If-Match`; [`crate::revision`]): a stale one is `412` with the current revision in `details.revision`.
 //!
 //! Errors: `400` (invalid name, subject or level), `404` (no such user, database or alias),
-//! `409` (a name taken or reserved, the last admin, a stale revision).
+//! `409` (a name taken or reserved, the last admin), `412` (a stale `If-Match`).
 
 use std::collections::BTreeMap;
 
-use graphersal_serve::{HttpError, Method, Request, Response};
+use graphersal_serve::{Method, Request, Response};
+
+use crate::problem::{Problem, codes};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -47,9 +49,9 @@ use crate::names::fold;
 use crate::ops::Admin;
 
 /// The help of a refused change of the last admin.
-const LAST_ADMIN_HELP: &str = "make another admin first: POST /api/admin/users {\"name\": \
-\"<name>\", \"admin\": true}, or PUT /api/admin/users/<user>/admin {\"admin\": true}; a lost \
-token is replaced (not revoked) with POST /api/admin/users/<name>/token";
+const LAST_ADMIN_HELP: &str = "make another admin first: POST /api/v1/admin/users {\"name\": \
+\"<name>\", \"admin\": true}, or PUT /api/v1/admin/users/<user>/admin {\"admin\": true}; a lost \
+token is replaced (not revoked) with POST /api/v1/admin/users/<name>/token";
 
 /// Answers `method users/...` or `grants/...` (`segments`: the endpoint split at `/`); `None`
 /// when the path is none of these routes.
@@ -58,8 +60,8 @@ pub(super) fn route(
     method: &Method,
     segments: &[&str],
     request: &mut Request<'_>,
-    expecting: &dyn Fn(Option<String>) -> Admin,
-) -> Option<Result<Response, HttpError>> {
+    expecting: &dyn Fn() -> Admin,
+) -> Option<Result<Response, Problem>> {
     let read = matches!(method, Method::Get | Method::Head);
     let decoded: Vec<String> = match segments
         .iter()
@@ -67,14 +69,19 @@ pub(super) fn route(
         .collect::<Option<Vec<String>>>()
     {
         Some(decoded) => decoded,
-        None => return Some(Err(HttpError::bad_request("a broken %-escape in the path"))),
+        None => {
+            return Some(Err(Problem::new(
+                codes::INVALID_REQUEST,
+                "a broken %-escape in the path",
+            )));
+        }
     };
     let parts: Vec<&str> = decoded.iter().map(String::as_str).collect();
     let not_allowed = || {
-        Err(HttpError::new(
-            405,
+        Err(Problem::new(
+            codes::METHOD_NOT_ALLOWED,
             format!(
-                "method {method} is not allowed on /api/admin/{}",
+                "method {method} is not allowed on /api/v1/admin/{}",
                 segments.join("/")
             ),
         ))
@@ -104,7 +111,7 @@ pub(super) fn route(
                 Ok(body) => body,
                 Err(err) => return Some(Err(err)),
             };
-            expecting(body.revision.clone())
+            expecting()
                 .user_add(&body.name, body.admin)
                 .and_then(|token| {
                     let mut user = one_user(admin, &body.name)?;
@@ -116,7 +123,7 @@ pub(super) fn route(
             one_user(admin, name).map(|user| Response::json(200, &user))
         }
         (Method::Delete, ["users", name]) if !name.is_empty() => {
-            expecting(None).user_remove(name).map(|(grants, ended)| {
+            expecting().user_remove(name).map(|(grants, ended)| {
                 Response::json(
                     200,
                     &json!({
@@ -129,7 +136,7 @@ pub(super) fn route(
             })
         }
         (Method::Post, ["users", name, "token"]) if !name.is_empty() => {
-            expecting(None).user_token(name).and_then(|(token, ended)| {
+            expecting().user_token(name).and_then(|(token, ended)| {
                 let mut user = one_user(admin, name)?;
                 user["token"] = Value::String(token.expose().to_string());
                 user["mcp_sessions_ended"] = json!(ended.mcp);
@@ -137,7 +144,7 @@ pub(super) fn route(
             })
         }
         (Method::Delete, ["users", name, "token"]) if !name.is_empty() => {
-            expecting(None).user_revoke_token(name).and_then(|ended| {
+            expecting().user_revoke_token(name).and_then(|ended| {
                 let mut user = one_user(admin, name)?;
                 user["mcp_sessions_ended"] = json!(ended.mcp);
                 Ok(Response::json(200, &user))
@@ -148,7 +155,7 @@ pub(super) fn route(
                 Ok(body) => body,
                 Err(err) => return Some(Err(err)),
             };
-            expecting(body.revision.clone())
+            expecting()
                 .user_set_admin(name, body.admin)
                 .and_then(|()| one_user(admin, name))
                 .map(|user| Response::json(200, &user))
@@ -158,7 +165,7 @@ pub(super) fn route(
                 Ok(body) => body,
                 Err(err) => return Some(Err(err)),
             };
-            expecting(body.revision.clone())
+            expecting()
                 .user_set_roles(name, body.roles)
                 .and_then(|()| one_user(admin, name))
                 .map(|user| Response::json(200, &user))
@@ -179,7 +186,7 @@ pub(super) fn route(
                 Ok(body) => body,
                 Err(err) => return Some(Err(err)),
             };
-            expecting(body.revision.clone())
+            expecting()
                 .grant_set(&body.subject, &body.database, &body.level)
                 .map(|grant| {
                     let aliases = admin.registry().aliases();
@@ -189,7 +196,7 @@ pub(super) fn route(
         (Method::Delete, ["grants", subject, database])
             if !subject.is_empty() && !database.is_empty() =>
         {
-            expecting(None)
+            expecting()
                 .grant_revoke(subject, database)
                 .and_then(|revoked| {
                     let subject = crate::ops::parse_subject(subject)?;
@@ -214,9 +221,12 @@ pub(super) fn route(
         | (_, ["grants"])
         | (_, ["grants", _, _]) => return Some(not_allowed()),
         (_, ["users" | "grants", ..]) => {
-            return Some(Err(HttpError::new(
-                404,
-                format!("unknown admin endpoint /api/admin/{}", segments.join("/")),
+            return Some(Err(Problem::new(
+                codes::UNKNOWN_ENDPOINT,
+                format!(
+                    "unknown admin endpoint /api/v1/admin/{}",
+                    segments.join("/")
+                ),
             )));
         }
         _ => return None,
@@ -232,7 +242,7 @@ fn help_of(err: &ServerError) -> Option<String> {
     match err {
         ServerError::LastAdmin { .. } => Some(LAST_ADMIN_HELP.to_string()),
         ServerError::UserNotFound { .. } => {
-            Some("GET /api/admin/users lists the users".to_string())
+            Some("GET /api/v1/admin/users lists the users".to_string())
         }
         _ => None,
     }
@@ -312,9 +322,6 @@ struct AddBody {
     name: String,
     #[serde(default)]
     admin: bool,
-    /// The revision of the users and grants the change is based on (crate::revision).
-    #[serde(default)]
-    revision: Option<String>,
 }
 
 /// `PUT users/<name>/admin`.
@@ -322,9 +329,6 @@ struct AddBody {
 #[serde(deny_unknown_fields)]
 struct AdminBody {
     admin: bool,
-    /// The revision of the users and grants the change is based on (crate::revision).
-    #[serde(default)]
-    revision: Option<String>,
 }
 
 /// `PUT users/<name>/roles`.
@@ -332,9 +336,6 @@ struct AdminBody {
 #[serde(deny_unknown_fields)]
 struct RolesBody {
     roles: Vec<String>,
-    /// The revision of the users and grants the change is based on (crate::revision).
-    #[serde(default)]
-    revision: Option<String>,
 }
 
 /// `POST grants`.
@@ -344,7 +345,4 @@ struct GrantBody {
     subject: String,
     database: String,
     level: String,
-    /// The revision of the users and grants the change is based on (crate::revision).
-    #[serde(default)]
-    revision: Option<String>,
 }

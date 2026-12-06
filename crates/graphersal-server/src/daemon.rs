@@ -444,6 +444,7 @@ pub fn stop(dir: &Path, timeout: Duration) -> Result<Stopped, ServerError> {
                     status,
                     message: format!("the server answered {status}"),
                     help: None,
+                    code: None,
                 },
             ));
         }
@@ -585,6 +586,7 @@ pub fn stop_with_token(
                     status,
                     message: format!("the server answered {status}"),
                     help: None,
+                    code: None,
                 },
             ));
         }
@@ -730,6 +732,7 @@ pub fn status_with_token(
                     status,
                     message: format!("the server answered {status}"),
                     help: None,
+                    code: None,
                 }))
         }
         Err(err @ ServerError::Connect { .. }) => Ok(stopped(Some(run), Some(err.to_string()))),

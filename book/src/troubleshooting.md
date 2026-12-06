@@ -495,7 +495,7 @@ case-insensitive)`: pick another name; `db list` lists the taken ones.
 ## A database is not loaded
 
 ```json
-{"error": "database 'acme' is not loaded", "help": "load it: POST /api/admin/databases/acme/load", "state": "unloaded"}
+{"type": "https://server.graphersal.dev/docs/reference/errors.html#7503", "title": "Database not loaded", "status": 409, "detail": "database 'acme' is not loaded", "code": 7503, "retryable": false, "help": "load it: POST /api/v1/admin/databases/acme/load", "details": {"name": "acme", "state": "unloaded"}}
 ```
 
 Requests never load a database implicitly. An admin loads it:
@@ -505,7 +505,7 @@ graphersal-server db load acme --dir ./srv
 graphersal-server db auto-load acme on --dir ./srv     # and at every start
 ```
 
-`it is loading`: retry in a moment (`Retry-After: 1`). `it failed (...)`: [A database is
+`it is loading`: `503` (code `7002`), retry in a moment (`Retry-After: 1`). `it failed (...)`: [A database is
 failed](#a-database-is-failed). `it needs the embedding model ...`: [A database needs a
 model](#a-database-needs-a-model).
 
@@ -519,7 +519,7 @@ deadline.
 
 ## A user gets 401 or 404
 
-- `401 {"error", "login": "/"}`: no credentials (and no anonymous grant), or a token nobody holds
+- `401` (code `2501` or `2502`, `details.login: "/"`): no credentials (and no anonymous grant), or a token nobody holds
   (a revoked or replaced token, a typo). Check the token, or give the user a new one: `user token
   NAME`.
 - `404` for a database that exists: the user has no grant on it. A database without a grant does

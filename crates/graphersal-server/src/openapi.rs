@@ -387,7 +387,9 @@ pub fn database_spec_of(
              (`sessionCookie`). The access layer answers before the database: anonymous \
              without a grant gets `401` for every name; a caller without a grant on the name \
              gets `404` as if the database did not exist; a database that is not loaded \
-             answers `409`. A read grant reaches every operation, but the writing ones \
+             answers `409` (`503` with `Retry-After: 1` while it loads). The server's own \
+             answers are problem documents (`application/problem+json`, schema `Problem`); the \
+             engine's keep their own form. A read grant reaches every operation, but the writing ones \
              (`x-graphersal-access: write`) answer `409` and the queries \
              (`x-graphersal-access: query`) run under the reading authorizer. Wrong \
              credentials are `401`, never anonymous.{anonymous_text}\n\n\
@@ -421,6 +423,13 @@ pub fn database_spec_of(
         spec["components"]["responses"] = json!({});
     }
     spec["components"]["securitySchemes"] = security_schemes();
+    if !spec["components"]["schemas"].is_object() {
+        spec["components"]["schemas"] = json!({});
+    }
+    // The engine's own `Problem` (graphersal-serve 0.12) has the same shape: kept when present.
+    if spec["components"]["schemas"].get("Problem").is_none() {
+        spec["components"]["schemas"]["Problem"] = problem_schema();
+    }
     if let Some(responses) = spec["components"]["responses"].as_object_mut() {
         for (key, response) in access_responses() {
             responses.insert(key.to_string(), response);
@@ -485,6 +494,9 @@ fn patch_operation(operation: &mut Value, method: &str, path: &str, shared: &Val
             "AccessConflict"
         };
         merge_response(responses, "409", conflict, shared);
+        if path != "/mcp" {
+            merge_response(responses, "503", "AccessLoading", shared);
+        }
     }
     if path == "/mcp" {
         merge_response(responses, "503", "McpOff", shared);
@@ -530,11 +542,16 @@ fn merge_response(responses: &mut Map<String, Value>, code: &str, name: &str, sh
     };
     let theirs = describe(existing, shared);
     let mine = describe(&ours, shared);
+    let mut content = existing["content"].as_object().cloned().unwrap_or_default();
+    content.insert(
+        crate::problem::PROBLEM_CONTENT_TYPE.to_string(),
+        json!({"schema": {"$ref": "#/components/schemas/Problem"}}),
+    );
     responses.insert(
         code.to_string(),
         json!({
             "description": format!("{mine} Or, from the database's engine: {theirs}"),
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+            "content": content,
         }),
     );
 }
@@ -573,12 +590,37 @@ fn security_schemes() -> Value {
     })
 }
 
+/// The schema of the server's error answers (`components.schemas.Problem` of
+/// `openapi/server.json`): a problem document of RFC 9457 ([`crate::problem`]), added to a
+/// database's description for the access layer's answers.
+fn problem_schema() -> Value {
+    json!({
+        "type": "object",
+        "description": "An error answer of graphersal-server: a problem document of RFC 9457 \
+                        (`application/problem+json`); the codes: the server book's page \
+                        `reference/errors.html` (the `type` URIs).",
+        "properties": {
+            "type": {"type": "string", "format": "uri"},
+            "title": {"type": "string"},
+            "status": {"type": "integer"},
+            "detail": {"type": "string"},
+            "instance": {"type": "string"},
+            "code": {"type": "integer", "minimum": 1, "maximum": 9999},
+            "retryable": {"type": "boolean"},
+            "help": {"type": "string"},
+            "details": {"type": "object"},
+            "login": {"type": "string"},
+        },
+        "required": ["type", "title", "status", "detail", "code", "retryable"],
+    })
+}
+
 /// The access layer's answers added to every operation of a database's description.
-fn access_responses() -> [(&'static str, Value); 5] {
+fn access_responses() -> [(&'static str, Value); 6] {
     let error = |description: &str| {
         json!({
             "description": description,
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+            "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
         })
     };
     [
@@ -587,10 +629,11 @@ fn access_responses() -> [(&'static str, Value); 5] {
             json!({
                 "description": "graphersal-server: no credentials and no anonymous grant on \
                                 this name (`401` for EVERY name, so nothing about existence \
-                                leaks; `{\"error\", \"login\": \"/\"}` with `WWW-Authenticate: \
-                                Bearer`), or a token nobody holds, or an ended session cookie.",
+                                leaks; code `2501`, `details.login: \"/\"`, with \
+                                `WWW-Authenticate: Bearer`), or a token nobody holds (`2502`), \
+                                or an ended session cookie (`2503`).",
                 "headers": {"WWW-Authenticate": {"schema": {"type": "string"}}},
-                "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+                "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
             }),
         ),
         (
@@ -603,21 +646,35 @@ fn access_responses() -> [(&'static str, Value); 5] {
         (
             "AccessConflict",
             error(
-                "graphersal-server: the database is not loaded (an admin loads it: `POST \
+                "graphersal-server: the database is not loaded (code `7503`; failed `7504`, \
+                 needs an embedding model `7505`; `details.state`; an admin loads it: `POST \
                  /api/v1/admin/databases/<name>/load`).",
             ),
         ),
         (
             "AccessConflictWrite",
             error(
-                "graphersal-server: the database is not loaded, or the caller has only a read \
-                 grant (`the graph is served read-only: writes are refused`; ask for write \
-                 access), or the database is read-only.",
+                "graphersal-server: the database is not loaded (code `7503`, `7504`, `7505`; \
+                 `details.state`), or the caller has only a read grant (`the graph is served \
+                 read-only: writes are refused`; ask for write access), or the database is \
+                 read-only.",
             ),
         ),
         (
+            "AccessLoading",
+            json!({
+                "description": "graphersal-server: the database is loading (code `7002`); \
+                                retry (`Retry-After: 1`).",
+                "headers": {"Retry-After": {"schema": {"type": "string"}}},
+                "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+            }),
+        ),
+        (
             "McpOff",
-            error("graphersal-server: `mcp.toml` switches MCP off (`Retry-After` absent)."),
+            error(
+                "graphersal-server: `mcp.toml` switches MCP off (code `7508`, `Retry-After` \
+                 absent), or the database is loading (code `7002`, `Retry-After: 1`).",
+            ),
         ),
     ]
 }

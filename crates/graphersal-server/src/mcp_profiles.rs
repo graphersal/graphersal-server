@@ -60,7 +60,7 @@ pub(crate) const MAX_PROFILE_BYTES: usize = 1024 * 1024;
 /// The help of a refused profile.
 pub(crate) const PROFILE_HELP: &str = "a profile is the JSON of graphersal's --mcp-config file \
      (tools.include, tools.overrides, instructions {mode, text}, saved_query_tools, resources, \
-     server_name, server_title, answer_limit_chars); GET /api/admin/mcp/builtin lists the tools \
+     server_name, server_title, answer_limit_chars); GET /api/v1/admin/mcp/builtin lists the tools \
      and resources; the book's MCP page, \"Profiles\", has the details";
 
 /// The protocol revision the previews initialize with.

@@ -67,6 +67,7 @@ pub mod openapi;
 #[cfg(test)]
 mod openapi_compat;
 pub mod ops;
+mod problem;
 pub mod recovery;
 pub mod registry;
 pub mod revision;

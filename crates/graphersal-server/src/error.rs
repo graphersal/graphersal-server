@@ -98,13 +98,32 @@ pub enum ServerError {
         /// Its state with the reason.
         reason: String,
     },
-    /// A registry rule refuses the operation (a base's read-only flag, a layer's base, an
-    /// alias naming an alias, ...).
+    /// A registry rule refuses the operation (a layer's base, an alias naming an alias, ...).
+    /// The refusals a client acts on have variants of their own: [`ServerError::Busy`] and
+    /// [`ServerError::ReadOnly`].
     #[non_exhaustive]
     Refused {
         /// The database, alias or file concerned.
         name: String,
         /// The rule, as a sentence.
+        message: String,
+    },
+    /// The database is loaded, being loaded or unloaded, being replaced, or a base its loaded
+    /// layers use: the operation needs it unloaded (or a moment later).
+    #[non_exhaustive]
+    Busy {
+        /// The database concerned.
+        name: String,
+        /// Why, with what to do, as a sentence.
+        message: String,
+    },
+    /// The database is read-only (its read-only flag) or a base (frozen for good, always
+    /// read-only): the operation would write it or turn that off.
+    #[non_exhaustive]
+    ReadOnly {
+        /// The database concerned.
+        name: String,
+        /// Why, with what to do, as a sentence.
         message: String,
     },
     /// The serving runtime of a loaded database failed an operation (its read-only toggle, the
@@ -279,14 +298,41 @@ pub enum ServerError {
     Remote {
         /// The HTTP status.
         status: u16,
-        /// The answer's `error`.
+        /// The answer's `detail` (a problem document), or the `error` of an older server's
+        /// answer.
         message: String,
         /// The answer's `help`, if any.
         help: Option<String>,
+        /// The answer's `code` (the server's error code), if any.
+        code: Option<u16>,
     },
 }
 
 impl ServerError {
+    /// A [`ServerError::Refused`] error.
+    pub(crate) fn refused(name: impl Into<String>, message: impl Into<String>) -> Self {
+        ServerError::Refused {
+            name: name.into(),
+            message: message.into(),
+        }
+    }
+
+    /// A [`ServerError::Busy`] error.
+    pub(crate) fn busy(name: impl Into<String>, message: impl Into<String>) -> Self {
+        ServerError::Busy {
+            name: name.into(),
+            message: message.into(),
+        }
+    }
+
+    /// A [`ServerError::ReadOnly`] error.
+    pub(crate) fn read_only(name: impl Into<String>, message: impl Into<String>) -> Self {
+        ServerError::ReadOnly {
+            name: name.into(),
+            message: message.into(),
+        }
+    }
+
     /// An [`ServerError::Io`] error.
     pub(crate) fn io(action: &'static str, path: impl Into<PathBuf>, source: io::Error) -> Self {
         ServerError::Io {
@@ -350,7 +396,9 @@ impl fmt::Display for ServerError {
                 f,
                 "database '{name}' is {reason}; fix or remove its directory and restart the server"
             ),
-            ServerError::Refused { name, message } => write!(f, "'{name}': {message}"),
+            ServerError::Refused { name, message }
+            | ServerError::Busy { name, message }
+            | ServerError::ReadOnly { name, message } => write!(f, "'{name}': {message}"),
             ServerError::Serve { name, message } => write!(f, "database '{name}': {message}"),
             ServerError::InvalidInput { name, message } => write!(f, "'{name}': {message}"),
             ServerError::Store { name, message } => write!(f, "database '{name}': {message}"),

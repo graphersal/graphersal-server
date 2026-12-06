@@ -345,7 +345,7 @@ fn versioned_paths_answer_and_aliases_say_they_are_deprecated() {
         for who in [op, Who::Anonymous] {
             let answer = send(&fx, who, method.clone(), path, Some(json!({})), &[]);
             assert_eq!(answer.status(), 404, "{method} {path}");
-            let error = json_of(&answer)["error"].as_str().unwrap().to_string();
+            let error = json_of(&answer)["detail"].as_str().unwrap().to_string();
             assert!(
                 error.ends_with(&format!("it is served at {home}")),
                 "{error}"
@@ -367,8 +367,11 @@ fn versioned_paths_answer_and_aliases_say_they_are_deprecated() {
         op,
         Method::Put,
         "/api/v1/admin/databases/w/settings",
-        Some(json!({"description": "v1", "revision": view["revision"]})),
-        &[],
+        Some(json!({"description": "v1"})),
+        &[(
+            "If-Match",
+            &crate::revision::etag(view["revision"].as_str().unwrap()),
+        )],
     );
     assert_eq!(changed.status(), 200, "{}", json_of(&changed));
     let legacy = send(
@@ -424,7 +427,7 @@ fn the_admin_api_under_v1_and_ui_is_for_admins_only() {
         let refused = get(&fx, Who::Bearer(&fx.bob), path);
         assert_eq!(refused.status(), 404, "{path}");
         assert_eq!(
-            json_of(&refused)["error"],
+            json_of(&refused)["detail"],
             format!("unknown endpoint {path}"),
             "{path}"
         );
@@ -445,7 +448,7 @@ fn the_admin_api_under_v1_and_ui_is_for_admins_only() {
         let answer = get(&fx, Who::Bearer(OPERATOR), path);
         assert_eq!(answer.status(), 404, "{path}");
         assert_eq!(
-            json_of(&answer)["error"],
+            json_of(&answer)["detail"],
             format!("unknown endpoint {path}"),
             "{path}"
         );

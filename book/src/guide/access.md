@@ -171,7 +171,7 @@ token.
 
 | Request | Anonymous | Logged in without the right |
 |---|---|---|
-| `/api/v1/admin/...`, `/api/ui/admin/...` (admin API, Runs, Users; the deprecated `/api/admin/...` too) | `401 {"error", "login": "/"}` | `404`, as if the API did not exist |
+| `/api/v1/admin/...`, `/api/ui/admin/...` (admin API, Runs, Users; the deprecated `/api/admin/...` too) | `401` (code `2501`, `details.login: "/"`) | `404`, as if the API did not exist |
 | `/db/<name>/...` API without a grant | `401` for **every** name, existing or not, so nothing about existence leaks | `404`, the unknown-name answer |
 | `GET /db/<name>/openapi.json` (the database's API description) without a grant | `401` (a client's document, not a page: no redirect) | `404` |
 | `GET /openapi.json` (the server's API description) | served (public: it carries no data) | served |
@@ -180,7 +180,9 @@ token.
 | `/mcp` | served, over the anonymous grants (often none) | served, over the user's grants |
 | wrong credentials, anywhere | `401` | `401` |
 
-Every `401` carries `WWW-Authenticate: Bearer` and the body `{"error", "login": "/"}`. When the
+Every `401` carries `WWW-Authenticate: Bearer` and a problem document with `details.login: "/"`
+(codes `2501` no credentials, `2502` a token nobody holds, `2503` an ended session; the same
+`login` also as a top-level member until the next engine release). When the
 request came with a refused session cookie, the answer also clears that cookie. The playground
 under `/db/<name>/` follows `login` to the login page and returns to its page afterwards.
 

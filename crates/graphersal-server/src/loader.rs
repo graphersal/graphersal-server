@@ -714,7 +714,7 @@ impl Loader {
                 None
             };
             if let Some(message) = busy {
-                return Err(refused(&key, message));
+                return Err(ServerError::busy(&key, message));
             }
         }
         let out = change();
@@ -742,7 +742,7 @@ impl Loader {
         {
             let mut state = self.lock();
             if self.stopping.load(Ordering::SeqCst) {
-                return Err(refused(&key, "the server is stopping"));
+                return Err(ServerError::refused(&key, "the server is stopping"));
             }
             if state.loaded.contains_key(&key) {
                 return Ok(LoadStart::AlreadyLoaded);
@@ -751,7 +751,7 @@ impl Loader {
                 return Ok(LoadStart::AlreadyLoading);
             }
             if state.unloading.contains(&key) {
-                return Err(refused(
+                return Err(ServerError::busy(
                     &key,
                     "it is being unloaded; load it again once it is unloaded",
                 ));
@@ -824,13 +824,13 @@ impl Loader {
         let db = {
             let mut state = self.lock();
             if state.loading.contains(&key) {
-                return Err(refused(
+                return Err(ServerError::busy(
                     &key,
                     "it is being loaded; unload it once it is loaded",
                 ));
             }
             if state.unloading.contains(&key) {
-                return Err(refused(&key, "it is being unloaded already"));
+                return Err(ServerError::busy(&key, "it is being unloaded already"));
             }
             let Some(db) = state.loaded.get(&key) else {
                 return Ok(false);
@@ -849,9 +849,9 @@ impl Loader {
                     })
                     .unwrap_or_default();
                 if !layers.is_empty() {
-                    return Err(refused(
+                    return Err(ServerError::busy(
                         &key,
-                        &format!(
+                        format!(
                             "it is the base of the loaded layers {}; unload them first",
                             layers.join(", ")
                         ),
@@ -921,7 +921,7 @@ impl Loader {
                 .as_ref()
                 .is_some_and(|config| config.role == DatabaseRole::Base)
         {
-            return Err(refused(
+            return Err(ServerError::read_only(
                 &entry.name,
                 "a base database is always served read-only (layers are made over it)",
             ));
@@ -959,7 +959,7 @@ impl Loader {
                 .as_ref()
                 .is_some_and(|config| config.role == DatabaseRole::Base)
         {
-            return Err(refused(
+            return Err(ServerError::read_only(
                 &entry.name,
                 "a base database is always served read-only (layers are made over it)",
             ));
@@ -1809,13 +1809,6 @@ fn note_text(
         }
     }
     text
-}
-
-fn refused(name: &str, message: &str) -> ServerError {
-    ServerError::Refused {
-        name: name.to_string(),
-        message: message.to_string(),
-    }
 }
 
 fn close_error(name: &str, reason: &str) -> ServerError {

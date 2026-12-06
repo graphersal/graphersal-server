@@ -2,8 +2,10 @@
 //!
 //! The router ([`crate::router`]) parses `/db/<name>/<rest>`, resolves `<name>` through the
 //! registry on EVERY request ([`Registry::resolve`]: an alias flip takes effect at once), and
-//! answers `404` for a name that is neither a database nor an alias and `409` for a database
-//! that is not loaded ([`not_loaded`]; never an implicit load). Otherwise it forwards the
+//! answers `404` (`7501`) for a name that is neither a database nor an alias and, for a
+//! database that is not loaded, `503` with `Retry-After: 1` while it loads (`7002`) and `409`
+//! otherwise (`7503`, `7504` failed, `7505` needs a model; `details.state`) ([`not_loaded`];
+//! never an implicit load); both are problem documents ([`crate::problem`]). Otherwise it forwards the
 //! request with the prefix stripped ([`forward`]: `/db/<name>/<rest>` becomes `/<rest>`) and
 //! the database's real name in [`GRAPH_HEADER`] (a client's own copy of that header is dropped)
 //! to `graphersal_serve::Server::handle`, whose graph resolver [`Databases`] picks the loaded
@@ -24,6 +26,7 @@ use graphersal_serve::{Context, GraphResolver, Hooks, HttpError, Request, Respon
 use serde_json::{Value, json};
 
 use crate::loader::Loader;
+use crate::problem::{Problem, codes};
 use crate::registry::{DatabaseEntry, DbState};
 
 /// The header that names the database of a forwarded request (set by the router only).
@@ -52,7 +55,9 @@ impl GraphResolver for Databases {
         let Some(name) = request.header(GRAPH_HEADER) else {
             return Err(HttpError::new(404, "not found: no database named"));
         };
-        // The router saw the context a moment ago; an unload in between gets the 409 text.
+        // The router saw the context a moment ago; an unload in between gets the 409 text
+        // (graphersal-serve 0.11 writes it as its own `{"error"}` answer: the "pin" task
+        // gives it the problem document of `not_loaded` through the engine's coded HttpError).
         self.loader.context(name).ok_or_else(|| {
             let (error, help) = match self.loader.registry().get(name) {
                 Ok(entry) => not_loaded_text(&entry),
@@ -124,11 +129,11 @@ pub(crate) fn forward_with_body<'b>(
 /// naming its state.
 pub(crate) fn not_loaded_text(entry: &DatabaseEntry) -> (String, String) {
     let name = &entry.name;
-    let load = format!("POST /api/admin/databases/{name}/load");
+    let load = format!("POST /api/v1/admin/databases/{name}/load");
     match &entry.state {
         DbState::Loading => (
             format!("database '{name}' is not loaded: it is loading"),
-            format!("retry in a moment; GET /api/admin/databases/{name} shows its state"),
+            format!("retry in a moment; GET /api/v1/admin/databases/{name} shows its state"),
         ),
         DbState::Failed { reason } => (
             format!("database '{name}' is not loaded: it failed ({reason})"),
@@ -145,30 +150,35 @@ pub(crate) fn not_loaded_text(entry: &DatabaseEntry) -> (String, String) {
     }
 }
 
-/// `409` for a request to the database `entry` that is not loaded: `{"error", "help",
-/// "state"}`; while it loads also `Retry-After: 1`.
+/// The problem of a request to the database `entry` that is not loaded (module docs): `503`
+/// with `Retry-After: 1` while it loads, else `409`; `details.state` and `details.name`.
 pub(crate) fn not_loaded(entry: &DatabaseEntry) -> Response {
     let (error, help) = not_loaded_text(entry);
-    let response = Response::json(
-        409,
-        &json!({ "error": error, "help": help, "state": entry.state.as_str() }),
-    );
-    if entry.state == DbState::Loading {
-        response.with_header("Retry-After", "1")
-    } else {
-        response
-    }
+    let code = match entry.state {
+        DbState::Loading => codes::LOADING,
+        DbState::Failed { .. } => codes::DATABASE_FAILED,
+        DbState::NeedsModel { .. } => codes::DATABASE_NEEDS_MODEL,
+        DbState::Unloaded | DbState::Loaded | DbState::Maintenance { .. } => {
+            codes::DATABASE_NOT_LOADED
+        }
+    };
+    Problem::new(code, error)
+        .with_help(help)
+        .with_detail_field("name", json!(entry.name))
+        .with_detail_field("state", json!(entry.state.as_str()))
+        .response()
 }
 
-/// `404` for a request to `/db/<name>/` whose name is neither a database nor an alias.
+/// `404` for a request to `/db/<name>/` whose name is neither a database nor an alias (or one
+/// the caller has no grant on).
 pub(crate) fn unknown_database(name: &str) -> Response {
-    Response::json(
-        404,
-        &json!({
-            "error": format!("no database or alias '{name}'"),
-            "help": "GET /api/admin/databases lists the databases and aliases",
-        }),
+    Problem::new(
+        codes::DATABASE_NOT_FOUND,
+        format!("no database or alias '{name}'"),
     )
+    .with_help("GET /api/v1/databases lists the databases you can reach")
+    .with_detail_field("name", json!(name))
+    .response()
 }
 
 /// `308` from `/db/<name>` to `/db/<name>/` (the playground resolves `api/` relative to its
@@ -241,7 +251,7 @@ mod tests {
             not_loaded_text(&entry(DbState::Unloaded)),
             (
                 "database 'x' is not loaded".to_string(),
-                "load it: POST /api/admin/databases/x/load".to_string()
+                "load it: POST /api/v1/admin/databases/x/load".to_string()
             )
         );
         assert!(
@@ -260,7 +270,7 @@ mod tests {
                 .contains("'org/model'")
         );
         let loading = not_loaded(&entry(DbState::Loading));
-        assert_eq!(loading.status(), 409);
+        assert_eq!(loading.status(), 503);
         assert!(loading.headers().iter().any(|(n, _)| n == "Retry-After"));
     }
 
