@@ -6,7 +6,7 @@
 // since the server started (open sessions per user, tool calls per tool and per user, the
 // recent errors) and how to connect an agent (the endpoint URL and the `claude mcp add`
 // command with a placeholder token). Every change sends the state's revision: a change
-// someone else made meanwhile is refused (409) and the tab reads the state again. The state is
+// someone else made meanwhile is refused (412, `details.revision`) and the tab reads the state again. The state is
 // read on every visit of the tab and when the window gets the focus back (./shared.js
 // `useFreshData`); every table sorts by any column, the databases by name until another column
 // is chosen. Outcomes and failures of the switches are toasts (./shared.js `notify`). Requests,

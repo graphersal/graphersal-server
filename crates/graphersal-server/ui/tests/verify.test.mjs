@@ -21,9 +21,9 @@ const MODEL_PROBLEM = {
 };
 const NEEDS_MODEL = {
   database: 'kb-test', ok: false, verdict: 'needs-model', state: 'needs-model', how: 'files',
-  modelsMissing: ['acme/tiny'], problems: [MODEL_PROBLEM], snapshotsChecked: 1, recordsChecked: 0,
+  models_missing: ['acme/tiny'], problems: [MODEL_PROBLEM], snapshots_checked: 1, records_checked: 0,
 };
-const OK = { database: 'acme', ok: true, verdict: 'ok', state: 'unloaded', problems: [], snapshotsChecked: 1, recordsChecked: 3 };
+const OK = { database: 'acme', ok: true, verdict: 'ok', state: 'unloaded', problems: [], snapshots_checked: 1, records_checked: 3 };
 const DAMAGED = {
   database: 'bad', ok: false, verdict: 'damaged', state: 'unloaded',
   problems: [{ path: 'snapshots/1/v.seg', offset: 12, reason: 'crc mismatch', kind: 'damage' }],
@@ -118,10 +118,10 @@ test('a row shows a badge when its last verify found something', () => {
   const at = Date.UTC(2026, 10, 26, 10, 0, 0);
   const { rows } = databaseRows({
     databases: [
-      { name: 'a', state: 'unloaded', lastVerify: { atMs: at, verdict: 'ok', problemCount: 0, modelsMissing: [] } },
-      { name: 'b', state: 'unloaded', lastVerify: { atMs: at, verdict: 'damaged', problemCount: 3, modelsMissing: [] } },
-      { name: 'c', state: 'needs-model', lastVerify: { atMs: at, verdict: 'needs-model', problemCount: 1, modelsMissing: ['acme/tiny'] } },
-      { name: 'd', state: 'unloaded', lastVerify: null },
+      { name: 'a', state: 'unloaded', last_verify: { at: new Date(at).toISOString(), verdict: 'ok', problem_count: 0, models_missing: [] } },
+      { name: 'b', state: 'unloaded', last_verify: { at: new Date(at).toISOString(), verdict: 'damaged', problem_count: 3, models_missing: [] } },
+      { name: 'c', state: 'needs-model', last_verify: { at: new Date(at).toISOString(), verdict: 'needs-model', problem_count: 1, models_missing: ['acme/tiny'] } },
+      { name: 'd', state: 'unloaded', last_verify: null },
       { name: 'e', state: 'unloaded' },
     ],
   });
@@ -140,17 +140,17 @@ test('a row shows a badge when its last verify found something', () => {
 
 test('Database settings: the last verify, the needs-model state and never verified in one wording', () => {
   const at = Date.UTC(2026, 10, 26, 10, 0, 0);
-  const never = verifyView({ recovery: { maintenance: false, damage: null, needsModel: null, lastVerify: null } });
+  const never = verifyView({ recovery: { maintenance: false, damage: null, needs_model: null, last_verify: null } });
   assert.deepEqual(never, { tone: '', text: "Never verified: Verify (Databases tab, the row's … menu) checks the whole Store.", problems: [], more: 0, remedy: '' });
   assert.deepEqual(verifyView({}), never);
-  const ok = verifyView({ recovery: { lastVerify: { atMs: at, verdict: 'ok', problemCount: 0, problems: [] } } });
+  const ok = verifyView({ recovery: { last_verify: { at: new Date(at).toISOString(), verdict: 'ok', problem_count: 0, problems: [] } } });
   assert.equal(ok.text, 'Last verify 2026-11-26T10:00:00Z: no problem found.');
   assert.equal(ok.tone, 'ok');
   // The defect of the user's report: a needs-model database whose verify found the blob.
   const model = verifyView({
     recovery: {
-      maintenance: false, needsModel: 'acme/tiny',
-      lastVerify: { atMs: at, verdict: 'needs-model', problemCount: 1, problems: [MODEL_PROBLEM], modelsMissing: ['acme/tiny'] },
+      maintenance: false, needs_model: 'acme/tiny',
+      last_verify: { at: new Date(at).toISOString(), verdict: 'needs-model', problem_count: 1, problems: [MODEL_PROBLEM], models_missing: ['acme/tiny'] },
     },
   });
   assert.equal(model.tone, 'warn');
@@ -158,18 +158,18 @@ test('Database settings: the last verify, the needs-model state and never verifi
   assert.deepEqual(model.problems, ['the embedding model acme/tiny (blob f0ed7648) is missing']);
   assert.match(model.remedy, /Download acme\/tiny .*Models tab/);
   // Needs a model, never verified: still says so.
-  const unverified = verifyView({ recovery: { needsModel: 'acme/tiny', lastVerify: null } });
+  const unverified = verifyView({ recovery: { needs_model: 'acme/tiny', last_verify: null } });
   assert.equal(unverified.tone, 'warn');
   assert.match(unverified.text, /^It needs the embedding model acme\/tiny: .*Never verified/);
   // Damage: the count, the first problems, "and N more", repair or restore.
   const damaged = verifyView({
-    recovery: { lastVerify: { atMs: at, verdict: 'damaged', problemCount: 150, problems: [{ path: 'wal/0.wal', offset: 9, reason: 'gap', kind: 'damage' }] } },
+    recovery: { last_verify: { at: new Date(at).toISOString(), verdict: 'damaged', problem_count: 150, problems: [{ path: 'wal/0.wal', offset: 9, reason: 'gap', kind: 'damage' }] } },
   });
   assert.equal(damaged.text, 'Last verify 2026-11-26T10:00:00Z: 150 problems: its Store is damaged.');
   assert.deepEqual(damaged.problems, ['wal/0.wal at byte 9: gap']);
   assert.equal(damaged.more, 149);
   assert.match(damaged.remedy, /Repair it into a new database/);
-  const failed = verifyView({ recovery: { lastVerify: { atMs: at, verdict: 'failed', error: 'not a store' } } });
+  const failed = verifyView({ recovery: { last_verify: { at: new Date(at).toISOString(), verdict: 'failed', error: 'not a store' } } });
   assert.equal(failed.tone, 'error');
   assert.match(failed.text, /the verify itself failed: not a store/);
 });

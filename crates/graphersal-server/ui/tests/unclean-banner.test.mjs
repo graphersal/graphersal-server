@@ -13,7 +13,7 @@ import {
 
 const STARTED = Date.UTC(2026, 11, 2, 10, 0, 0);
 const OLD = {
-  detectedAtMs: STARTED - 3_600_000, previousPid: 4242, databasesKnown: true, done: true,
+  detected_at: new Date(STARTED - 3_600_000).toISOString(), previous_pid: 4242, databases_known: true, done: true,
   databases: [
     { name: 'acme', outcome: 'ok', state: 'loaded' },
     { name: 'beta', outcome: 'ok', state: 'unloaded' },
@@ -42,9 +42,9 @@ test('an old report of an earlier run with every database ok shows no banner aft
 });
 
 test('a report the running server found shows the banner', () => {
-  const now = { ...OLD, detectedAtMs: STARTED + 120 };
+  const now = { ...OLD, detected_at: new Date(STARTED + 120).toISOString() };
   assert.equal(uncleanBannerShown(now, { serverStartedAtMs: STARTED, databases: ROWS }), true);
-  assert.equal(uncleanBannerShown({ ...OLD, detectedAtMs: STARTED }, { serverStartedAtMs: STARTED }), true);
+  assert.equal(uncleanBannerShown({ ...OLD, detected_at: new Date(STARTED).toISOString() }, { serverStartedAtMs: STARTED }), true);
 });
 
 test('a check still running shows the banner, even for an old report', () => {
@@ -73,7 +73,7 @@ test('no report, no banner', () => {
 
 test('a dismissed report stays hidden after a reload; a new unclean shutdown shows again', () => {
   const storage = memoryStorage();
-  const report = { ...OLD, detectedAtMs: STARTED + 50 };
+  const report = { ...OLD, detected_at: new Date(STARTED + 50).toISOString() };
   assert.equal(uncleanIdentity(report), `${STARTED + 50}:4242`);
   // first page: shown, then ×
   assert.equal(uncleanBannerShown(report, { serverStartedAtMs: STARTED, dismissed: loadUncleanDismissed(storage) }), true);
@@ -84,7 +84,7 @@ test('a dismissed report stays hidden after a reload; a new unclean shutdown sho
   assert.equal(uncleanBannerShown(report, { serverStartedAtMs: STARTED, dismissed }), false);
   assert.equal(uncleanBannerShown({ ...report, done: false }, { serverStartedAtMs: STARTED, dismissed }), false);
   // the next unclean shutdown has another identity: shown
-  const next = { ...report, detectedAtMs: STARTED + 90_000_000, previousPid: 5151 };
+  const next = { ...report, detected_at: new Date(STARTED + 90_000_000).toISOString(), previous_pid: 5151 };
   assert.equal(uncleanBannerShown(next, { serverStartedAtMs: STARTED + 90_000_000 - 10, dismissed }), true);
 });
 
@@ -94,8 +94,8 @@ test('blocked or missing storage: nothing kept, nothing thrown', () => {
   assert.doesNotThrow(() => saveUncleanDismissed(throwingStorage, '1:2'));
   assert.doesNotThrow(() => saveUncleanDismissed(null, '1:2'));
   assert.equal(uncleanIdentity(null), '');
-  assert.equal(uncleanIdentity({ previousPid: 1 }), '');
-  assert.equal(uncleanIdentity({ detectedAtMs: 7 }), '7:');
+  assert.equal(uncleanIdentity({ previous_pid: 1 }), '');
+  assert.equal(uncleanIdentity({ detected_at: new Date(7).toISOString() }), '7:');
 });
 
 test('the Databases tab wires the rule, the server start time and the lasting ×', () => {
@@ -104,7 +104,7 @@ test('the Databases tab wires the rule, the server start time and the lasting ×
   // A finished report waits for the server's start time: an old one never flashes on load.
   assert.match(tab, /if \(!serverRead\.value && report && report\.done === true\) return null;/);
   assert.match(tab, /finally \{\s*serverRead\.value = true;/);
-  assert.match(tab, /server\.startedAtMs/);
+  assert.match(tab, /server\.started_at/);
   assert.match(tab, /loadUncleanDismissed\(localStore\(\)\)/);
   assert.match(tab, /saveUncleanDismissed\(localStore\(\), identity\)/);
   assert.match(tab, /@click="dismissUnclean"/);

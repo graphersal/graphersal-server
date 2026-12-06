@@ -16,7 +16,7 @@
 //   `pooled` + `pooledBy` (a base held in the shared pool by its loaded layers) and
 //   `linkWarning` (model blobs copied, not hard-linked) are optional too.
 
-import { aliasRows, apiPath, bytesText, exactBytes, isOpenState } from './admin-api.js';
+import { aliasRows, apiPath, bytesText, exactBytes, instantMs, isOpenState, parseAdminError } from './admin-api.js';
 
 /** The database states of the server, in the words the list shows. */
 export const DATABASE_STATES = Object.freeze({
@@ -76,10 +76,10 @@ export const SERVER_OPENAPI_HREF = 'openapi.json';
 export function lastVerifyOf(v) {
   if (!v || typeof v !== 'object' || typeof v.verdict !== 'string') return null;
   return {
-    atMs: typeof v.atMs === 'number' ? v.atMs : null,
+    atMs: instantMs(v.at),
     verdict: v.verdict,
-    problemCount: typeof v.problemCount === 'number' ? v.problemCount : 0,
-    modelsMissing: Array.isArray(v.modelsMissing) ? v.modelsMissing.filter((m) => typeof m === 'string' && m) : [],
+    problemCount: typeof v.problem_count === 'number' ? v.problem_count : 0,
+    modelsMissing: Array.isArray(v.models_missing) ? v.models_missing.filter((m) => typeof m === 'string' && m) : [],
   };
 }
 
@@ -102,29 +102,29 @@ export function databaseRows(answer) {
       tone: Object.prototype.hasOwnProperty.call(STATE_TONES, d.state) ? STATE_TONES[d.state] : '',
       kind: typeof d.kind === 'string' ? d.kind : '',
       role: typeof d.role === 'string' ? d.role : '',
-      readOnly: d.readOnly === true,
-      autoLoad: d.autoLoad === true,
+      readOnly: d.read_only === true,
+      autoLoad: d.auto_load === true,
       description: typeof d.description === 'string' ? d.description : '',
       base: typeof d.base === 'string' && d.base ? d.base : null,
       created: typeof d.created === 'string' ? d.created : '',
-      aliasOf: typeof d.aliasOf === 'string' && d.aliasOf ? d.aliasOf : null,
+      aliasOf: typeof d.alias_of === 'string' && d.alias_of ? d.alias_of : null,
       reason: typeof d.reason === 'string' ? d.reason : '',
       damage: typeof d.damage === 'string' ? d.damage : '',
       model: typeof d.model === 'string' ? d.model : '',
-      sizeBytes: byteCount(d.sizeBytes),
-      memoryBytes: byteCount(d.memoryBytes),
-      memoryReported: Object.prototype.hasOwnProperty.call(d, 'memoryBytes'),
-      sharedMemoryBytes: byteCount(d.sharedMemoryBytes),
+      sizeBytes: byteCount(d.size_bytes),
+      memoryBytes: byteCount(d.memory_bytes),
+      memoryReported: Object.prototype.hasOwnProperty.call(d, 'memory_bytes'),
+      sharedMemoryBytes: byteCount(d.shared_memory_bytes),
       pooled: d.pooled === true,
-      pooledBy: Array.isArray(d.pooledBy) ? d.pooledBy.filter((x) => typeof x === 'string' && x) : [],
-      linkWarning: typeof d.linkWarning === 'string' ? d.linkWarning : '',
+      pooledBy: Array.isArray(d.pooled_by) ? d.pooled_by.filter((x) => typeof x === 'string' && x) : [],
+      linkWarning: typeof d.link_warning === 'string' ? d.link_warning : '',
       revision: typeof d.revision === 'string' ? d.revision : '',
-      lastVerify: lastVerifyOf(d.lastVerify),
+      lastVerify: lastVerifyOf(d.last_verify),
     });
   }
   rows.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const problems = Array.isArray(answer.problems) ? answer.problems.filter((p) => typeof p === 'string' && p) : [];
-  const aliasesRevision = typeof answer.aliasesRevision === 'string' ? answer.aliasesRevision : '';
+  const aliasesRevision = typeof answer.aliases_revision === 'string' ? answer.aliases_revision : '';
   return { rows, skipped, aliases: aliasRows(answer), aliasesRevision, problems, newDatabases: newDatabaseDefaults(answer) };
 }
 
@@ -194,19 +194,19 @@ export function memoryRows(server) {
   const shown = (v) => (v === null ? 'unknown' : bytesText(v));
   const exact = (v) => (v === null ? '' : exactBytes(v));
   const rows = [];
-  const process = n('processBytes');
+  const process = n('process_bytes');
   rows.push({
     key: 'process', label: 'Process', text: shown(process),
     title: process === null
       ? 'The resident memory of the server process is not known on this platform.'
       : `${exact(process)}: the resident memory (RSS) of the server process: the databases, the embedding models and the engine included`,
   });
-  const dbs = n('databasesBytes');
+  const dbs = n('databases_bytes');
   rows.push({
     key: 'databases', label: 'Databases', text: shown(dbs),
     title: `${exact(dbs)}: the graphs of the loaded databases, each once (a base shared by layers counts one time); the engine's estimate; embedding models not included`,
   });
-  const models = n('modelsBytes');
+  const models = n('models_bytes');
   if (models !== null) {
     const list = Array.isArray(m.models) ? m.models.filter((x) => x && typeof x.model === 'string') : [];
     const lines = list.map((x) => {
@@ -220,16 +220,16 @@ export function memoryRows(server) {
         : `${exact(models)}: the embedding models loaded in the process, each once (shared by every database using it)\n${lines.join('\n')}`,
     });
   }
-  const limit = n('limitBytes');
-  const source = typeof m.limitSource === 'string' ? m.limitSource : '';
-  const configured = m.configuredLimit;
+  const limit = n('limit_bytes');
+  const source = typeof m.limit_source === 'string' ? m.limit_source : '';
+  const configured = m.configured_limit;
   const setting = typeof configured === 'number'
     ? `memory_limit = ${configured}`
     : typeof configured === 'string' ? `memory_limit = "${configured}"` : 'memory_limit not set ("auto")';
-  const headroom = n('headroomBytes');
+  const headroom = n('headroom_bytes');
   const why = { configured: 'set in server.toml', cgroup: "the container's cgroup limit minus the headroom", physical: "80 % of the machine's memory" }[source] || '';
-  const free = n('freeBytes');
-  const basis = ['limit', 'machine-below-limit'].includes(m.freeBasis) ? m.freeBasis : 'machine';
+  const free = n('free_bytes');
+  const basis = ['limit', 'machine-below-limit'].includes(m.free_basis) ? m.free_basis : 'machine';
   const freeTitle = free === null ? '' : {
     limit: `Free ${exact(free)}: the limit minus the process's memory.`,
     'machine-below-limit': `Free ${exact(free)}: the machine's available memory, less than the limit minus the process's memory.`,
@@ -245,8 +245,8 @@ export function memoryRows(server) {
       : `${bytesText(limit)} · ${free === null ? 'free unknown' : `${bytesText(free)} free${basis === 'machine-below-limit' ? ' (machine)' : ''}`}`,
     title: `${limitTitle}${freeTitle ? ` ${freeTitle}` : ''} server.toml [limits] ${setting}${headroom !== null ? `, memory_headroom = ${headroom}` : ''}.`,
   });
-  const total = n('machineTotalBytes');
-  const avail = n('machineAvailableBytes');
+  const total = n('machine_total_bytes');
+  const avail = n('machine_available_bytes');
   rows.push({
     key: 'machine', label: 'Machine', text: `${shown(avail)} of ${shown(total)} available`,
     title: `available ${exact(avail) || 'unknown'}, total ${exact(total) || 'unknown'} (the machine's physical memory; inside a container the host's)${limit === null ? '; no limit is set, so this is what is free' : ''}`,
@@ -279,10 +279,7 @@ export async function fetchDatabases({ base, fetch, headers = {}, onRefusal = nu
     throw new Error(`The server sent no JSON (HTTP ${r.status})`);
   }
   if (!r.ok) {
-    const err = new Error((data && data.error) || `HTTP ${r.status}`);
-    err.help = data && typeof data.help === 'string' ? data.help : '';
-    err.status = r.status;
-    err.login = data && typeof data.login === 'string' ? data.login : '';
+    const err = parseAdminError(r.status, text);
     if (typeof onRefusal === 'function') {
       try {
         onRefusal(err);
@@ -338,6 +335,6 @@ export function hostInfo(api) {
  * each false when the server did not say.
  */
 export function newDatabaseDefaults(answer = {}) {
-  const d = (answer && answer.newDatabases) || {};
-  return { autoLoad: d.autoLoad === true, readOnly: d.readOnly === true, mcp: d.mcp === true };
+  const d = (answer && answer.new_databases) || {};
+  return { autoLoad: d.auto_load === true, readOnly: d.read_only === true, mcp: d.mcp === true };
 }

@@ -15,7 +15,7 @@ const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf
 test('the description paths are the ones /api/info names', () => {
   const info = JSON.parse(read('tests/root-info.json'));
   assert.equal(`/${SERVER_OPENAPI_HREF}`, info.openapi);
-  assert.equal(`/${databaseOpenapiHref('acme')}`, info.databaseOpenapi.replace('{name}', 'acme'));
+  assert.equal(`/${databaseOpenapiHref('acme')}`, info.database_openapi.replace('{name}', 'acme'));
   assert.equal(databaseOpenapiHref('a b'), `${databaseHref('a b')}openapi.json`);
   assert.equal(databaseOpenapiHref('a b'), 'db/a%20b/openapi.json');
   // Relative to the root: under a proxy prefix the link keeps it.
@@ -26,7 +26,7 @@ test('the description paths are the ones /api/info names', () => {
 test('my databases: every row links its description, loaded or not, an alias by its own name', () => {
   const rows = mineRows({ databases: [
     { name: 'acme', state: 'loaded', level: 'write' },
-    { name: 'cur', state: 'unloaded', level: 'read', kind: 'alias', aliasOf: 'acme' },
+    { name: 'cur', state: 'unloaded', level: 'read', kind: 'alias', alias_of: 'acme' },
   ] });
   assert.deepEqual(rows.map((r) => r.openapiHref), ['db/acme/openapi.json', 'db/cur/openapi.json']);
   const tab = read('mine-tab.js');

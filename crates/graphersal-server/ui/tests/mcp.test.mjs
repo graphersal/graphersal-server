@@ -21,25 +21,25 @@ test('requests: the state, the global switch and a name, each change with its re
   assert.deepEqual(mcpRequest.setName('a b', { exposed: false }, 'r2'), {
     method: 'PUT', path: 'api/admin/mcp/databases/a%20b', body: { exposed: false }, ifMatch: 'r2',
   });
-  assert.deepEqual(mcpRequest.setName('acme', { readOnly: true, other: 1 }).body, { readOnly: true });
+  assert.deepEqual(mcpRequest.setName('acme', { readOnly: true, other: 1 }).body, { read_only: true });
 });
 
 test('status: on, switched off, or no endpoint because server.toml turns MCP off', () => {
-  assert.equal(statusOf({ enabled: true, endpointBuilt: true }).tone, 'ok');
-  const off = statusOf({ enabled: false, endpointBuilt: true });
+  assert.equal(statusOf({ enabled: true, endpoint_built: true }).tone, 'ok');
+  const off = statusOf({ enabled: false, endpoint_built: true });
   assert.equal(off.text, 'MCP is switched off');
   assert.match(off.help, /503/);
   assert.match(off.help, /kept/);
-  const none = statusOf({ enabled: true, endpointBuilt: false });
+  const none = statusOf({ enabled: true, endpoint_built: false });
   assert.equal(none.text, 'MCP is off in server.toml');
   assert.match(none.help, /restart/);
 });
 
 test('rows: databases, aliases with their target, names left by deleted databases; titles', () => {
   const rows = mcpRows({ databases: [
-    { name: 'acme', kind: 'database', exposed: true, readOnly: false, effectiveExposed: true, effectiveReadOnly: true, sessions: 2, calls: 5, errors: 1 },
-    { name: 'prod', kind: 'alias', target: 'acme', exposed: true, readOnly: true, effectiveExposed: false, effectiveReadOnly: true },
-    { name: 'gone', kind: 'missing', exposed: false, readOnly: false },
+    { name: 'acme', kind: 'database', exposed: true, read_only: false, effective_exposed: true, effective_read_only: true, sessions: 2, calls: 5, errors: 1 },
+    { name: 'prod', kind: 'alias', target: 'acme', exposed: true, read_only: true, effective_exposed: false, effective_read_only: true },
+    { name: 'gone', kind: 'missing', exposed: false, read_only: false },
     { kind: 'database' },
     null,
   ] });
@@ -60,13 +60,13 @@ test('usage: sessions, tool calls, users and the recent errors; null offline', (
   assert.equal(usageOf({ usage: null }), null);
   assert.equal(usageText(null), 'The statistics exist only while the server runs.');
   const usage = usageOf({ usage: {
-    startedAtMs: 1,
-    sessions: { open: 1, byUser: [{ user: 'bob', sessions: 1 }], byDatabase: [], withoutDatabase: 0 },
+    started_at: new Date(1).toISOString(),
+    sessions: { open: 1, by_user: [{ user: 'bob', sessions: 1 }], by_database: [], without_database: 0 },
     calls: { total: 3, errors: 1, refused: 0 },
     tools: [{ tool: 'gql', calls: 2, errors: 0 }, { tool: 'use_graph', calls: 1, errors: 1 }],
     users: [{ user: 'bob', calls: 3, errors: 1 }],
-    recentErrors: [{ atMs: Date.UTC(2026, 10, 26, 12, 0, 0), tool: 'use_graph', user: 'bob', database: 'zz', message: "no database or alias 'zz'" }],
-    recentErrorsMax: 50,
+    recent_errors: [{ at: new Date(Date.UTC(2026, 10, 26, 12, 0, 0)).toISOString(), tool: 'use_graph', user: 'bob', database: 'zz', message: "no database or alias 'zz'" }],
+    recent_errors_max: 50,
   } });
   assert.deepEqual(usage.tools.map((t) => [t.name, t.calls]), [['gql', 2], ['use_graph', 1]]);
   assert.deepEqual(usage.sessionsByUser, [{ name: 'bob', sessions: 1 }]);
@@ -88,13 +88,13 @@ async function mockServer() {
   const state = { enabled: true, names: {}, n: 0 };
   const revision = () => `rev${state.n}`;
   const answer = () => ({
-    enabled: state.enabled, endpointBuilt: true, serving: state.enabled, online: true, endpoint: '/mcp',
+    enabled: state.enabled, endpoint_built: true, serving: state.enabled, online: true, endpoint: '/mcp',
     revision: revision(),
     databases: [['acme', 'database', null], ['prod', 'alias', 'acme']].map(([name, kind, target]) => {
-      const own = state.names[name] || { exposed: true, readOnly: false };
-      return { name, kind, target, ...own, effectiveExposed: own.exposed, effectiveReadOnly: own.readOnly, sessions: 0, calls: 0, errors: 0 };
+      const own = state.names[name] || { exposed: true, read_only: false };
+      return { name, kind, target, ...own, effective_exposed: own.exposed, effective_read_only: own.read_only, sessions: 0, calls: 0, errors: 0 };
     }),
-    usage: { sessions: { open: 0, byUser: [] }, calls: { total: 0, errors: 0, refused: 0 }, tools: [], users: [], recentErrors: [] },
+    usage: { sessions: { open: 0, by_user: [] }, calls: { total: 0, errors: 0, refused: 0 }, tools: [], users: [], recent_errors: [] },
   });
   const log = [];
   const server = http.createServer((req, res) => {
@@ -108,19 +108,19 @@ async function mockServer() {
       const url = new URL(req.url, 'http://x');
       log.push({ method: req.method, path: url.pathname, ifMatch: req.headers['if-match'] || '' });
       if (req.method === 'GET' && url.pathname === '/api/v1/admin/mcp') return send(200, answer());
-      if (req.method !== 'PUT') return send(405, { error: 'method' });
+      if (req.method !== 'PUT') return send(405, { detail: 'method' });
       const expected = (req.headers['if-match'] || '').replace(/"/g, '');
       if (expected && expected !== revision()) {
-        return send(409, { error: 'the MCP settings changed', help: 'changed by someone else: reload', revision: revision() });
+        return send(412, { detail: 'the MCP settings changed', help: 'changed by someone else: reload', details: { revision: revision() } });
       }
       const parsed = JSON.parse(body || '{}');
       if (url.pathname === '/api/v1/admin/mcp') {
         state.enabled = parsed.enabled;
       } else {
         const name = decodeURIComponent(url.pathname.split('/').pop());
-        const own = state.names[name] || { exposed: true, readOnly: false };
+        const own = state.names[name] || { exposed: true, read_only: false };
         if (typeof parsed.exposed === 'boolean') own.exposed = parsed.exposed;
-        if (typeof parsed.readOnly === 'boolean') own.readOnly = parsed.readOnly;
+        if (typeof parsed.read_only === 'boolean') own.read_only = parsed.read_only;
         state.names[name] = own;
       }
       state.n++;
@@ -185,19 +185,19 @@ test('the switch-off question says exactly what happens to connected agents', ()
   assert.ok(!/are kept\b/.test(MCP_OFF_CONFIRM), 'no ambiguous "kept"');
   const src = readFileSync(new URL('../mcp-tab.js', import.meta.url), 'utf8');
   assert.ok(src.includes('window.confirm(MCP_OFF_CONFIRM)'));
-  const off = statusOf({ enabled: false, endpointBuilt: true });
+  const off = statusOf({ enabled: false, endpoint_built: true });
   assert.match(off.help, /also to the agents connected before/);
 });
 
 test('read-only cell: a base (or a read-only database) shows checked and locked, with the reason', () => {
   const [base, flagged, alias, own, plain, ownOnBase, odd] = mcpRows({ databases: [
-    { name: 'products', kind: 'database', readOnly: false, effectiveReadOnly: true, readOnlyReason: 'base' },
-    { name: 'frozen', kind: 'database', readOnly: false, effectiveReadOnly: true, readOnlyReason: 'flag' },
-    { name: 'cur', kind: 'alias', target: 'acme', readOnly: false, effectiveReadOnly: true, readOnlyReason: 'database' },
-    { name: 'acme', kind: 'database', readOnly: true, effectiveReadOnly: true, readOnlyReason: null },
-    { name: 'w', kind: 'database', readOnly: false, effectiveReadOnly: false, readOnlyReason: null },
-    { name: 'b2', kind: 'database', readOnly: true, effectiveReadOnly: true, readOnlyReason: 'base' },
-    { name: 'x', kind: 'database', readOnly: false, effectiveReadOnly: false, readOnlyReason: 'nonsense' },
+    { name: 'products', kind: 'database', read_only: false, effective_read_only: true, read_only_reason: 'base' },
+    { name: 'frozen', kind: 'database', read_only: false, effective_read_only: true, read_only_reason: 'flag' },
+    { name: 'cur', kind: 'alias', target: 'acme', read_only: false, effective_read_only: true, read_only_reason: 'database' },
+    { name: 'acme', kind: 'database', read_only: true, effective_read_only: true, read_only_reason: null },
+    { name: 'w', kind: 'database', read_only: false, effective_read_only: false, read_only_reason: null },
+    { name: 'b2', kind: 'database', read_only: true, effective_read_only: true, read_only_reason: 'base' },
+    { name: 'x', kind: 'database', read_only: false, effective_read_only: false, read_only_reason: 'nonsense' },
   ] });
   assert.deepEqual(readOnlyCell(base), { checked: true, disabled: true, text: 'yes' });
   assert.equal(readOnlyTitle(base), READ_ONLY_REASONS.base);

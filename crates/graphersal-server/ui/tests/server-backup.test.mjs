@@ -21,10 +21,10 @@ async function mockServer() {
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(body));
     };
-    if (url.pathname !== '/api/v1/admin/server-backup') return send(404, { error: 'unknown endpoint' });
-    if (!req.headers.authorization) return send(401, { error: 'log in to use the admin API', login: '/' });
-    if (req.headers.authorization !== 'Bearer t') return send(404, { error: 'unknown endpoint /api/v1/admin/server-backup' });
-    const full = url.searchParams.get('withDatabases') === '1';
+    if (url.pathname !== '/api/v1/admin/server-backup') return send(404, { detail: 'unknown endpoint' });
+    if (!req.headers.authorization) return send(401, { detail: 'log in to use the admin API', details: { login: '/' } });
+    if (req.headers.authorization !== 'Bearer t') return send(404, { detail: 'unknown endpoint /api/v1/admin/server-backup' });
+    const full = url.searchParams.get('with_databases') === '1';
     res.writeHead(200, {
       'Content-Type': 'application/octet-stream',
       'Content-Disposition': `attachment; filename="srv-server-backup-2026-11-26T10-00-00Z.zip"`,
@@ -41,7 +41,7 @@ async function mockServer() {
 test('the path asks for the databases only when wanted; the file name comes from the answer', () => {
   assert.deepEqual(serverBackupPath(), { path: 'api/admin/server-backup', fileName: 'server-backup.zip' });
   assert.deepEqual(serverBackupPath({ withDatabases: true }), {
-    path: 'api/admin/server-backup?withDatabases=1', fileName: 'server-backup-full.zip',
+    path: 'api/admin/server-backup?with_databases=1', fileName: 'server-backup-full.zip',
   });
   assert.equal(fileNameOf('attachment; filename="a-server-backup-x.zip"', 'f.zip'), 'a-server-backup-x.zip');
   assert.equal(fileNameOf('', 'f.zip'), 'f.zip');
@@ -62,7 +62,7 @@ test('an admin downloads the archive; others get the server\'s refusal', async (
     assert.equal((await got.blob.text()).slice(0, 2), 'PK');
     const full = await fetchServerBackup({ base: mock.base, headers: { Authorization: 'Bearer t' }, withDatabases: true });
     assert.deepEqual(full.skipped, ['broken']);
-    assert.equal(mock.log.at(-1).query, '?withDatabases=1');
+    assert.equal(mock.log.at(-1).query, '?with_databases=1');
     await assert.rejects(
       fetchServerBackup({ base: mock.base, headers: { Authorization: 'Bearer u' } }),
       (err) => err instanceof AdminError && err.status === 404,

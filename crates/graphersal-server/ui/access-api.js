@@ -94,7 +94,7 @@ export async function login(options, token) {
 /** Logs out: `POST api/logout`; resolves to whether a session ended. */
 export async function logout(options) {
   const answer = await sendAdmin(options, accessRequest.logout());
-  return answer.loggedOut === true;
+  return answer.logged_out === true;
 }
 
 /**
@@ -155,7 +155,7 @@ export function mineRows(answer) {
       levelText: LEVEL_TEXTS[level],
       readOnly: level === 'read',
       description: typeof d.description === 'string' ? d.description : '',
-      aliasOf: typeof d.aliasOf === 'string' && d.aliasOf ? d.aliasOf : null,
+      aliasOf: typeof d.alias_of === 'string' && d.alias_of ? d.alias_of : null,
       open: isOpenState(d.state),
     });
     const row = rows[rows.length - 1];

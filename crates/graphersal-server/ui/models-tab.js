@@ -140,7 +140,7 @@ export default {
 
     /** Reports a finished add: the resolved databases are loadable now; the still missing ones are named. */
     function addedNotice(answer) {
-      const still = Array.isArray(answer.stillMissing) ? answer.stillMissing.filter((m) => m && m.database) : [];
+      const still = Array.isArray(answer.still_missing) ? answer.still_missing.filter((m) => m && m.database) : [];
       const notes = Array.isArray(answer.notes) ? answer.notes.filter((n) => typeof n === 'string') : [];
       const lines = [
         ...still.map((m) => `"${m.database}" still waits for ${m.model}.`),
@@ -274,7 +274,7 @@ export default {
         <div v-if="dlView.running" class="srv-progress">
           <progress :value="dlView.percent === null ? null : dlView.percent" max="100"></progress>
           <span class="muted">{{ dlView.progress || dlView.received }}</span>
-          <button type="button" class="btn small" data-download-cancel :disabled="dl.busy || (dl.download && dl.download.cancelRequested)" @click="cancelDownload">Cancel</button>
+          <button type="button" class="btn small" data-download-cancel :disabled="dl.busy || (dl.download && dl.download.cancel_requested)" @click="cancelDownload">Cancel</button>
         </div>
         <template v-else-if="dlView.state === 'done'">
           <p>Licence: <span class="mono">{{ dlView.license || 'unknown' }}</span><template v-if="dlView.gated"> (gated: its terms were accepted with the server's token)</template><template v-if="dlView.baseModels.length"> · made from {{ dlView.baseModels.join(', ') }}</template></p>

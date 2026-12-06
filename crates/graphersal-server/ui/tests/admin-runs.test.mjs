@@ -17,11 +17,11 @@ const LONG = `g.v().repeat(__.both()).times(${'9'.repeat(200)})`.slice(0, 200);
 async function mockServer() {
   const runs = {
     acme: [
-      { database: 'acme', id: 1, client: 'page:a', alias: 'r1', kind: 'query', state: 'running', cancelled: false, startedAtMs: 1700000000000, durationMs: 12345, text: 'let n = 0; loop { n += 1; }' },
-      { database: 'acme', id: 2, client: 'mcp:s1', alias: null, kind: 'tool', state: 'queued', cancelled: false, startedAtMs: 1700000001000, durationMs: 20, text: LONG },
+      { database: 'acme', id: 1, client: 'page:a', alias: 'r1', kind: 'query', state: 'running', cancelled: false, started_at: new Date(1700000000000).toISOString(), duration_ms: 12345, text: 'let n = 0; loop { n += 1; }' },
+      { database: 'acme', id: 2, client: 'mcp:s1', alias: null, kind: 'tool', state: 'queued', cancelled: false, started_at: new Date(1700000001000).toISOString(), duration_ms: 20, text: LONG },
     ],
     idle: [],
-    other: [{ database: 'other', id: 1, client: 'page:b', alias: null, kind: 'query', state: 'running', cancelled: false, startedAtMs: 1700000002000, durationMs: 5, text: null }],
+    other: [{ database: 'other', id: 1, client: 'page:b', alias: null, kind: 'query', state: 'running', cancelled: false, started_at: new Date(1700000002000).toISOString(), duration_ms: 5, text: null }],
   };
   const loaded = new Set(['acme', 'idle', 'other']);
   const known = new Set([...loaded, 'cold']);
@@ -40,29 +40,29 @@ async function mockServer() {
     const parts = path.split('/');
     if (path === 'runs' && req.method === 'GET') {
       const all = [...loaded].sort().flatMap((name) => runs[name] || []);
-      return send(200, { runs: all, textHeadChars: 200 });
+      return send(200, { runs: all, text_head_chars: 200 });
     }
     if (parts[0] === 'databases' && parts[2] === 'runs') {
       const name = parts[1];
-      if (!known.has(name)) return send(404, { error: `no database '${name}'`, help: 'GET /api/v1/admin/databases lists the databases and aliases' });
+      if (!known.has(name)) return send(404, { detail: `no database '${name}'`, help: 'GET /api/v1/admin/databases lists the databases and aliases' });
       if (parts.length === 3 && req.method === 'GET') {
-        return send(200, { database: name, loaded: loaded.has(name), runs: runs[name] || [], textHeadChars: 200 });
+        return send(200, { database: name, loaded: loaded.has(name), runs: runs[name] || [], text_head_chars: 200 });
       }
       if (parts[3] === 'cancel' && req.method === 'POST') {
         let body;
         try {
           body = JSON.parse(raw);
         } catch {
-          return send(400, { error: 'the body is not JSON' });
+          return send(400, { detail: 'the body is not JSON' });
         }
-        if (Object.keys(body).some((k) => k !== 'id') || !Number.isInteger(body.id)) return send(400, { error: 'invalid body' });
+        if (Object.keys(body).some((k) => k !== 'id') || !Number.isInteger(body.id)) return send(400, { detail: 'invalid body' });
         const run = (runs[name] || []).find((r) => r.id === body.id && !r.cancelled);
         if (run) run.cancelled = true;
         return send(200, { database: name, id: body.id, cancelled: !!run });
       }
-      return send(405, { error: `method ${req.method} is not allowed` });
+      return send(405, { detail: `method ${req.method} is not allowed` });
     }
-    return send(404, { error: 'unknown admin endpoint' });
+    return send(404, { detail: 'unknown admin endpoint' });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}/`;
@@ -113,7 +113,7 @@ test('list and stop runs against the mock: ids are per database', async () => {
 test('run rows: fields kept, defaults for missing ones, malformed rows skipped', () => {
   const rows = runRows({
     runs: [
-      { database: 'acme', id: 3, client: 'page:x', alias: null, kind: 'query', state: 'running', cancelled: false, startedAtMs: 1, durationMs: 2, text: null },
+      { database: 'acme', id: 3, client: 'page:x', alias: null, kind: 'query', state: 'running', cancelled: false, started_at: '1970-01-01T00:00:00.001Z', duration_ms: 2, text: null },
       { database: 'acme', id: '4' },
       { id: 5 },
       null,

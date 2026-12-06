@@ -12,7 +12,7 @@ test('the requests: start (revision as modelRevision), progress, cancel', () => 
   assert.deepEqual(adminRequest.startModelDownload('acme/tiny'), {
     method: 'POST', path: 'api/admin/models/download', body: { repo: 'acme/tiny' },
   });
-  assert.deepEqual(adminRequest.startModelDownload('acme/tiny', 'v1').body, { repo: 'acme/tiny', modelRevision: 'v1' });
+  assert.deepEqual(adminRequest.startModelDownload('acme/tiny', 'v1').body, { repo: 'acme/tiny', model_revision: 'v1' });
   assert.deepEqual(adminRequest.modelDownload(), { method: 'GET', path: 'api/admin/models/download' });
   assert.deepEqual(adminRequest.cancelModelDownload(), { method: 'POST', path: 'api/admin/models/download/cancel' });
 });
@@ -32,9 +32,9 @@ test('the form: the same refusals as the server, before anything is sent', () =>
 });
 
 const running = {
-  id: 3, repo: 'acme/tiny', revision: 'main', state: 'running', phase: 'download', cancelRequested: false,
-  file: { name: 'model.safetensors', bytes: 512 * 1024, total: 1024 * 1024 }, filesDone: [{ name: 'config.json', bytes: 20 }],
-  receivedBytes: 512 * 1024 + 20, report: null, added: null, error: null,
+  id: 3, repo: 'acme/tiny', revision: 'main', state: 'running', phase: 'download', cancel_requested: false,
+  file: { name: 'model.safetensors', bytes: 512 * 1024, total: 1024 * 1024 }, files_done: [{ name: 'config.json', bytes: 20 }],
+  received_bytes: 512 * 1024 + 20, report: null, added: null, error: null,
 };
 
 test('a running download: the file, its percent, the bytes', () => {
@@ -45,7 +45,7 @@ test('a running download: the file, its percent, the bytes', () => {
   assert.equal(v.percent, 50);
   assert.equal(v.progress, 'model.safetensors: 512 KB of 1.0 MB (50 %)');
   assert.equal(downloadView({ ...running, file: { name: 'x', bytes: 5, total: null } }).percent, null, 'size unknown: indeterminate');
-  assert.match(downloadView({ ...running, cancelRequested: true }).headline, /^Cancelling/);
+  assert.match(downloadView({ ...running, cancel_requested: true }).headline, /^Cancelling/);
   assert.match(downloadView({ ...running, phase: 'install', file: null }).headline, /^Adding acme\/tiny/);
   assert.equal(downloadNotice(running), null, 'no toast while it runs');
   assert.equal(downloadView(null), null);
@@ -55,7 +55,7 @@ test('a running download: the file, its percent, the bytes', () => {
 test('a finished download: the licence, its warnings and base models; failures and cancels in words', () => {
   const done = {
     ...running, state: 'done', phase: 'install', file: null,
-    report: { identity: 'model2vec/acme/tiny@0123', license: 'cc-by-nc-4.0', gated: true, warnings: ['non-commercial use only'], baseModels: [{ repo: 'acme/base', license: 'mit' }, { repo: 'acme/other' }] },
+    report: { identity: 'model2vec/acme/tiny@0123', license: 'cc-by-nc-4.0', gated: true, warnings: ['non-commercial use only'], base_models: [{ repo: 'acme/base', license: 'mit' }, { repo: 'acme/other' }] },
   };
   const v = downloadView(done);
   assert.equal(v.headline, 'Downloaded acme/tiny (main) into the shared models.');
@@ -68,7 +68,7 @@ test('a finished download: the licence, its warnings and base models; failures a
     tone: 'warn', text: 'Downloaded acme/tiny (main) into the shared models.', help: 'Licence: cc-by-nc-4.0. non-commercial use only',
   });
   assert.equal(downloadView({ ...done, report: { license: 'mit', warnings: [] } }).tone, 'ok');
-  const failed = { ...running, state: 'failed', file: null, error: 'acme/tiny has no model.safetensors', errorKind: 'not-found' };
+  const failed = { ...running, state: 'failed', file: null, error: 'acme/tiny has no model.safetensors', error_kind: 'not-found' };
   assert.equal(downloadView(failed).headline, 'The download of acme/tiny (main) failed; nothing was kept.');
   assert.deepEqual(downloadNotice(failed), { tone: 'error', text: downloadView(failed).headline, help: 'acme/tiny has no model.safetensors' });
   const cancelled = { ...failed, state: 'cancelled', error: 'cancelled' };

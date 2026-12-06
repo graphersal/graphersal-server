@@ -57,18 +57,18 @@ test('a mode is checked as the server checks it', () => {
 });
 
 test('the view: not loaded, in effect, reload needed, a base', () => {
-  const unloaded = durabilityView({ durability: { value: 'os', loaded: false, inEffect: null, reloadNeeded: false, locked: false, help: null } });
+  const unloaded = durabilityView({ durability: { value: 'os', loaded: false, in_effect: null, reload_needed: false, locked: false, help: null } });
   assert.equal(unloaded.mode, 'os');
   assert.equal(unloaded.loaded, false);
   assert.match(unloaded.note.text, /^Applies when it is loaded\./);
-  const live = durabilityView({ durability: { value: 'interval-1000', loaded: true, inEffect: 'interval-1000', reloadNeeded: false } });
+  const live = durabilityView({ durability: { value: 'interval-1000', loaded: true, in_effect: 'interval-1000', reload_needed: false } });
   assert.deepEqual([live.mode, live.ms, live.inEffectText, live.note.tone], ['interval', '1000', 'interval of 1000 ms', 'ok']);
   assert.match(live.note.text, /^In effect: interval of 1000 ms\./);
-  const waiting = durabilityView({ durability: { value: 'os', loaded: true, inEffect: 'every-commit', reloadNeeded: true } });
+  const waiting = durabilityView({ durability: { value: 'os', loaded: true, in_effect: 'every-commit', reload_needed: true } });
   assert.equal(waiting.reloadNeeded, true);
   assert.equal(waiting.note.tone, 'warn');
   assert.equal(waiting.note.text, 'Loaded with every commit: the new mode (operating system) applies at its next load.');
-  const base = durabilityView({ durability: { value: 'every-commit', loaded: true, inEffect: null, locked: true, help: 'a base database keeps durability every-commit' } });
+  const base = durabilityView({ durability: { value: 'every-commit', loaded: true, in_effect: null, locked: true, help: 'a base database keeps durability every-commit' } });
   assert.equal(base.locked, true);
   assert.equal(base.note.text, 'a base database keeps durability every-commit');
   // An answer without the field (an older server) reads as the default.
@@ -76,10 +76,10 @@ test('the view: not loaded, in effect, reload needed, a base', () => {
   assert.equal(durabilityView({ durability: { value: 'bogus' } }).value, 'every-commit');
   // The change's toast says when it applies.
   assert.equal(
-    changedText('acme', { changed: ['durability'], durability: { reloadNeeded: true } }),
+    changedText('acme', { changed: ['durability'], durability: { reload_needed: true } }),
     'acme: changed durability. The durability applies at its next load.',
   );
-  assert.equal(changedText('acme', { changed: ['durability'], durability: { reloadNeeded: false } }), 'acme: changed durability.');
+  assert.equal(changedText('acme', { changed: ['durability'], durability: { reload_needed: false } }), 'acme: changed durability.');
 });
 
 test('the server default: checked in the server settings, named in the database settings', () => {
@@ -106,7 +106,7 @@ test('a round against the mock: the mode is sent, the view says when it applies'
   const log = [];
   const view = () => ({
     name: 'acme', revision: `r-${file}`,
-    durability: { value: file, loaded: true, inEffect, reloadNeeded: inEffect !== file, applies: 'x', maxIntervalMs: 3600000, locked: false, help: null },
+    durability: { value: file, loaded: true, in_effect: inEffect, reload_needed: inEffect !== file, applies: 'x', max_interval_ms: 3600000, locked: false, help: null },
   });
   const server = http.createServer((req, res) => {
     let body = '';
@@ -118,7 +118,7 @@ test('a round against the mock: the mode is sent, the view says when it applies'
         const parsed = JSON.parse(body);
         if (durabilityProblem(parsed.durability)) {
           res.statusCode = 400;
-          res.end(JSON.stringify({ error: durabilityReason(parsed.durability) }));
+          res.end(JSON.stringify({ detail: durabilityReason(parsed.durability) }));
           return;
         }
         file = parsed.durability;

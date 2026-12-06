@@ -15,11 +15,11 @@ import { sortRows } from '../sort.js';
 // As the server sends it: an alias row carries its database's fields, sizes included.
 const LISTING = {
   databases: [
-    { name: 'acme', state: 'loaded', kind: 'plain', sizeBytes: 9728, memoryBytes: 1572864 },
-    { name: 'cur', state: 'loaded', kind: 'plain', aliasOf: 'acme', sizeBytes: 9728, memoryBytes: 1572864 },
-    { name: 'idle', state: 'unloaded', kind: 'plain', sizeBytes: 100, memoryBytes: null },
-    { name: 'l1', state: 'loaded', kind: 'layer', base: 'prod', sizeBytes: 50, memoryBytes: 2048, sharedMemoryBytes: 4096 },
-    { name: 'top', state: 'loaded', kind: 'layer', base: 'prod', aliasOf: 'l1', sizeBytes: 50, memoryBytes: 2048, sharedMemoryBytes: 4096 },
+    { name: 'acme', state: 'loaded', kind: 'plain', size_bytes: 9728, memory_bytes: 1572864 },
+    { name: 'cur', state: 'loaded', kind: 'plain', alias_of: 'acme', size_bytes: 9728, memory_bytes: 1572864 },
+    { name: 'idle', state: 'unloaded', kind: 'plain', size_bytes: 100, memory_bytes: null },
+    { name: 'l1', state: 'loaded', kind: 'layer', base: 'prod', size_bytes: 50, memory_bytes: 2048, shared_memory_bytes: 4096 },
+    { name: 'top', state: 'loaded', kind: 'layer', base: 'prod', alias_of: 'l1', size_bytes: 50, memory_bytes: 2048, shared_memory_bytes: 4096 },
   ],
   aliases: { cur: 'acme', top: 'l1' },
 };
@@ -60,7 +60,7 @@ test('the figures of the visible rows add up to each database once', () => {
 });
 
 test('the memory summary is the server\'s figure, not a sum over rows', () => {
-  const summary = memoryRows({ memory: { processBytes: 8 << 20, databasesBytes: 1574912, modelsBytes: 0 } });
+  const summary = memoryRows({ memory: { process_bytes: 8 << 20, databases_bytes: 1574912, models_bytes: 0 } });
   assert.equal(summary.find((m) => m.key === 'databases').text, '1.5 MB');
 });
 

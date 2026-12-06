@@ -29,12 +29,12 @@ const BLOB = 'ab'.repeat(32);
 async function mockServer({ limit = 1 << 20 } = {}) {
   const dbs = new Map();
   const backups = new Map(); // name -> [backup]
-  const models = [{ repo: MODEL, identity: `model2vec/${MODEL}@0123456789ab`, license: 'MIT', blob: BLOB, bytes: 30000000, users: ['acme'], waiting: [], copied: false, copiedIn: [], links: 2 }];
+  const models = [{ repo: MODEL, identity: `model2vec/${MODEL}@0123456789ab`, license: 'MIT', blob: BLOB, bytes: 30000000, users: ['acme'], waiting: [], copied: false, copied_in: [], links: 2 }];
   const log = [];
   const entry = (name) => ({ name, ...dbs.get(name) });
-  const add = (name, fields) => dbs.set(name, { state: 'unloaded', kind: 'plain', role: 'normal', readOnly: false, autoLoad: false, description: '', sizeBytes: 4096, ...fields });
+  const add = (name, fields) => dbs.set(name, { state: 'unloaded', kind: 'plain', role: 'normal', read_only: false, auto_load: false, description: '', size_bytes: 4096, ...fields });
   add('acme', { state: 'loaded' });
-  add('shared', { role: 'base', readOnly: true, pooled: true, pooledBy: ['draft'] });
+  add('shared', { role: 'base', read_only: true, pooled: true, pooled_by: ['draft'] });
   add('draft', { kind: 'layer', base: 'shared', state: 'loaded' });
   add('vectors', { state: 'needs-model', reason: 'the model is missing', model: 'owner/other' });
   let stamp = 0;
@@ -49,7 +49,7 @@ async function mockServer({ limit = 1 << 20 } = {}) {
       res.writeHead(status, { 'Content-Type': 'application/json', ...extra });
       res.end(JSON.stringify(body));
     };
-    if (req.headers.authorization !== 'Bearer t') return send(401, { error: 'a token is required' });
+    if (req.headers.authorization !== 'Bearer t') return send(401, { detail: 'a token is required' });
     const path = decodeURIComponent(url.pathname).replace(/^\/api\/v1\/admin\//, '');
     const parts = path.split('/');
     const body = raw.length && req.headers['content-type'] === 'application/json' ? JSON.parse(raw.toString()) : {};
@@ -62,24 +62,24 @@ async function mockServer({ limit = 1 << 20 } = {}) {
       if (req.headers['content-type'] === 'application/json') {
         const allowed = ['path', 'name', 'base', 'format', 'description'];
         const unknown = Object.keys(body).filter((k) => !allowed.includes(k));
-        if (unknown.length) return send(400, { error: `unknown field ${unknown[0]}` });
-        if (!body.path.startsWith('/')) return send(400, { error: 'the path must be absolute' });
-        if (body.path === '/missing') return send(404, { error: 'no file at /missing' });
+        if (unknown.length) return send(400, { detail: `unknown field ${unknown[0]}` });
+        if (!body.path.startsWith('/')) return send(400, { detail: 'the path must be absolute' });
+        if (body.path === '/missing') return send(404, { detail: 'no file at /missing' });
         add(body.name, {});
-        return send(201, { ...entry(body.name), import: { format: 'graphson', modelsMissing: [], skipped: 2, notes: ['2 values skipped'] } });
+        return send(201, { ...entry(body.name), import: { format: 'graphson', models_missing: [], skipped: 2, notes: ['2 values skipped'] } });
       }
       for (const k of url.searchParams.keys()) {
-        if (!['name', 'base', 'format', 'description'].includes(k)) return send(400, { error: `unknown parameter ${k}` });
+        if (!['name', 'base', 'format', 'description'].includes(k)) return send(400, { detail: `unknown parameter ${k}` });
       }
-      if (raw.length > limit) return send(413, { error: `the body is larger than ${limit} bytes` });
+      if (raw.length > limit) return send(413, { detail: `the body is larger than ${limit} bytes` });
       const name = url.searchParams.get('name');
-      if (dbs.has(name)) return send(409, { error: `the name "${name}" is taken`, help: 'list the databases: GET /api/v1/admin/databases' });
+      if (dbs.has(name)) return send(409, { detail: `the name "${name}" is taken`, help: 'list the databases: GET /api/v1/admin/databases' });
       if (raw[0] === 0x4e) {
         add(name, { state: 'needs-model', reason: 'the snapshot names a model it does not carry', model: MODEL, description: url.searchParams.get('description') || '' });
-        return send(201, { ...entry(name), import: { format: 'snapshot', modelsMissing: [MODEL], skipped: 0, notes: [`model ${MODEL} is missing`] } });
+        return send(201, { ...entry(name), import: { format: 'snapshot', models_missing: [MODEL], skipped: 0, notes: [`model ${MODEL} is missing`] } });
       }
       add(name, { description: url.searchParams.get('description') || '' });
-      return send(201, { ...entry(name), import: { format: url.searchParams.get('format') || 'snapshot', modelsMissing: [], skipped: 0, notes: [] } });
+      return send(201, { ...entry(name), import: { format: url.searchParams.get('format') || 'snapshot', models_missing: [], skipped: 0, notes: [] } });
     }
     if (path === 'models' && req.method === 'GET') {
       const missing = [...dbs.keys()].filter((n) => dbs.get(n).state === 'needs-model').map((n) => ({ database: n, model: dbs.get(n).model }));
@@ -88,43 +88,43 @@ async function mockServer({ limit = 1 << 20 } = {}) {
     if (path === 'models' && req.method === 'POST' && req.headers['content-type'] !== 'application/json') {
       // the upload form: the file as the body (first byte `X`: a refused archive)
       for (const k of url.searchParams.keys()) {
-        if (!['repo', 'license', 'format'].includes(k)) return send(400, { error: `models: unknown parameter ${k}` });
+        if (!['repo', 'license', 'format'].includes(k)) return send(400, { detail: `models: unknown parameter ${k}` });
       }
-      if (raw.length > limit) return send(413, { error: `the body is larger than ${limit} bytes` });
-      if (raw[0] === 0x58) return send(400, { error: "'upload': not a usable model archive: the entry \"../x\" leaves the archive's root (refused)" });
+      if (raw.length > limit) return send(413, { detail: `the body is larger than ${limit} bytes` });
+      if (raw[0] === 0x58) return send(400, { detail: "'upload': not a usable model archive: the entry \"../x\" leaves the archive's root (refused)" });
       const repo = url.searchParams.get('repo') || 'owner/other';
-      const m = { repo, identity: '', license: url.searchParams.get('license'), blob: 'ef'.repeat(32), bytes: raw.length, users: [], waiting: [], copied: false, copiedIn: [] };
+      const m = { repo, identity: '', license: url.searchParams.get('license'), blob: 'ef'.repeat(32), bytes: raw.length, users: [], waiting: [], copied: false, copied_in: [] };
       models.push(m);
       const resolved = [...dbs.keys()].filter((n) => dbs.get(n).state === 'needs-model' && dbs.get(n).model === repo);
       for (const n of resolved) Object.assign(dbs.get(n), { state: 'unloaded', reason: undefined, model: undefined });
-      return send(201, { added: [m], resolved, stillMissing: [], notes: [] });
+      return send(201, { added: [m], resolved, still_missing: [], notes: [] });
     }
     if (path === 'models' && req.method === 'POST') {
       if (body.repo && !body.path) {
-        if (!models.some((m) => m.repo === body.repo)) return send(404, { error: `models/ holds no model ${body.repo}`, help: 'add it from a path first' });
+        if (!models.some((m) => m.repo === body.repo)) return send(404, { detail: `models/ holds no model ${body.repo}`, help: 'add it from a path first' });
         const resolved = [...dbs.keys()].filter((n) => dbs.get(n).state === 'needs-model' && dbs.get(n).model === body.repo);
         for (const n of resolved) Object.assign(dbs.get(n), { state: 'unloaded', reason: undefined, model: undefined });
         const stillMissing = [...dbs.keys()].filter((n) => dbs.get(n).state === 'needs-model').map((n) => ({ database: n, model: dbs.get(n).model }));
         return send(200, { added: [], resolved, stillMissing, notes: [] });
       }
-      if (!body.path || !body.path.startsWith('/')) return send(400, { error: 'give an absolute path or a repository' });
-      const m = { repo: body.repo || 'owner/other', identity: '', license: body.license || null, blob: 'cd'.repeat(32), bytes: 1000, users: [], waiting: [], copied: false, copiedIn: [] };
+      if (!body.path || !body.path.startsWith('/')) return send(400, { detail: 'give an absolute path or a repository' });
+      const m = { repo: body.repo || 'owner/other', identity: '', license: body.license || null, blob: 'cd'.repeat(32), bytes: 1000, users: [], waiting: [], copied: false, copied_in: [] };
       models.push(m);
-      return send(201, { added: [m], resolved: [], stillMissing: [], notes: [] });
+      return send(201, { added: [m], resolved: [], still_missing: [], notes: [] });
     }
     if (parts[0] === 'models' && req.method === 'DELETE') {
       const id = parts.slice(1).join('/');
       const i = models.findIndex((m) => m.repo === id || m.blob === id);
-      if (i < 0) return send(404, { error: `no model ${id}` });
+      if (i < 0) return send(404, { detail: `no model ${id}` });
       if (models[i].users.length) {
-        return send(409, { error: `${id} is used by ${models[i].users.join(', ')}`, help: `delete those databases first: DELETE /api/v1/admin/databases/${models[i].users[0]}` });
+        return send(409, { detail: `${id} is used by ${models[i].users.join(', ')}`, help: `delete those databases first: DELETE /api/v1/admin/databases/${models[i].users[0]}` });
       }
       const [m] = models.splice(i, 1);
       return send(200, { model: id, removed: [m.blob], bytes: m.bytes });
     }
     if (parts[0] === 'databases' && parts.length === 3) {
       const [, name, action] = parts;
-      if (!dbs.has(name) && !(action === 'backups' || action === 'restore')) return send(404, { error: `no database named "${name}"` });
+      if (!dbs.has(name) && !(action === 'backups' || action === 'restore')) return send(404, { detail: `no database named "${name}"` });
       if (action === 'backup' && req.method === 'POST') {
         stamp++;
         const b = { database: name, backup: `2026-11-22T10-00-0${stamp}Z`, file: `backups/${name}/2026-11-22T10-00-0${stamp}Z.zip`, bytes: 1234, created: '2026-11-22T10:00:00Z', kind: dbs.get(name).kind, role: dbs.get(name).role };
@@ -134,23 +134,23 @@ async function mockServer({ limit = 1 << 20 } = {}) {
       if (action === 'backups' && req.method === 'GET') return send(200, { database: name, backups: backups.get(name) || [] });
       if (action === 'restore' && req.method === 'POST') {
         const unknown = Object.keys(body).filter((k) => !['backup', 'name'].includes(k));
-        if (unknown.length) return send(400, { error: `unknown field ${unknown[0]}` });
+        if (unknown.length) return send(400, { detail: `unknown field ${unknown[0]}` });
         const b = (backups.get(name) || []).find((x) => x.backup === body.backup.replace(/\.zip$/, ''));
-        if (!b) return send(404, { error: `no backup ${body.backup} of "${name}"`, help: `list them: GET /api/v1/admin/databases/${name}/backups` });
+        if (!b) return send(404, { detail: `no backup ${body.backup} of "${name}"`, help: `list them: GET /api/v1/admin/databases/${name}/backups` });
         const target = body.name || name;
         if (target === name) {
-          if (dbs.has(name) && dbs.get(name).state === 'loaded') return send(409, { error: `"${name}" is loaded`, help: unload(name) });
+          if (dbs.has(name) && dbs.get(name).state === 'loaded') return send(409, { detail: `"${name}" is loaded`, help: unload(name) });
           const replaced = dbs.has(name);
           add(name, {});
-          return send(201, { ...entry(name), restoredFrom: { database: name, backup: b.backup }, replaced, ...(replaced ? { trash: `trash/${name}-2026-11-22T11-00-00Z` } : {}) });
+          return send(201, { ...entry(name), restored_from: { database: name, backup: b.backup }, replaced, ...(replaced ? { trash: `trash/${name}-2026-11-22T11-00-00Z` } : {}) });
         }
-        if (dbs.has(target)) return send(409, { error: `the name "${target}" is taken`, help: 'list the databases: GET /api/v1/admin/databases' });
+        if (dbs.has(target)) return send(409, { detail: `the name "${target}" is taken`, help: 'list the databases: GET /api/v1/admin/databases' });
         add(target, {});
-        return send(201, { ...entry(target), restoredFrom: { database: name, backup: b.backup }, replaced: false });
+        return send(201, { ...entry(target), restored_from: { database: name, backup: b.backup }, replaced: false });
       }
       if (action === 'export' && req.method === 'GET') {
         for (const [k, v] of url.searchParams) {
-          if (!['models', 'materialize'].includes(k) || !['true', 'false'].includes(v)) return send(400, { error: `bad parameter ${k}=${v}` });
+          if (!['models', 'materialize'].includes(k) || !['true', 'false'].includes(v)) return send(400, { detail: `bad parameter ${k}=${v}` });
         }
         const layer = dbs.get(name).kind === 'layer' && url.searchParams.get('materialize') !== 'true';
         const file = Buffer.from('GSNAP-bytes');
@@ -164,7 +164,7 @@ async function mockServer({ limit = 1 << 20 } = {}) {
         return res.end(file);
       }
     }
-    return send(404, { error: 'no such endpoint' });
+    return send(404, { detail: 'no such endpoint' });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}/`;
@@ -463,7 +463,7 @@ test('models: list, the waiting databases, add by path and by repository, remove
     assert.deepEqual(addModelBody({ source: 'path', path: '/m', repo: '', license: '' }).body, { path: '/m' });
 
     // rows: a blob that is no model archive is removed by its hash; copies and waiting
-    const odd = modelRows({ models: [{ repo: null, blob: BLOB, bytes: 5, users: [], waiting: ['w'], copied: true, copiedIn: ['a'], linkWarning: 'no hard links here' }, { repo: 'x' }] });
+    const odd = modelRows({ models: [{ repo: null, blob: BLOB, bytes: 5, users: [], waiting: ['w'], copied: true, copied_in: ['a'], link_warning: 'no hard links here' }, { repo: 'x' }] });
     assert.equal(odd.length, 1);
     assert.equal(odd[0].id, BLOB);
     assert.equal(odd[0].copied, true);
@@ -546,7 +546,7 @@ test('listing fields: sizeBytes, pooled/pooledBy, linkWarning; transfer actions 
     assert.equal(by.acme.pooled, false);
     assert.deepEqual(by.acme.pooledBy, []);
     assert.equal(by.acme.linkWarning, '');
-    assert.equal(databaseRows({ databases: [{ name: 'c', state: 'unloaded', linkWarning: 'copied: no hard links' }] }).rows[0].linkWarning, 'copied: no hard links');
+    assert.equal(databaseRows({ databases: [{ name: 'c', state: 'unloaded', link_warning: 'copied: no hard links' }] }).rows[0].linkWarning, 'copied: no hard links');
     assert.match(needsModelHint(by.vectors), /^Add "owner\/other" under Models/);
   } finally {
     server.close();

@@ -2,7 +2,7 @@
 // api/admin/mcp`, `PUT api/admin/mcp/databases/<name>`; book/src/reference/admin_api.md "MCP"), the rows of
 // its tables, the status text and how to connect an agent. Imports only ./admin-api.js.
 
-import { sendAdmin } from './admin-api.js';
+import { instantMs, sendAdmin } from './admin-api.js';
 
 const seg = (name) => encodeURIComponent(String(name));
 
@@ -14,16 +14,16 @@ const based = (request, revision) => (typeof revision === 'string' && revision ?
  * statistics), `setEnabled(on, revision?)` (MCP for the whole server), `setExposeNew(on,
  * revision?)` (whether new databases and aliases are offered to MCP), `setName(name,
  * {exposed?, readOnly?}, revision?)` (one database or alias). A change takes the state's
- * `revision`: a change someone else made meanwhile refuses it (409).
+ * `revision`: a change someone else made meanwhile refuses it (412).
  */
 export const mcpRequest = Object.freeze({
   state: () => ({ method: 'GET', path: 'api/admin/mcp' }),
   setEnabled: (on, revision) => based({ method: 'PUT', path: 'api/admin/mcp', body: { enabled: !!on } }, revision),
-  setExposeNew: (on, revision) => based({ method: 'PUT', path: 'api/admin/mcp', body: { exposeNew: !!on } }, revision),
+  setExposeNew: (on, revision) => based({ method: 'PUT', path: 'api/admin/mcp', body: { expose_new: !!on } }, revision),
   setName: (name, change, revision) => {
     const body = {};
     if (typeof change.exposed === 'boolean') body.exposed = change.exposed;
-    if (typeof change.readOnly === 'boolean') body.readOnly = change.readOnly;
+    if (typeof change.readOnly === 'boolean') body.read_only = change.readOnly;
     return based({ method: 'PUT', path: `api/admin/mcp/databases/${seg(name)}`, body }, revision);
   },
 });
@@ -55,7 +55,7 @@ export const MCP_OFF_CONFIRM = 'Switch MCP off for the whole server?\n\n'
 
 /** The status of the answer: `{tone, text, help}` (on, switched off, or no endpoint at all). */
 export function statusOf(answer = {}) {
-  if (answer.endpointBuilt === false) {
+  if (answer.endpoint_built === false) {
     return {
       tone: 'warn',
       text: 'MCP is off in server.toml',
@@ -73,10 +73,10 @@ export function statusOf(answer = {}) {
 }
 
 /** Whether a server default MCP profile is set (`defaultProfile`; MCPPROF). */
-export const defaultProfileOf = (answer = {}) => answer.defaultProfile === true;
+export const defaultProfileOf = (answer = {}) => answer.default_profile === true;
 
 /** Whether new databases and aliases are offered to MCP (`exposeNew`; default and missing: no). */
-export const exposeNewOf = (answer = {}) => answer.exposeNew === true;
+export const exposeNewOf = (answer = {}) => answer.expose_new === true;
 
 /** The tooltip of the "Expose new databases and aliases" checkbox. */
 export const EXPOSE_NEW_HELP = 'Whether a database or alias created from now on (create, import, clone, a restore into a new name, repair, a new alias) is offered to MCP. '
@@ -99,10 +99,10 @@ export function mcpRows(answer = {}) {
         target,
         nameText: kind === 'alias' ? `${r.name} → ${target}` : kind === 'missing' ? `${r.name} (no such database)` : r.name,
         exposed: r.exposed !== false,
-        readOnly: r.readOnly === true,
-        effectiveExposed: r.effectiveExposed !== false,
-        effectiveReadOnly: r.effectiveReadOnly === true,
-        readOnlyReason: Object.prototype.hasOwnProperty.call(READ_ONLY_REASONS, r.readOnlyReason) ? r.readOnlyReason : '',
+        readOnly: r.read_only === true,
+        effectiveExposed: r.effective_exposed !== false,
+        effectiveReadOnly: r.effective_read_only === true,
+        readOnlyReason: Object.prototype.hasOwnProperty.call(READ_ONLY_REASONS, r.read_only_reason) ? r.read_only_reason : '',
         profile: ['own', 'database', 'default', 'builtin'].includes(r.profile) ? r.profile : 'builtin',
         sessions: num(r.sessions),
         calls: num(r.calls),
@@ -155,25 +155,25 @@ export function usageOf(answer = {}) {
     .map((r) => ({ name: r[key], calls: num(r.calls), errors: num(r.errors) }));
   const sessions = u.sessions || {};
   return {
-    startedAtMs: num(u.startedAtMs),
+    startedAtMs: instantMs(u.started_at) || 0,
     open: num(sessions.open),
-    withoutDatabase: num(sessions.withoutDatabase),
-    sessionsByUser: arr(sessions.byUser).filter((r) => r && typeof r.user === 'string').map((r) => ({ name: r.user, sessions: num(r.sessions) })),
+    withoutDatabase: num(sessions.without_database),
+    sessionsByUser: arr(sessions.by_user).filter((r) => r && typeof r.user === 'string').map((r) => ({ name: r.user, sessions: num(r.sessions) })),
     calls: num(u.calls && u.calls.total),
     errors: num(u.calls && u.calls.errors),
     refused: num(u.calls && u.calls.refused),
     tools: counters(u.tools, 'tool'),
     users: counters(u.users, 'user'),
-    recentErrors: arr(u.recentErrors).filter((e) => e && typeof e.message === 'string').map((e, i) => ({
-      key: `${num(e.atMs)}-${i}`,
-      atMs: num(e.atMs),
-      time: num(e.atMs) ? new Date(num(e.atMs)).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC') : '',
+    recentErrors: arr(u.recent_errors).filter((e) => e && typeof e.message === 'string').map((e, i) => ({
+      key: `${instantMs(e.at) || 0}-${i}`,
+      atMs: instantMs(e.at) || 0,
+      time: instantMs(e.at) ? new Date(instantMs(e.at)).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC') : '',
       tool: str(e.tool),
       user: str(e.user),
       database: str(e.database),
       message: e.message,
     })),
-    recentErrorsMax: num(u.recentErrorsMax),
+    recentErrorsMax: num(u.recent_errors_max),
   };
 }
 

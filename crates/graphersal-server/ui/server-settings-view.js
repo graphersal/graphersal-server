@@ -5,7 +5,7 @@
 // its value (or its default), when a change applies (now, for new databases,
 // after a restart) and "restart pending" while the running server still applies the old value;
 // a key is set, or reset to its default, one at a time, based on the file's revision (a change
-// someone else made meanwhile is refused, 409, and the view is read again). Outcomes are
+// someone else made meanwhile is refused, 412, and the view is read again). Outcomes are
 // toasts; a refused value shows under its own row. The view is read when it is shown and
 // whenever `tick` changes (the tab's fresh-data hook). Model: ./server-settings-api.js.
 
@@ -155,7 +155,7 @@ export default {
         <h3>MCP</h3>
         <div class="srv-form srv-narrow">
           <label class="inline" title="mcp.toml expose_new: whether a new database or alias (create, import, clone, a restore into a new name, repair, a new alias) is offered to MCP when its creator does not say. Applies to names created from now on.">
-            <input type="checkbox" :checked="s.answer.mcpExposeNew === true" :disabled="!!s.busy || s.answer.mcpExposeNew === null" data-config-expose-new @change="setExposeNew($event)"> Offer new databases and aliases to MCP</label>
+            <input type="checkbox" :checked="s.answer.mcp_expose_new === true" :disabled="!!s.busy || s.answer.mcp_expose_new === null" data-config-expose-new @change="setExposeNew($event)"> Offer new databases and aliases to MCP</label>
           <span class="badge" title="Read when a database or alias is created; the names there now keep their MCP settings.">new databases</span>
           <form-error :error="s.formErrors.mcpExposeNew || null"></form-error>
         </div>

@@ -150,6 +150,22 @@ function invalidNameText(name, reason) {
   return `invalid name ${JSON.stringify(name)}: ${reason}`;
 }
 
+/**
+ * An instant of the wire as milliseconds since the epoch: the server sends RFC 3339 text
+ * (`2026-12-06T10:00:00.123Z`); null for anything else (missing, empty, not a date).
+ */
+export function instantMs(value) {
+  if (typeof value !== 'string' || !value) return null;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+/** An instant of the wire as `YYYY-MM-DDTHH:MM:SSZ` (whole seconds, UTC), '' when it is not one. */
+export function instantText(value) {
+  const ms = instantMs(value);
+  return ms === null ? '' : new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
 /** How often a started load is polled (milliseconds). */
 export const LOAD_POLL_MS = 1000;
 
@@ -157,11 +173,12 @@ export const LOAD_POLL_MS = 1000;
 export const LOAD_POLL_LIMIT_MS = 10 * 60 * 1000;
 
 /**
- * An admin API refusal or failure: `message` = the server's `error`, `help` its `help`, `login`
- * the login page a `401` names (`{"error", "login": "/"}`), else ''.
+ * An admin API refusal or failure (an RFC 9457 problem document): `message` = the server's
+ * `detail` (else `title`), `help` its `help`, `code` its numeric `code`, `state`/`revision`/`login`
+ * the `details.*` members a 503 / 412 / 401 carries, else ''.
  */
 export class AdminError extends Error {
-  constructor(message, { status = 0, help = '', state = '', login = '', revision = '' } = {}) {
+  constructor(message, { status = 0, help = '', state = '', login = '', revision = '', code = 0 } = {}) {
     super(message);
     this.name = 'AdminError';
     this.status = status;
@@ -169,23 +186,24 @@ export class AdminError extends Error {
     this.state = state;
     this.login = login;
     this.revision = revision;
+    this.code = code;
   }
 }
 
 /**
- * Whether `err` is a refused stale change (`409` with the object's current `revision`: someone
+ * Whether `err` is a refused stale change (`412` with `details.revision`, the object's current revision: someone
  * else changed it since the tab read it; book/src/reference/admin_api.md "Revisions"). The tab then reads its
  * data again.
  */
 export function isConflict(err) {
-  return !!err && err.status === 409 && typeof err.revision === 'string' && err.revision !== '';
+  return !!err && err.status === 412 && typeof err.revision === 'string' && err.revision !== '';
 }
 
 /** What the notice of a refused stale change adds: the tab has read its data again. */
 export const CONFLICT_RELOADED = 'The tab shows the current state now: check it, then repeat the change if it is still wanted.';
 
 /**
- * The notice of a failed action `{tone, text, help}`: the server's `error` and `help` verbatim;
+ * The notice of a failed action `{tone, text, help}`: the server's `detail` and `help` verbatim;
  * a refused stale change (`isConflict`) is a warning whose help also says the data was read again.
  */
 export function refusalNotice(err) {
@@ -196,7 +214,7 @@ export function refusalNotice(err) {
 }
 
 /**
- * The AdminError of a non-2xx answer: `{error, help?}` verbatim; a body without `error` names
+ * The AdminError of a non-2xx answer: `problem document: `detail` (else `title`), `help`, `code`, `details.*`; a body without them names
  * the HTTP status. `text` is the raw body (maybe not JSON: a proxy's page).
  */
 export function parseAdminError(status, text) {
@@ -206,12 +224,15 @@ export function parseAdminError(status, text) {
   } catch (e) {
     data = null;
   }
-  const error = data && typeof data.error === 'string' && data.error ? data.error : `HTTP ${status}`;
-  const help = data && typeof data.help === 'string' ? data.help : '';
-  const state = data && typeof data.state === 'string' ? data.state : '';
-  const login = data && typeof data.login === 'string' ? data.login : '';
-  const revision = data && typeof data.revision === 'string' ? data.revision : '';
-  return new AdminError(error, { status, help, state, login, revision });
+  const str = (v) => (typeof v === 'string' ? v : '');
+  const details = data && data.details && typeof data.details === 'object' ? data.details : {};
+  const error = str(data && data.detail) || str(data && data.title) || `HTTP ${status}`;
+  const help = str(data && data.help);
+  const state = str(details.state);
+  const login = str(details.login) || str(data && data.login);
+  const revision = str(details.revision);
+  const code = data && typeof data.code === 'number' ? data.code : 0;
+  return new AdminError(error, { status, help, state, login, revision, code });
 }
 
 const seg = (name) => encodeURIComponent(String(name));
@@ -261,8 +282,8 @@ export const adminRequest = Object.freeze({
   clone: (name, newName, mcp) => ({ method: 'POST', path: `api/admin/databases/${seg(name)}/clone`, body: withMcp({ name: newName }, mcp) }),
   load: (name) => ({ method: 'POST', path: `api/admin/databases/${seg(name)}/load` }),
   unload: (name) => ({ method: 'POST', path: `api/admin/databases/${seg(name)}/unload` }),
-  readOnly: (name, value, revision) => based({ method: 'PUT', path: `api/admin/databases/${seg(name)}/read-only`, body: { readOnly: !!value } }, revision),
-  autoLoad: (name, value, revision) => based({ method: 'PUT', path: `api/admin/databases/${seg(name)}/auto-load`, body: { autoLoad: !!value } }, revision),
+  readOnly: (name, value, revision) => based({ method: 'PUT', path: `api/admin/databases/${seg(name)}/read-only`, body: { read_only: !!value } }, revision),
+  autoLoad: (name, value, revision) => based({ method: 'PUT', path: `api/admin/databases/${seg(name)}/auto-load`, body: { auto_load: !!value } }, revision),
   aliases: () => ({ method: 'GET', path: 'api/admin/aliases' }),
   setAlias: (alias, target, revision, mcp) => based({ method: 'PUT', path: `api/admin/aliases/${seg(alias)}`, body: withMcp({ target }, mcp) }, revision),
   removeAlias: (alias, revision) => based({ method: 'DELETE', path: `api/admin/aliases/${seg(alias)}` }, revision),
@@ -283,7 +304,7 @@ export const adminRequest = Object.freeze({
   startModelDownload: (repo, revision) => ({
     method: 'POST',
     path: 'api/admin/models/download',
-    body: revision ? { repo, modelRevision: revision } : { repo },
+    body: revision ? { repo, model_revision: revision } : { repo },
   }),
   cancelModelDownload: () => ({ method: 'POST', path: 'api/admin/models/download/cancel' }),
   promote: (name) => ({ method: 'POST', path: `api/admin/databases/${seg(name)}/promote` }),
@@ -445,14 +466,14 @@ export function createBody(form, defaults = {}) {
       else body.schema = schema;
     }
   }
-  if (f.autoLoad === true) body.autoLoad = true;
-  else if (d.autoLoad === true) body.autoLoad = false;
+  if (f.autoLoad === true) body.auto_load = true;
+  else if (d.autoLoad === true) body.auto_load = false;
   // Offered to MCP at birth only when asked (otherwise the server's default: hidden).
   if (f.mcp === true) body.mcp = true;
   else if (d.mcp === true) body.mcp = false;
   // A base is always read-only on the server; the flag is sent only for a normal database.
-  if (f.readOnly === true && body.role !== 'base') body.readOnly = true;
-  else if (f.readOnly !== true && d.readOnly === true && body.role !== 'base') body.readOnly = false;
+  if (f.readOnly === true && body.role !== 'base') body.read_only = true;
+  else if (f.readOnly !== true && d.readOnly === true && body.role !== 'base') body.read_only = false;
   // Embedding models of the shared models (a plain, ordinary database only); the default is
   // one of them (the server adds a default not listed).
   const models = Array.isArray(f.models) ? [...new Set(f.models.filter((m) => typeof m === 'string' && m.trim()).map((m) => m.trim()))] : [];
@@ -462,7 +483,7 @@ export function createBody(form, defaults = {}) {
       problems.push(CREATE_MODELS_REFUSED);
     } else {
       if (models.length) body.models = models;
-      if (defaultModel) body.defaultModel = defaultModel;
+      if (defaultModel) body.default_model = defaultModel;
     }
   }
   return problems.length ? { problems } : { body };
@@ -642,7 +663,7 @@ export function problemText(p) {
 
 /** The models a verify result (or a last verify) names missing. */
 function modelsMissing(result) {
-  const listed = result && Array.isArray(result.modelsMissing) ? result.modelsMissing.filter((m) => typeof m === 'string' && m) : [];
+  const listed = result && Array.isArray(result.models_missing) ? result.models_missing.filter((m) => typeof m === 'string' && m) : [];
   if (listed.length) return listed;
   const problems = result && Array.isArray(result.problems) ? result.problems : [];
   return [...new Set(problems.filter((p) => p && p.kind === 'model' && typeof p.model === 'string').map((p) => p.model))];
@@ -666,7 +687,7 @@ export function verifyText(result) {
   if (typeof result.error === 'string') return `"${name}": the verify failed: ${result.error}`;
   const problems = Array.isArray(result.problems) ? result.problems : [];
   const n = (k) => (typeof result[k] === 'number' ? result[k] : 0);
-  const checked = `${counted(n('snapshotsChecked'), 'snapshot')}, ${counted(n('recordsChecked'), 'journal record')}`;
+  const checked = `${counted(n('snapshots_checked'), 'snapshot')}, ${counted(n('records_checked'), 'journal record')}`;
   const verdict = verifyVerdict(result);
   if (verdict === 'ok') return `"${name}" verifies: no problem found (${checked}).`;
   if (result.ok === true) return `"${name}" is in maintenance (read-only): its Store opened with damage.`;
@@ -758,7 +779,7 @@ export async function runVerifyAll(names, verifyOne, { progress = () => {}, canc
 export function verifyBadge(row) {
   const last = row && row.lastVerify;
   if (!last || last.verdict === 'ok') return null;
-  const when = typeof last.atMs === 'number' ? new Date(last.atMs).toISOString().replace(/\.\d{3}Z$/, 'Z') : '';
+  const when = typeof last.atMs === 'number' ? instantText(new Date(last.atMs).toISOString()) : '';
   if (last.verdict === 'needs-model') {
     return { text: 'verify: needs model', tone: 'warn', title: `Last verify ${when}: the embedding model ${last.modelsMissing.join(', ')} is missing; add it on the Models tab` };
   }
@@ -774,18 +795,18 @@ export function repairSummary(answer) {
   const r = answer && answer.repair && typeof answer.repair === 'object' ? answer.repair : {};
   const lines = [];
   for (const x of Array.isArray(r.repaired) ? r.repaired : []) lines.push(`rebuilt: ${x}`);
-  for (const c of Array.isArray(r.lostCommits) ? r.lostCommits : []) {
+  for (const c of Array.isArray(r.lost_commits) ? r.lost_commits : []) {
     lines.push(c && typeof c.last === 'number' ? `lost: commits ${c.first}..${c.last}` : `lost: commits from ${c && c.first} on`);
   }
-  for (const x of Array.isArray(r.lostRanges) ? r.lostRanges : []) lines.push(`lost: ${x}`);
-  for (const x of Array.isArray(r.lostElements) ? r.lostElements : []) lines.push(`lost: ${x}`);
-  if (typeof r.divergedCount === 'number' && r.divergedCount > 0) lines.push(`diverged: ${counted(r.divergedCount, 'element')}, check them by hand`);
-  for (const x of Array.isArray(r.modelsNotCarried) ? r.modelsNotCarried : []) lines.push(`model not carried: ${x}`);
-  if (typeof r.notCarried === 'string' && r.notCarried) lines.push(`never carried by a repair: ${r.notCarried}`);
+  for (const x of Array.isArray(r.lost_ranges) ? r.lost_ranges : []) lines.push(`lost: ${x}`);
+  for (const x of Array.isArray(r.lost_elements) ? r.lost_elements : []) lines.push(`lost: ${x}`);
+  if (typeof r.diverged_count === 'number' && r.diverged_count > 0) lines.push(`diverged: ${counted(r.diverged_count, 'element')}, check them by hand`);
+  for (const x of Array.isArray(r.models_not_carried) ? r.models_not_carried : []) lines.push(`model not carried: ${x}`);
+  if (typeof r.not_carried === 'string' && r.not_carried) lines.push(`never carried by a repair: ${r.not_carried}`);
   const lossless = r.lossless === true;
   return {
     tone: lossless ? 'ok' : 'warn',
-    text: `Repaired "${answer && answer.repairedFrom}" into the new database "${answer && answer.name}" at commit ${typeof r.commitSeq === 'number' ? r.commitSeq : '?'}: ${lossless ? 'lossless, verified' : 'DATA LOST or diverged (below), verified'}.`,
+    text: `Repaired "${answer && answer.repaired_from}" into the new database "${answer && answer.name}" at commit ${typeof r.commit_seq === 'number' ? r.commit_seq : '?'}: ${lossless ? 'lossless, verified' : 'DATA LOST or diverged (below), verified'}.`,
     lines,
   };
 }
@@ -804,8 +825,8 @@ export function uncleanRows(report) {
       const parts = [];
       const rec = d.recovery && typeof d.recovery === 'object' ? d.recovery : null;
       if (rec) {
-        parts.push(`${rec.cleanClose ? 'closed cleanly' : 'not closed cleanly'}; ${counted(rec.commitsReplayed || 0, 'journal commit')} replayed, at commit ${rec.commitSeq}`);
-        if (rec.tornTail) parts.push(`torn tail cut (${rec.tornTail})`);
+        parts.push(`${rec.clean_close ? 'closed cleanly' : 'not closed cleanly'}; ${counted(rec.commits_replayed || 0, 'journal commit')} replayed, at commit ${rec.commit_seq}`);
+        if (rec.torn_tail) parts.push(`torn tail cut (${rec.torn_tail})`);
       }
       const v = d.verify && typeof d.verify === 'object' ? d.verify : null;
       if (v) parts.push(v.ok ? 'verify ok' : `verify found ${counted(Array.isArray(v.problems) ? v.problems.length : 0, 'problem')}`);
@@ -814,10 +835,10 @@ export function uncleanRows(report) {
       return { name: d.name, outcome, tone: tones[outcome] || '', text: parts.join('; '), damaged: outcome === 'damaged' };
     });
   return {
-    when: typeof report.detectedAtMs === 'number' ? new Date(report.detectedAtMs).toISOString().replace(/\.\d{3}Z$/, 'Z') : '',
-    pid: typeof report.previousPid === 'number' ? report.previousPid : null,
+    when: instantText(report.detected_at),
+    pid: typeof report.previous_pid === 'number' ? report.previous_pid : null,
     done: report.done === true,
-    known: report.databasesKnown !== false,
+    known: report.databases_known !== false,
     rows,
   };
 }
@@ -828,12 +849,12 @@ export const UNCLEAN_DISMISSED_KEY = 'graphersal-server.unclean-dismissed';
 
 /**
  * The identity of an unclean-shutdown report (`GET api/admin/recovery` `uncleanShutdown`):
- * `<detectedAtMs>:<previousPid>`, or '' when the report carries no detection time. A new
+ * `<detected_at in ms>:<previous_pid>`, or '' when the report carries no detection time. A new
  * unclean shutdown always has another one.
  */
 export function uncleanIdentity(report) {
-  if (!report || typeof report !== 'object' || typeof report.detectedAtMs !== 'number') return '';
-  return `${report.detectedAtMs}:${typeof report.previousPid === 'number' ? report.previousPid : ''}`;
+  if (!report || typeof report !== 'object' || instantMs(report.detected_at) === null) return '';
+  return `${instantMs(report.detected_at)}:${typeof report.previous_pid === 'number' ? report.previous_pid : ''}`;
 }
 
 /** The identity of the dismissed unclean-shutdown banner kept in `storage` (localStorage), or ''
@@ -863,8 +884,8 @@ export function saveUncleanDismissed(storage, identity) {
  * `uncleanShutdown`). The report stays on the server as history (`status`, `db info`, the
  * settings view); the banner shows only while it is news, and never once dismissed
  * (`dismissed` = the identity kept by `saveUncleanDismissed`, equal to `uncleanIdentity(report)`).
- * News is any of: (a) the running server found it (`detectedAtMs` not before
- * `serverStartedAtMs`, `GET api/admin/server` `startedAtMs`; an unknown start time counts as
+ * News is any of: (a) the running server found it (`detected_at` not before
+ * `serverStartedAtMs`, `GET api/admin/server` `started_at`, both as milliseconds; an unknown start time counts as
  * news, as an older server does not say it), (b) the check still runs (`done` false), (c) a
  * database the check found damaged is still in `maintenance` in `databases` (the list's rows,
  * `{name, state}`).
@@ -874,8 +895,9 @@ export function uncleanBannerShown(report, { serverStartedAtMs = null, dismissed
   const identity = uncleanIdentity(report);
   if (identity && dismissed === identity) return false;
   if (report.done !== true) return true;
-  if (typeof serverStartedAtMs !== 'number' || typeof report.detectedAtMs !== 'number') return true;
-  if (report.detectedAtMs >= serverStartedAtMs) return true;
+  const detected = instantMs(report.detected_at);
+  if (typeof serverStartedAtMs !== 'number' || detected === null) return true;
+  if (detected >= serverStartedAtMs) return true;
   const maintenance = new Set((Array.isArray(databases) ? databases : [])
     .filter((r) => r && !r.aliasOf && r.state === 'maintenance')
     .map((r) => r.name));
@@ -920,7 +942,7 @@ function counted(n, thing) {
 
 /** How many grants left on the name (from a deleted database or alias) the answer says were removed before the new database or alias took it. */
 export function leftoverGrants(answer = {}) {
-  const n = answer && answer.leftoverGrantsRemoved;
+  const n = answer && answer.leftover_grants_removed;
   return typeof n === 'number' && n > 0 ? n : 0;
 }
 
@@ -952,8 +974,8 @@ export const MCP_NEW_HELP = 'Offer the new database or alias to MCP agents (gran
 
 /** The MCP part of a new name's outcome (`mcpExposed` of the answer), or ''. */
 function mcpText(answer) {
-  if (answer.mcpExposed === true) return ' Offered to MCP.';
-  if (answer.mcpExposed === false) return ' Not offered to MCP (expose it on the MCP tab).';
+  if (answer.mcp_exposed === true) return ' Offered to MCP.';
+  if (answer.mcp_exposed === false) return ' Not offered to MCP (expose it on the MCP tab).';
   return '';
 }
 
@@ -962,7 +984,7 @@ function baseOutcomeText(action, subject, answer) {
     case 'create': return `Created "${subject}" (unloaded).`;
     case 'clone': return `Cloned into "${subject}" (unloaded).`;
     case 'delete': {
-      const g = typeof answer.grantsRemoved === 'number' ? answer.grantsRemoved : 0;
+      const g = typeof answer.grants_removed === 'number' ? answer.grants_removed : 0;
       const grants = g ? `; ${counted(g, 'grant')} on it removed (a restore does not bring them back)` : '';
       return `Deleted "${subject}"${answer.trash ? `; it was moved to ${answer.trash}` : ''}${grants}.`;
     }
@@ -972,18 +994,18 @@ function baseOutcomeText(action, subject, answer) {
       if (answer.state === 'needs-model') return `"${subject}" needs a model${answer.model ? ` (${answer.model})` : ''}${answer.reason ? `: ${answer.reason}` : ''}.`;
       return `"${subject}" is ${answer.state || 'loading'}.`;
     case 'unload': return answer.unloaded === false ? `"${subject}" was not loaded.` : `"${subject}" is unloaded.`;
-    case 'readOnly': return answer.readOnly ? `"${subject}" is read-only.` : `"${subject}" accepts writes.`;
-    case 'autoLoad': return answer.autoLoad ? `"${subject}" loads when the server starts.` : `"${subject}" no longer loads at start.`;
+    case 'readOnly': return answer.read_only ? `"${subject}" is read-only.` : `"${subject}" accepts writes.`;
+    case 'autoLoad': return answer.auto_load ? `"${subject}" loads when the server starts.` : `"${subject}" no longer loads at start.`;
     case 'setAlias': return `The alias "${answer.alias || subject}" names "${answer.target}".`;
     case 'removeAlias': return `Removed the alias "${subject}".`;
     case 'renameAlias': {
-      const moved = typeof answer.mcpSessionsMoved === 'number' && answer.mcpSessionsMoved > 0
-        ? `; ${answer.mcpSessionsMoved} open MCP session${answer.mcpSessionsMoved === 1 ? '' : 's'} moved with it` : '';
-      return `Renamed the alias "${answer.renamedFrom || ''}" to "${answer.alias || subject}" (database "${answer.target || ''}")${moved}. Links to the old name stop working.`;
+      const moved = typeof answer.mcp_sessions_moved === 'number' && answer.mcp_sessions_moved > 0
+        ? `; ${answer.mcp_sessions_moved} open MCP session${answer.mcp_sessions_moved === 1 ? '' : 's'} moved with it` : '';
+      return `Renamed the alias "${answer.renamed_from || ''}" to "${answer.alias || subject}" (database "${answer.target || ''}")${moved}. Links to the old name stop working.`;
     }
     case 'backup': return `Backed up "${subject}" as ${answer.backup || 'a new backup'}${typeof answer.bytes === 'number' ? ` (${bytesText(answer.bytes)})` : ''}.`;
     case 'restore': {
-      const from = answer.restoredFrom && answer.restoredFrom.backup ? ` from ${answer.restoredFrom.database || ''}/${answer.restoredFrom.backup}` : '';
+      const from = answer.restored_from && answer.restored_from.backup ? ` from ${answer.restored_from.database || ''}/${answer.restored_from.backup}` : '';
       const was = answer.replaced ? `; the replaced directory moved to ${answer.trash || "the server's trash/ directory"}` : '';
       return `Restored "${answer.name || subject}"${from} (${answer.state || 'unloaded'})${was}.`;
     }
@@ -1007,7 +1029,7 @@ function baseOutcomeText(action, subject, answer) {
     case 'resetLayer': return resetLayerOutcomeText(subject, answer);
     case 'defaultModel': return defaultModelOutcomeText(subject, answer);
     case 'attachModel': return attachModelOutcomeText(subject, answer);
-    case 'swap': return `"${answer.swappedWith || ''}" took the name "${answer.name || subject}"; the old one moved to ${answer.trash || "the server's trash/ directory"}${answer.reloaded ? '; loaded again' : ''}.`;
+    case 'swap': return `"${answer.swapped_with || ''}" took the name "${answer.name || subject}"; the old one moved to ${answer.trash || "the server's trash/ directory"}${answer.reloaded ? '; loaded again' : ''}.`;
     default: return '';
   }
 }
@@ -1099,7 +1121,7 @@ export function backupRows(answer) {
       kind: typeof b.kind === 'string' ? b.kind : '',
       role: typeof b.role === 'string' ? b.role : '',
       base: typeof b.base === 'string' ? b.base : '',
-      layerBase: typeof b.layerBase === 'string' ? b.layerBase : '',
+      layerBase: typeof b.layer_base === 'string' ? b.layer_base : '',
     }));
 }
 
@@ -1144,7 +1166,7 @@ export const SERVER_BACKUP_WARNING = "The archive holds the users' token hashes,
  */
 export function serverBackupPath({ withDatabases = false } = {}) {
   return {
-    path: `api/admin/server-backup${withDatabases ? '?withDatabases=1' : ''}`,
+    path: `api/admin/server-backup${withDatabases ? '?with_databases=1' : ''}`,
     fileName: withDatabases ? 'server-backup-full.zip' : 'server-backup.zip',
   };
 }
@@ -1234,7 +1256,7 @@ export function importRequest(form, limit = null) {
   if (description) fields.description = description;
   if (asBase) fields.role = 'base';
   if (f.mcp === true) fields.mcp = true;
-  if (f.rebaseJobs === true) fields.rebaseJobs = true;
+  if (f.rebaseJobs === true) fields.rebase_jobs = true;
   if (f.source === 'inbox') {
     const inbox = typeof f.inbox === 'string' ? f.inbox : '';
     if (!inbox) problems.push('Pick a file of the import inbox.');
@@ -1403,8 +1425,8 @@ export function modelRows(answer) {
       users: strings(m.users),
       waiting: strings(m.waiting),
       copied: m.copied === true,
-      copiedIn: strings(m.copiedIn),
-      linkWarning: typeof m.linkWarning === 'string' ? m.linkWarning : '',
+      copiedIn: strings(m.copied_in),
+      linkWarning: typeof m.link_warning === 'string' ? m.link_warning : '',
       links: typeof m.links === 'number' ? m.links : null,
       // What `DELETE models/<id>` takes: the repository, else the blob hash.
       id: typeof m.repo === 'string' && m.repo ? m.repo : m.blob,
@@ -1644,7 +1666,7 @@ export function resetLayerOutcomeText(name, answer = {}) {
     ? 'it had no data changes'
     : `discarded ${counted(added, 'added element')}, ${counted(modified, 'changed element')} and ${counted(removed, 'removal')}`;
   const base = answer.base ? ` "${answer.base}"` : '';
-  return `"${answer.name || name}" was reset and reads exactly its base${base} now: ${what}; its Store keeps the history before the reset${answer.inPlace ? '; it stayed loaded' : ''}.`;
+  return `"${answer.name || name}" was reset and reads exactly its base${base} now: ${what}; its Store keeps the history before the reset${answer.in_place ? '; it stayed loaded' : ''}.`;
 }
 
 // ------------------------------------------------------------------ the default model (KBFIX)
@@ -1706,29 +1728,29 @@ export function attachModelOutcomeText(name, answer = {}) {
   const db = answer.name || name;
   const model = typeof answer.model === 'string' ? answer.model : 'the model';
   const head = answer.attached === false ? `"${db}" holds ${model} already` : `Added ${model} to "${db}"`;
-  const def = answer.defaultChanged ? `; it is the default model now` : '';
-  const when = answer.attached === false && !answer.defaultChanged ? '' : answer.loaded ? ' Its next queries can use it.' : ' It applies at its next load.';
+  const def = answer.default_changed ? `; it is the default model now` : '';
+  const when = answer.attached === false && !answer.default_changed ? '' : answer.loaded ? ' Its next queries can use it.' : ' It applies at its next load.';
   const warn = Array.isArray(answer.warnings) && answer.warnings.length ? ` Note: ${answer.warnings.join(' ')}` : '';
   return `${head}${def}.${when}${warn}`;
 }
 
 /**
  * The choices of the "Default model" dialog from the settings view (`store.models`,
- * `store.defaultModel`): `{models: [repo], current: repo | '', error}`.
+ * `store.default_model`): `{models: [repo], current: repo | '', error}`.
  */
 export function defaultModelChoices(view) {
   const v = view && typeof view === 'object' ? view : {};
-  if (typeof v.storeError === 'string') return { models: [], current: '', error: v.storeError };
+  if (typeof v.store_error === 'string') return { models: [], current: '', error: v.store_error };
   const store = v.store && typeof v.store === 'object' ? v.store : {};
   const models = Array.isArray(store.models) ? store.models.filter((m) => typeof m === 'string') : [];
-  const current = typeof store.defaultModel === 'string' ? store.defaultModel : '';
+  const current = typeof store.default_model === 'string' ? store.default_model : '';
   return { models, current, error: null };
 }
 
 /** The outcome of a default-model change (`PUT .../default-model` answer). */
 export function defaultModelOutcomeText(name, answer = {}) {
   const db = answer.name || name;
-  const model = typeof answer.defaultModel === 'string' ? answer.defaultModel : '';
+  const model = typeof answer.default_model === 'string' ? answer.default_model : '';
   if (answer.changed === false) {
     return model ? `${model} is the default model of "${db}" already.` : `"${db}" has no default model (nothing changed).`;
   }
@@ -1751,9 +1773,9 @@ export const REBASE_JOBS_HELP = 'A Store or snapshot made elsewhere may carry sc
  */
 export function importJobsText(answer) {
   const imp = answer && answer.import && typeof answer.import === 'object' ? answer.import : {};
-  const jobs = Array.isArray(imp.jobsOutside) ? imp.jobsOutside.filter((j) => j && typeof j.job === 'string') : [];
+  const jobs = Array.isArray(imp.jobs_outside) ? imp.jobs_outside.filter((j) => j && typeof j.job === 'string') : [];
   if (!jobs.length) return '';
-  const moved = jobs.filter((j) => j.willRun === true).length;
+  const moved = jobs.filter((j) => j.will_run === true).length;
   const dropped = jobs.length - moved;
   const parts = [];
   if (moved) parts.push(` ${counted(moved, 'backup job')} moved under the backup root.`);
@@ -1783,8 +1805,8 @@ export function runRows(answer) {
       kind: typeof r.kind === 'string' ? r.kind : '',
       state: typeof r.state === 'string' ? r.state : '',
       cancelled: r.cancelled === true,
-      startedAtMs: typeof r.startedAtMs === 'number' ? r.startedAtMs : null,
-      durationMs: typeof r.durationMs === 'number' ? r.durationMs : null,
+      startedAtMs: instantMs(r.started_at),
+      durationMs: typeof r.duration_ms === 'number' ? r.duration_ms : null,
       text: typeof r.text === 'string' ? r.text : '',
     }));
 }
@@ -1855,8 +1877,8 @@ export function userRows(answer) {
       name: u.name,
       roles,
       admin: u.admin === true || roles.includes('admin'),
-      hasToken: u.hasToken === true,
-      tokenLast4: typeof u.tokenLast4 === 'string' && u.tokenLast4 ? u.tokenLast4 : null,
+      hasToken: u.has_token === true,
+      tokenLast4: typeof u.token_last4 === 'string' && u.token_last4 ? u.token_last4 : null,
       grants: grantList(u.grants),
     };
     user.tokenText = tokenText(user);
@@ -2054,7 +2076,7 @@ export function userConfirmText(action, name, extra = '') {
 
 /** How many MCP sessions an answer says ended, as a sentence tail ('' for none). */
 function sessionsTail(answer) {
-  const n = answer && typeof answer.mcpSessionsEnded === 'number' ? answer.mcpSessionsEnded : 0;
+  const n = answer && typeof answer.mcp_sessions_ended === 'number' ? answer.mcp_sessions_ended : 0;
   return n > 0 ? `; ${n} MCP session${n === 1 ? '' : 's'} ended` : '';
 }
 
@@ -2066,7 +2088,7 @@ export function userOutcomeText(action, name, answer = {}) {
     case 'revokeToken': return `"${answer.name || name}" has no token now${sessionsTail(answer)}.`;
     case 'setAdmin': return answer.admin ? `"${answer.name || name}" is an admin.` : `"${answer.name || name}" is no longer an admin.`;
     case 'removeUser': {
-      const g = typeof answer.grantsRemoved === 'number' ? answer.grantsRemoved : 0;
+      const g = typeof answer.grants_removed === 'number' ? answer.grants_removed : 0;
       return `Removed the user "${answer.name || name}"${g ? ` and ${g} grant${g === 1 ? '' : 's'}` : ''}${sessionsTail(answer)}.`;
     }
     case 'grant': return `${subjectText(answer.subject || name)} can ${answer.level === 'write' ? 'read and write' : 'read'} ${answer.database === '*' ? 'every database' : `"${answer.database}"`}${answer.kind === 'alias' && answer.target ? ` (an alias of "${answer.target}" now: reachable only through "${answer.database}")` : ''}.`;
@@ -2123,11 +2145,11 @@ export function downloadView(download) {
   const what = `${download.repo} (${download.revision || 'main'})`;
   const report = download.report && typeof download.report === 'object' ? download.report : null;
   const file = download.file && typeof download.file === 'object' ? download.file : null;
-  const received = Number(download.receivedBytes) || 0;
+  const received = Number(download.received_bytes) || 0;
   const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x) : []);
   let headline;
   if (state === 'running') {
-    headline = download.cancelRequested ? `Cancelling the download of ${what}…`
+    headline = download.cancel_requested ? `Cancelling the download of ${what}…`
       : download.phase === 'install' ? `Adding ${what} to the shared models…`
         : `Downloading ${what}…`;
   } else if (state === 'done') {
@@ -2151,8 +2173,8 @@ export function downloadView(download) {
     gated: !!(report && report.gated),
     identity: report && typeof report.identity === 'string' ? report.identity : null,
     warnings: list(report && report.warnings),
-    baseModels: report && Array.isArray(report.baseModels)
-      ? report.baseModels.filter((b) => b && typeof b.repo === 'string').map((b) => (b.license ? `${b.repo} (${b.license})` : b.repo))
+    baseModels: report && Array.isArray(report.base_models)
+      ? report.base_models.filter((b) => b && typeof b.repo === 'string').map((b) => (b.license ? `${b.repo} (${b.license})` : b.repo))
       : [],
     error: typeof download.error === 'string' ? download.error : null,
     tone: state === 'done' ? (list(report && report.warnings).length ? 'warn' : 'ok') : state === 'running' ? 'ok' : 'error',

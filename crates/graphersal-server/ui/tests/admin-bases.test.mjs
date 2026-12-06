@@ -25,23 +25,23 @@ async function mockServer() {
   const dbs = new Map();
   const log = [];
   const entry = (name) => ({ name, ...dbs.get(name) });
-  const add = (name, fields) => dbs.set(name, { state: 'unloaded', kind: 'plain', role: 'normal', readOnly: false, autoLoad: false, description: '', ...fields });
+  const add = (name, fields) => dbs.set(name, { state: 'unloaded', kind: 'plain', role: 'normal', read_only: false, auto_load: false, description: '', ...fields });
   add('acme', {});
   add('live', { state: 'loaded' });
-  add('shared', { role: 'base', readOnly: true });
+  add('shared', { role: 'base', read_only: true });
   add('draft', { kind: 'layer', base: 'shared' });
   add('vectors', { state: 'needs-model', reason: 'the model is missing', model: 'owner/m' });
 
   const importAs = (send, { name, role, base, layer, noModel, format }) => {
-    if (role !== undefined && !['normal', 'base'].includes(role)) return send(400, { error: `unknown role "${role}"` });
+    if (role !== undefined && !['normal', 'base'].includes(role)) return send(400, { detail: `unknown role "${role}"` });
     if (role === 'base') {
-      if (layer) return send(400, { error: 'a layer snapshot cannot become a base' });
-      if (base) return send(400, { error: 'base= is only for a layer source' });
-      if (noModel) return send(409, { error: 'the source names the model owner/m but does not carry it', help: MODEL_HELP });
+      if (layer) return send(400, { detail: 'a layer snapshot cannot become a base' });
+      if (base) return send(400, { detail: 'base= is only for a layer source' });
+      if (noModel) return send(409, { detail: 'the source names the model owner/m but does not carry it', help: MODEL_HELP });
     }
-    if (dbs.has(name)) return send(409, { error: `the name "${name}" is taken` });
-    add(name, role === 'base' ? { role: 'base', readOnly: true } : {});
-    return send(201, { ...entry(name), import: { format: format || 'graphson', modelsMissing: [], skipped: 0, notes: [] } });
+    if (dbs.has(name)) return send(409, { detail: `the name "${name}" is taken` });
+    add(name, role === 'base' ? { role: 'base', read_only: true } : {});
+    return send(201, { ...entry(name), import: { format: format || 'graphson', models_missing: [], skipped: 0, notes: [] } });
   };
 
   const server = http.createServer(async (req, res) => {
@@ -64,30 +64,30 @@ async function mockServer() {
       if (req.headers['content-type'] === 'application/json') {
         const body = JSON.parse(raw.toString());
         const unknown = Object.keys(body).filter((k) => !['path', 'name', 'base', 'format', 'description', 'role'].includes(k));
-        if (unknown.length) return send(400, { error: `unknown field ${unknown[0]}` });
+        if (unknown.length) return send(400, { detail: `unknown field ${unknown[0]}` });
         return importAs(send, { ...body, layer: body.path.startsWith('/layer'), noModel: body.path.startsWith('/nomodel') });
       }
       const q = Object.fromEntries(url.searchParams);
       const unknown = Object.keys(q).filter((k) => !['name', 'base', 'format', 'description', 'role'].includes(k));
-      if (unknown.length) return send(400, { error: `unknown parameter ${unknown[0]}` });
+      if (unknown.length) return send(400, { detail: `unknown parameter ${unknown[0]}` });
       return importAs(send, { ...q, layer: raw[0] === 0x4c, noModel: raw[0] === 0x4e });
     }
     if (parts[0] === 'databases' && parts.length === 3 && parts[2] === 'promote') {
       const name = parts[1];
-      if (req.method !== 'POST') return send(405, { error: 'method not allowed' });
-      if (raw.length) return send(400, { error: 'promote takes no body' });
-      if (!dbs.has(name)) return send(404, { error: `no database named "${name}"` });
+      if (req.method !== 'POST') return send(405, { detail: 'method not allowed' });
+      if (raw.length) return send(400, { detail: 'promote takes no body' });
+      if (!dbs.has(name)) return send(404, { detail: `no database named "${name}"` });
       const d = dbs.get(name);
       if (d.state === 'loaded' || d.state === 'loading') {
-        return send(409, { error: `"${name}" is ${d.state}`, help: `unload it first: POST /api/v1/admin/databases/${name}/unload, then promote it again` });
+        return send(409, { detail: `"${name}" is ${d.state}`, help: `unload it first: POST /api/v1/admin/databases/${name}/unload, then promote it again` });
       }
-      if (d.kind === 'layer') return send(409, { error: `"${name}" is a layer`, help: `export it with materialize=true and import the file with role=base` });
-      if (d.role === 'base') return send(409, { error: `"${name}" is already a base` });
-      if (d.state === 'needs-model') return send(409, { error: `"${name}" needs a model`, help: 'add the model first: POST /api/v1/admin/models' });
-      Object.assign(d, { role: 'base', readOnly: true });
+      if (d.kind === 'layer') return send(409, { detail: `"${name}" is a layer`, help: `export it with materialize=true and import the file with role=base` });
+      if (d.role === 'base') return send(409, { detail: `"${name}" is already a base` });
+      if (d.state === 'needs-model') return send(409, { detail: `"${name}" needs a model`, help: 'add the model first: POST /api/v1/admin/models' });
+      Object.assign(d, { role: 'base', read_only: true });
       return send(200, entry(name));
     }
-    return send(404, { error: 'no such endpoint' });
+    return send(404, { detail: 'no such endpoint' });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}/`;
@@ -176,7 +176,7 @@ test('promote against the mock: an unloaded plain database becomes a base; refus
     assert.equal(promoteAction(acme).enabled, true);
     const answer = await admin.promote('acme');
     assert.equal(answer.role, 'base');
-    assert.equal(answer.readOnly, true);
+    assert.equal(answer.read_only, true);
     const sent = log.find((l) => l.path.endsWith('/promote'));
     assert.deepEqual([sent.method, sent.path, sent.bytes, sent.type], ['POST', '/api/v1/admin/databases/acme/promote', 0, ''], 'no body, no content type');
     assert.equal(dbs.get('acme').role, 'base');
@@ -224,7 +224,7 @@ test('import with role base against the mock: upload and path form; a layer sour
     const up = (name, bytes) => uploadImport({ base, XHR: NodeXHR }, importRequest({ source: 'upload', file: { size: bytes.length }, name, role: 'base' }).upload, bytes).promise;
 
     const lib = await up('lib', Buffer.from('{"graphson":1}'));
-    assert.deepEqual([lib.name, lib.role, lib.readOnly, lib.kind], ['lib', 'base', true, 'plain']);
+    assert.deepEqual([lib.name, lib.role, lib.read_only, lib.kind], ['lib', 'base', true, 'plain']);
     assert.equal(log.at(-1).query, '?name=lib&role=base');
     assert.equal(dbs.get('lib').role, 'base');
 

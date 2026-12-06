@@ -51,7 +51,7 @@
 import { reactive, ref, computed, nextTick } from 'vue';
 import {
   createBody, nameProblem, existingNameProblem, renameProblem, NAME_HINT, rowActions, confirmText, outcomeText, outcomeTone, loadAndWatch, baseNames, realRows,
-  bytesText, transferActions, needsModelHint, poolText, promoteAction, resetLayerAction, isConflict, kindHelp, kindCell, BASE_HELP, PROMOTE_HELP, KIND_HELP,
+  bytesText, transferActions, needsModelHint, poolText, promoteAction, resetLayerAction, isConflict, instantMs, kindHelp, kindCell, BASE_HELP, PROMOTE_HELP, KIND_HELP,
   isOpenState, damageActions, verifyText, verifyVerdict, verifyHelp, verifyAllText, verifyAllLabel, runVerifyAll, verifyBadge, repairSummary, repairedName, uncleanRows, uncleanIdentity, uncleanBannerShown, loadUncleanDismissed, saveUncleanDismissed, REPAIR_HELP, RESTORE_HINT,
   MCP_NEW_HELP, aliasTargetActions, defaultModelAction, defaultModelChoices, attachModelAction, attachModelChoices, sharedModelRepos,
 } from './admin-api.js';
@@ -141,7 +141,7 @@ export default {
     /** The last unclean shutdown (`GET api/admin/recovery`); an older server or a failure shows none. */
     async function readRecovery() {
       try {
-        uncleanReport.value = (await admin.recovery()).uncleanShutdown || null;
+        uncleanReport.value = (await admin.recovery()).unclean_shutdown || null;
       } catch {
         uncleanReport.value = null;
       }
@@ -172,7 +172,7 @@ export default {
       try {
         const server = await admin.server();
         memory.value = memoryRows(server);
-        serverStartedAtMs.value = server && typeof server.startedAtMs === 'number' ? server.startedAtMs : null;
+        serverStartedAtMs.value = server && instantMs(server.started_at);
       } catch {
         memory.value = [];
       } finally {
@@ -268,7 +268,7 @@ export default {
     async function setFlag(row, flag, event) {
       const box = event.target;
       const value = box.checked;
-      // Based on the row's revision: a change someone else made meanwhile refuses it (409), the
+      // Based on the row's revision: a change someone else made meanwhile refuses it (412), the
       // list is read again and the checkbox shows the server's value.
       const ok = await run(row.name, flag, () => (flag === 'readOnly'
         ? admin.readOnly(row.name, value, row.revision)
@@ -422,14 +422,14 @@ export default {
         const answer = (await req.send()) || {};
         if (req.keepOpen) {
           // A repair: the dialog shows the report and offers the swap or keeping both.
-          dialog.repaired = { source: answer.repairedFrom || dialog.source, name: answer.name || req.subject, summary: repairSummary(answer) };
+          dialog.repaired = { source: answer.repaired_from || dialog.source, name: answer.name || req.subject, summary: repairSummary(answer) };
           await reload();
           return;
         }
         notify({ tone: outcomeTone(answer), text: outcomeText(req.action, req.subject, answer), help: '' });
       } catch (err) {
         // The dialog stays open with the server's words, so the input can be fixed; a change
-        // someone else made meanwhile (409) reads the list again first.
+        // someone else made meanwhile (412) reads the list again first.
         dialog.error = errorNotice(err);
         if (isConflict(err)) await reload();
         return;
