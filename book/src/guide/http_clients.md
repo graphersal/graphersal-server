@@ -10,10 +10,10 @@ access control in [Users, Tokens and Grants](access.md); the MCP endpoints, whic
 
 | Description | URL | Offline | Describes |
 |---|---|---|---|
-| the server's | `GET /openapi.json` (also `/api/v1/openapi.json`; public, no token) | `graphersal-server openapi --dir DIR` | the server's public API: the probes, `GET /api/info`, `GET /api/v1/databases`, the whole admin API (`/api/v1/admin/...`), each with its deprecated `/api/...` alias |
+| the server's | `GET /openapi.json` (also `/api/v1/openapi.json`; public, no token) | `graphersal-server openapi --dir DIR` | the server's public API: the probes, `GET /api/info`, `GET /api/v1/databases`, the whole admin API (`/api/v1/admin/...`) |
 | the web UI's | `GET /openapi-ui.json` (also `/api/ui/openapi.json`; public, no token) | | the few routes only the server's own web UI uses (`/api/ui/...`: the browser login and logout, the settings screen's view, the MCP profile editor's helpers): **not a public API**, it may change in any release; do not build a client on it |
 | the client core | `GET /openapi-client.json` (public, no token) | | the 19 client-core operations of the server and of every database in ONE static file (`client.json`): see [`client.json`](#clientjson-for-generated-clients) |
-| a database's data access | `GET /db/<name>/openapi.json` (also `/db/<name>/api/v1/openapi.json`; the deprecated `/db/<name>/api/openapi.json`) | `graphersal-server openapi --dir DIR --db NAME` | the public data access of the database below `/db/<name>/api/v1/`: queries (`POST /api/v1/execute`, GQL `POST /api/v1/gql`, Gremlin with parameters `POST /api/v1/gremlin`, saved queries `POST /api/v1/query`), their profiling and cancelling, the graph's summary, schema, statistics, elements, the change feed, the saved query list, the MCP endpoint |
+| a database's data access | `GET /db/<name>/openapi.json` (also `/db/<name>/api/v1/openapi.json`) | `graphersal-server openapi --dir DIR --db NAME` | the public data access of the database below `/db/<name>/api/v1/`: queries (GQL `POST /api/v1/gql`, Gremlin with parameters `POST /api/v1/gremlin`, saved queries `POST /api/v1/query`), their profiling and cancelling, the graph's summary, schema, statistics, elements, the change feed, the saved query list, the MCP endpoint |
 | a database's management | `GET /db/<name>/openapi-admin.json` (also `/db/<name>/api/v1/openapi-admin.json`) | `graphersal-server openapi --dir DIR --db NAME --file admin` | the public management of the database: schema writes, saved query definitions, indexes, compression, jobs, the Store (checkpoints, backups, history), memory and workload reports, export, layers, the journal |
 | a database's playground endpoints | `GET /db/<name>/openapi-ui.json` (also `/db/<name>/api/ui/openapi.json`) | `graphersal-server openapi --dir DIR --db NAME --file ui` | the endpoints only the playground uses (`/db/<name>/api/ui/...`): **not a public API** (EXPERIMENTAL, every operation `x-internal: true`) |
 
@@ -24,7 +24,7 @@ them (`openapi`: `/openapi.json`, `openapi_files`: `{"server": "/openapi.json", 
 `{"data": "/db/{name}/openapi.json", "admin": "/db/{name}/openapi-admin.json", "ui":
 "/db/{name}/openapi-ui.json"}`); `GET /api/v1/databases` names each reachable database's as
 `openapi` (the data file) and `openapi_files` (all three). A database's own
-`GET /db/<name>/api/info` names its files and prefixes too (`openapi_files`, `apiPaths`), under
+`GET /db/<name>/api/info` names its files and prefixes too (`openapi_files`, `api_paths`), under
 its mount.
 
 ### `client.json` for generated clients
@@ -45,8 +45,9 @@ names the server). It holds the 19 client-core operations:
 `servers[0].url` is the variable `{base}` (the server's URL), the security is `bearerAuth` or
 `sessionCookie` (a database may be open to anonymous requests too), `info.x-graphersal-engine-version`
 names the Graphersal engine the release is built on, and `info.x-graphersal-error-codes` lists
-every problem code of the server with its status, stable title and whether a retry can help
-(the engine's own table joins it once the pinned engine publishes one). The per-database
+every problem code of the engine and of the server with its status, stable title and whether a
+retry can help. The engine marks the client-core operations (`x-graphersal-client-core`); the
+server checks the marked set against the agreed one when it generates the file. The per-database
 descriptions of a running server (`/db/<name>/openapi.json`, `openapi-admin.json`) are made by
 the same function and carry the same operations with `{db}` replaced by the name; they may only
 leave an operation out for one database, never add one or change a shape. The other
@@ -56,16 +57,15 @@ does not write `client.json`; it is the file in the repository and the release a
 crate, or the route above.
 
 **Versions.** The server's public routes live under `/api/v1/` (`GET /api/info` names the
-prefixes as `apiPaths`); new endpoints and new answer fields come without a new version, so a
+prefixes as `api_paths`); new endpoints and new answer fields come without a new version, so a
 client must ignore fields it does not know. The unversioned paths of 0.3 and before
 (`/api/admin/...`, `/api/databases`, `/api/login`) were removed in 0.5.0: they answer `404`
 (code `0009`, `details.served_at` names the versioned path); move a client to it ([Paths and
 versions](../reference/admin_api.md#paths-and-versions); what each release may change:
 [Compatibility Policy](../compatibility.md)). Each database's API is versioned the same way by
-the engine (Graphersal 0.11.0 on): its public endpoints under `/db/<name>/api/v1/...`, the
-playground's under `/db/<name>/api/ui/...`, and its unversioned paths `/db/<name>/api/...` are
-deprecated aliases whose answers carry the engine's `Deprecation` header and a `Link` naming
-the new path under the mount (`</db/acme/api/v1/execute>; rel="successor-version"`). The web UI links them: "My databases" has an "OpenAPI" link per database, the
+the engine: its public endpoints under `/db/<name>/api/v1/...`, the playground's under
+`/db/<name>/api/ui/...`; the former unversioned paths `/db/<name>/api/...` were removed in
+Graphersal 0.12 and answer the engine's `404` (code `0009`) naming the served path. The web UI links them: "My databases" has an "OpenAPI" link per database, the
 admin's Databases tab "OpenAPI description" in each row's "…" menu.
 
 **`servers`** is the URL the request came to: `server.toml [http] public_scheme` (`https`
@@ -86,20 +86,21 @@ every operation carries `x-graphersal-access`:
 | `x-graphersal-access` | With a read grant | With a write grant |
 |---|---|---|
 | `read` | answered | answered |
-| `query` (`POST /api/v1/execute`, `POST /api/v1/gql`, `POST /api/v1/gremlin`, `POST /api/v1/query` and their deprecated `/api/...` forms) | runs under the reading authorizer: a script that writes fails (`execution.error`, status 200) and changes nothing | runs, may write |
-| `write` (schema, elements, saved queries, indexes, jobs, save, Store operations, ...) | `409` (`the graph is served read-only: writes are refused`) | answered (a read-only database or a base still refuses: `409`) |
+| `query` (`POST /api/v1/gql`, `POST /api/v1/gremlin`, `POST /api/v1/query`, the playground's `POST /api/ui/execute`; the engine's `x-graphersal-query`) | runs under the reading authorizer: a query that writes fails and changes nothing | runs, may write |
+| `write` (schema, elements, saved queries, indexes, jobs, save, Store operations, ...; the engine's `x-graphersal-writes`) | `403`, code `2010` (`read_only_request`, the engine's answer) | answered (a read-only database or a base still refuses: `409`, code `7003`) |
 
 Every operation also carries the access layer's answers: `401` (no credentials and no
-anonymous grant, or a token nobody holds), `404` (unknown or not granted), `409` (not loaded;
-on a writing operation also a read grant); where the engine itself answers the same code the
-description names both. The routes the server does not serve below a mount are left out, in
-their versioned and their deprecated forms (the probes, the engine's own run administration,
-the AI Chat of the dev server). The two public files are not EXPERIMENTAL (the engine's
+anonymous grant, or a token nobody holds), `404` (unknown or not granted), `409` (not loaded),
+`503` (loading); where the engine itself answers the same code the description names both.
+The routes the server does not serve below a mount are left out (the probes, the engine's own
+run administration, the AI Chat of the dev server). The MCP endpoint `/mcp` stays `read`: a
+read grant gets the read-only MCP profile there. The two public files are not EXPERIMENTAL (the engine's
 compatibility policy covers them); the playground's file is.
 
-The engine's part comes from graphersal-serve (the version this server is built with), with
-what its later versions added: the `409` of a read-only request on every writing route and
-the `403` of a backup or fork path outside the server's backup root.
+The engine's part comes from graphersal-serve (the version this server is built with): its write
+and query markers, its problem documents (the `Problem` schema, the same as the server's), the
+`403` of a request marked read-only and of a backup or fork path outside the server's backup
+root.
 
 ## Security
 
@@ -138,12 +139,9 @@ curl -s -H "Authorization: Bearer $TOKEN" "$BASE/db/acme/openapi-admin.json" -o 
 # The databases this token reaches, with its level
 curl -s -H "Authorization: Bearer $TOKEN" "$BASE/api/v1/databases"
 
-# A query (Gremlin in Rhai; one unit: it commits when ok)
-curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"script": "g.v().has_label(\"person\").values(\"name\").to_list()"}' \
-  "$BASE/db/acme/api/v1/execute"
+# A GQL query with parameters (one unit: it commits when it succeeds):
+# {results, columns, mutated, changes, counters, commit_seq}, every row as JSON
 
-# A GQL query with parameters: {ok, results, mutated, changes}, every row as JSON
 curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"query": "MATCH (p:person) WHERE p.age > $min RETURN p.name AS name", "params": {"min": 30}}' \
   "$BASE/db/acme/api/v1/gql"
@@ -153,7 +151,7 @@ curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"query": "g.V().has(\"person\", \"name\", who).values(\"age\")", "params": {"who": "marko"}}' \
   "$BASE/db/acme/api/v1/gremlin"
 
-# A saved query with named arguments: {ok, results, mutated, changes}
+# A saved query with named arguments: the same answer
 curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"name": "people_older_than", "params": {"age": 30}}' \
   "$BASE/db/acme/api/v1/query"
@@ -214,18 +212,22 @@ application/problem+json`) with a 4xx or 5xx status:
 
 Branch on `code` (every code: [Error Codes](../reference/errors.md)); show `detail` and
 `help`; retry only when `retryable` is `true` (after `Retry-After`). Answers of a database's own
-API below `/db/<name>/` are the engine's and keep their own form.
+API below `/db/<name>/` are the engine's problem documents: the same shape, the engine's codes
+and `type` URIs (`info.x-graphersal-error-codes` of [`client.json`](#clientjson-for-generated-clients)
+lists both tables).
 
 - `400` an invalid body, name, query or schema (an unknown body field: code `0004`); `401` no or
   wrong credentials (`details.login: "/"`, `WWW-Authenticate: Bearer`); `403` a refused `Host`/`Origin`, a path outside
-  the backup root, or the principal `everyone` asking for a server backup or a shutdown; `404`
+  the backup root, a write under a read grant (`2010`), or the principal `everyone` asking for a server backup or a shutdown; `404`
   unknown (or not granted); `405` method not allowed; `409` a rule refuses it (not loaded,
   read-only, name taken, ...); `412` a stale `If-Match`; `413` too large; `415` an unknown upload
   format; `422` the engine refuses (a database route); `500` a Store or file operation failed;
   `503` starting or stopping, or a database loading (`Retry-After: 1`), or MCP switched off.
-- A database's form-like operations (`*/define`, `*/create`, `element/*`) answer `200 {"ok":
-  false, "errors": [{"field", "message", "help"?}]}` for refused input, and a failing script
-  is `200` with `execution.error`: check `ok` / `execution.error`, not only the status.
+- A database's definitions (`*/define`, `*/create`) refuse input field by field: `400`, code
+  `1040` (`1011` for a saved query), `details.errors: [{field, message, help?}]`; the server's
+  own check of a backup job's absolute `path` answers the same form. A failing query of the
+  public API is a problem document too; only the playground's `POST /api/ui/execute` keeps its
+  `200` with `ok: false` and `execution.error`.
 
 ## Closing the connection cancels the query
 

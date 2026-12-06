@@ -1,5 +1,5 @@
 // The versioned paths of the server's own API in the UI (`admin-api.js` `apiPath`): when the root
-// info announces `apiPaths` (./shared.js `announceApi` with `api.info.host`), every request goes
+// info announces `api_paths` (./shared.js `announceApi` with `api.info.host`), every request goes
 // out at `api/v1/...`, or `api/ui/...` for the endpoints only this UI uses, never at the removed
 // unversioned aliases; without them at the default prefixes. The table
 // is the server's (`src/api_version.rs`): checked here against both OpenAPI files
@@ -18,8 +18,8 @@ import { profileRequest } from '../mcp-profile-api.js';
 
 const read = (file) => JSON.parse(readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8'));
 const METHODS = ['get', 'put', 'post', 'delete'];
-/** The prefixes the server announces (`apiPaths` of the root info, fixture root-info.json). */
-const PATHS = read('ui/tests/root-info.json').apiPaths;
+/** The prefixes the server announces (`api_paths` of the root info, fixture root-info.json). */
+const PATHS = read('ui/tests/root-info.json').api_paths;
 /** `apiPath` with the announced prefixes. */
 const versioned = (method, path) => apiPath(method, path, PATHS);
 

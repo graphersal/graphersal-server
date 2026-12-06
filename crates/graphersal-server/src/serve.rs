@@ -100,7 +100,7 @@ use crate::layout::ServerDir;
 use crate::loader::Loader;
 use crate::lock::ServerLock;
 use crate::ops::TmpFile;
-use crate::problem::{Problem, codes};
+use crate::problem::{Problem, ProblemResponse, codes};
 use crate::registry::Registry;
 use crate::router::{Answer, Modes, Router};
 use crate::run_file::RunInfo;
@@ -1396,7 +1396,7 @@ fn refuse_oversize(
     }
     let error = format!("the body is larger than {limit} bytes (it declares {declared})");
     let answer = match shared.router.host_check.check(&probe) {
-        Err(refused) => Problem::from(refused).response(),
+        Err(refused) => crate::problem::of_http(refused).response(),
         Ok(()) if upload => Problem::new(codes::BODY_TOO_LARGE, error)
             .with_help("the server's upload limit is [limits] upload_bytes in server.toml")
             .response(),

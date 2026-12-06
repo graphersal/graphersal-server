@@ -42,8 +42,8 @@ The server's own API is versioned in its path, the same way as each database's A
 - **The internal file carries no promise**: a route of `/openapi-ui.json` may change or go
   away in any release; it is not checked.
 - **`GET /api/info` is not deprecated**: it is the version-neutral discovery endpoint (also at
-  `/api/v1/info`). Its `protocol` (`graphersal/1`) names the major version of the API,
-  `apiPaths` (`{"v1": "/api/v1", "ui": "/api/ui"}`) where the routes live and `openapi_files`
+  `/api/v1/info`). Its `api` (`graphersal-database/1`, the engine's API marker) names the major
+  version of the API, `api_paths` (`{"v1": "/api/v1", "ui": "/api/ui"}`) where the routes live and `openapi_files`
   (`{"server": "/openapi.json", "ui": "/openapi-ui.json"}`) the two descriptions;
   `database_openapi` (`/db/{name}/openapi.json`) and `database_openapi_files` (`{"data":
   "/db/{name}/openapi.json", "admin": "/db/{name}/openapi-admin.json", "ui":
@@ -53,8 +53,8 @@ The server's own API is versioned in its path, the same way as each database's A
   `unknown endpoint <path>: it is served at <right path>`.
 - The probes (`/healthz`, `/readyz`), `/openapi.json`, `/db/<name>/...`, `/mcp` and
   `/server-ui/...` keep their paths. Below `/db/<name>/` each database's API is versioned by
-  the engine (`/db/<name>/api/v1/...`, `/db/<name>/api/ui/...`, the unversioned
-  `/db/<name>/api/...` as its deprecated aliases): [HTTP Clients and
+  the engine (`/db/<name>/api/v1/...`, `/db/<name>/api/ui/...`; Graphersal 0.12 removed its
+  unversioned `/db/<name>/api/...` paths: they answer `404`, code `0009`): [HTTP Clients and
   OpenAPI](../guide/http_clients.md).
 
 The tables below name the versioned paths; a path without a prefix (`databases/<name>/load`)
@@ -81,14 +81,15 @@ of the request's cookie and clears it (`200 {"logged_out": bool}`). Browser sess
 server restart (kept in `sessions/browser.json`, hashes only) and last until the logout, a
 change of the user's token, the user's removal, or the `[sessions]` limits of `server.toml`
 (30 days since the login and 7 days since the last request by default; [Configuration Reference](configuration.md#servertoml)); a user holds at most 32 sessions (a new login ends the oldest); an ended session's cookie answers `401` and is cleared. `GET /api/info` names the
-request's `principal` (`{id, kind, admin}`), the server's `version` and the pinned engine's
-`engine_version`; for anonymous it answers only `server`, `protocol`, `dev`, `version` and
+request's `principal` (`{id, kind, admin}`), the server's `version`, the engine's
+`engine_version` and the largest upload `upload_bytes`; for anonymous it answers only `server`, `api`, `dev`, `version` and
 `engine_version` (both left out with `server.toml [http] show_version_to_anonymous = false`,
-[Configuration Reference](configuration.md#servertoml)), `uiProfile`, `principal`, `login: "/"`, `openapi`,
-`openapi_files`, `apiPaths`, `database_openapi` and `database_openapi_files` (every principal gets
+[Configuration Reference](configuration.md#servertoml); the flag also hides `server.version`
+and `engine_version` of a database's `GET /db/<name>/api/info` from anonymous), `ui_profile`, `principal`, `login: "/"`, `openapi`,
+`openapi_files`, `api_paths`, `database_openapi` and `database_openapi_files` (every principal gets
 the description fields: `/openapi.json`, the server's API description, `/db/{name}/openapi.json`,
 a database's data-access description, and the path templates of a database's three
-descriptions `{data, admin, ui}`). Its `uiProfile`
+descriptions `{data, admin, ui}`). Its `ui_profile`
 follows the principal: an admin gets the management tabs and Users, a user without the admin
 role only "My databases" (`mine`), anonymous only "Sign in" (`login`). The login page follows
 the `next` of its address after a login only when it is a path from the server root (starts
@@ -660,7 +661,7 @@ A new database from another one, in three forms:
   `description`, `role` (`normal`, the default, or `base`; anything else `400` before the body
   is read), `mcp` and `rebase_jobs` (`true`/`false`, see below); any other parameter `400`. The body is streamed into `tmp/upload-*.bin`, never
   held in memory, imported, then removed. Its size limit is `server.toml`'s
-  `[limits] upload_bytes` (default 4 GiB), announced as `uploadBytes` by the root
+  `[limits] upload_bytes` (default 4 GiB), announced as `upload_bytes` by the root
   `GET /api/info`: check the file's size against it before sending. A body over the limit is
   `413` with `Connection: close`: a declared `Content-Length` over the limit is answered at once,
   WITHOUT reading the body (code `0006`, with help; a client sending `Expect: 100-continue` gets the
@@ -871,8 +872,8 @@ runs when it is not loaded; `404` for an unknown name, `409` offline). A run:
 |---|---|---|
 | `database` | string | the database it runs on |
 | `id` | number | its id, unique within the database (not across databases) |
-| `client` | string | the client's key: `page:<id>` (a page's `X-Graphersal-Client`), `mcp:<session>` or `mcp`, ...; with an identity (every request but anonymous's) prefixed `<length>:<identity>/`, e.g. `10:user:alice/page:tab1` |
-| `alias` | string or null | the client's own id of the run (a page's `runId`, an MCP request id) |
+| `client` | string | the client's key: `page:<id>` (a page's `X-Graphersal-Client`), `anon:<n>` (a request without that header), `mcp:<session>` or `mcp`, ...; with an identity (every request but anonymous's) prefixed `<length>:<identity>/`, e.g. `10:user:alice/page:tab1` |
+| `run_id` | string or null | the client's own id of the run (a request's `run_id`, an MCP request id) |
 | `kind` | string | `query`, `layout`, `tool` (an MCP tool call), `other` |
 | `state` | string | `queued` (its job waits for the database's session) or `running` |
 | `cancelled` | bool | stopped: it ends at its next check (or when it starts) |

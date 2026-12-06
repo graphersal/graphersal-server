@@ -30,7 +30,7 @@ use serde_json::{Value, json};
 use crate::access::{Access, Principal, PrincipalKind};
 use crate::audit::AuditEvent;
 use crate::loader::Loader;
-use crate::problem::{Problem, codes};
+use crate::problem::{Problem, ProblemResponse, codes};
 use crate::registry::DbState;
 use crate::serve::StopHook;
 use crate::usage::{MemoryFigures, MemorySettings, memory_json};

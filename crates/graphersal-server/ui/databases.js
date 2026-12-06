@@ -320,7 +320,7 @@ export function downloadBlob(blob, fileName) {
 }
 
 /**
- * The root `GET /api/v1/info` answer as the server sent it (its `uploadBytes`, `mcp`), from a
+ * The root `GET /api/v1/info` answer as the server sent it (its `upload_bytes`, `mcp`), from a
  * profile module's `api` (`api.info.host`, delivered by the playground); `{}` when the
  * playground passes none.
  */

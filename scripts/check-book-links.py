@@ -42,10 +42,12 @@ def ids_of(page):
 
 
 def check_error_codes(ids):
-    """Every code of the server's table has its anchor on the built errors page."""
+    """Every code the server's table defines itself (`own(<number>, ...)`) has its anchor on
+    the built errors page; the shared ones (`shared(engine::...)`, the engine's numbers) are
+    checked by the Rust test `problem::tests::every_code_has_its_anchor_in_the_book`."""
     with open(PROBLEM_RS, encoding="utf-8") as f:
         table = f.read()
-    codes = re.findall(r'^\s*[A-Z_]+ = (\d+), "[a-z_]+", "', table, flags=re.M)
+    codes = re.findall(r'^\s*[A-Z_]+ = own\((\d+), "[a-z_]+", "', table, flags=re.M)
     known = ids.get(os.path.abspath(ERRORS_PAGE)) or set()
     problems = 0
     for code in codes:

@@ -247,7 +247,7 @@ fn h2c_with_prior_knowledge_is_served() {
     // `:authority` passes the Host check.
     let (status, version, info) = h2_request(&running, "GET", "/api/info", b"");
     assert_eq!((status, version), (200, Version::HTTP_2), "{info}");
-    assert!(info["protocol"].is_string(), "{info}");
+    assert!(info["api"].is_string(), "{info}");
     // A body is read (a JSON admin request).
     let (status, _, entry) = h2_request(
         &running,

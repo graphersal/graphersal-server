@@ -26,7 +26,7 @@ use graphersal_serve::{Context, GraphResolver, Hooks, HttpError, Request, Respon
 use serde_json::{Value, json};
 
 use crate::loader::Loader;
-use crate::problem::{Problem, codes};
+use crate::problem::{Problem, ProblemResponse, codes};
 use crate::registry::{DatabaseEntry, DbState};
 
 /// The header that names the database of a forwarded request (set by the router only).
@@ -53,17 +53,23 @@ pub(crate) struct Databases {
 impl GraphResolver for Databases {
     fn resolve(&self, request: &Request<'_>) -> Result<Arc<Context>, HttpError> {
         let Some(name) = request.header(GRAPH_HEADER) else {
-            return Err(HttpError::new(404, "not found: no database named"));
+            return Err(HttpError::from(Problem::new(
+                codes::UNKNOWN_ENDPOINT,
+                "not found: no database named",
+            )));
         };
-        // The router saw the context a moment ago; an unload in between gets the 409 text
-        // (graphersal-serve 0.11 writes it as its own `{"error"}` answer: the "pin" task
-        // gives it the problem document of `not_loaded` through the engine's coded HttpError).
+        // The router saw the context a moment ago; an unload in between gets the same problem
+        // document as the router's own answer ([`not_loaded_problem`]).
         self.loader.context(name).ok_or_else(|| {
-            let (error, help) = match self.loader.registry().get(name) {
-                Ok(entry) => not_loaded_text(&entry),
-                Err(_) => (format!("database '{name}' is not loaded"), String::new()),
+            let problem = match self.loader.registry().get(name) {
+                Ok(entry) => not_loaded_problem(&entry),
+                Err(_) => Problem::new(
+                    codes::DATABASE_NOT_LOADED,
+                    format!("database '{name}' is not loaded"),
+                )
+                .with_detail_field("name", json!(name)),
             };
-            HttpError::new(409, format!("{error}; {help}"))
+            HttpError::from(problem)
         })
     }
 }
@@ -160,6 +166,11 @@ pub(crate) fn not_loaded_text(entry: &DatabaseEntry) -> (String, String) {
 /// The problem of a request to the database `entry` that is not loaded (module docs): `503`
 /// with `Retry-After: 1` while it loads, else `409`; `details.state` and `details.name`.
 pub(crate) fn not_loaded(entry: &DatabaseEntry) -> Response {
+    not_loaded_problem(entry).response()
+}
+
+/// The problem of [`not_loaded`].
+pub(crate) fn not_loaded_problem(entry: &DatabaseEntry) -> Problem {
     let (error, help) = not_loaded_text(entry);
     let code = match entry.state {
         DbState::Loading => codes::LOADING,
@@ -173,7 +184,6 @@ pub(crate) fn not_loaded(entry: &DatabaseEntry) -> Response {
         .with_help(help)
         .with_detail_field("name", json!(entry.name))
         .with_detail_field("state", json!(entry.state.as_str()))
-        .response()
 }
 
 /// `404` for a request to `/db/<name>/` whose name is neither a database nor an alias (or one

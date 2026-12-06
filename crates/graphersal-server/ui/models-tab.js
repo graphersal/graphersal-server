@@ -5,7 +5,7 @@
 // add (`POST api/admin/models`: a file uploaded from this browser (a .gsnap carrying model blobs
 // or a .tar / .tar.gz of a Model2Vec model directory, the raw body through XMLHttpRequest
 // for the progress bar like the Import tab, the size checked against the root `/api/info`
-// `uploadBytes` (`api.info.host`) first; Cancel aborts it), a model directory, .tar(.gz) or .gsnap on
+// `upload_bytes` (`api.info.host`) first; Cancel aborts it), a model directory, .tar(.gz) or .gsnap on
 // the server, or a repository models/ already holds; every add also resolves the waiting
 // databases) and remove (`DELETE api/admin/models/<repo>`; refused with help while a database
 // uses it), and download (S1: "Download from Hugging Face": `POST api/admin/models/download`

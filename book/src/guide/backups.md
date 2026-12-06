@@ -75,10 +75,10 @@ mounted storage):
 
 - a job's `path` is relative to the root: `"path": "nightly"` writes into
   `<backup root>/nightly/`; the job stores the resolved path;
-- an absolute `path` is refused when the job is defined, also one inside the root (`200
-  {"ok": false, "errors": [{"field": "path", "message", "help"}]}`, the form's field error);
+- an absolute `path` is refused when the job is defined, also one inside the root (`400`, code
+  `1040`, `details.errors: [{"field": "path", "message", "help"}]`, the form's field error);
 - a path leaving the root (`..`, a symbolic link inside the root pointing out of it) is
-  refused the same way by the database's file root;
+  refused by the database's file root (the engine's answer);
 - a catalog loaded through the playground (`catalog/load`) with a job writing outside the root
   is refused (`403`, nothing loaded);
 - the Store panel's fork, attic fork and backup take a `dir` inside the root only (relative to

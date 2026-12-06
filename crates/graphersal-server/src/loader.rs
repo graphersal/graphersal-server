@@ -1448,6 +1448,9 @@ impl Loader {
         let mut builder = launched
             .context_builder(self.host_check.clone())
             .server_name(crate::router::SERVER_NAME)
+            // `GET /db/<name>/api/info` `server.version` is this server's, `engine_version`
+            // the engine's (graphersal-serve 0.12).
+            .server_version(env!("CARGO_PKG_VERSION"))
             .mount_path(Some(format!("/db/{key}")))
             .hooks(Arc::new(DatabaseInfo { name: key.clone() }))
             .read_only(read_only)

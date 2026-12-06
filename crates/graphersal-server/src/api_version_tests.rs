@@ -297,15 +297,15 @@ fn versioned_paths_answer_and_the_unversioned_aliases_are_gone() {
             info["openapi_files"],
             json!({"server": "/openapi.json", "ui": "/openapi-ui.json"})
         );
-        assert_eq!(info["apiPaths"], json!({"v1": "/api/v1", "ui": "/api/ui"}));
+        assert_eq!(info["api_paths"], json!({"v1": "/api/v1", "ui": "/api/ui"}));
     }
     let anonymous = expect(get(&fx, Who::Anonymous, "/api/v1/info"), 200);
-    assert_eq!(anonymous["apiPaths"]["v1"], "/api/v1", "{anonymous}");
+    assert_eq!(anonymous["api_paths"]["v1"], "/api/v1", "{anonymous}");
     assert_eq!(
         anonymous["openapi_files"]["ui"], "/openapi-ui.json",
         "{anonymous}"
     );
-    assert!(anonymous.get("uploadBytes").is_none(), "{anonymous}");
+    assert!(anonymous.get("upload_bytes").is_none(), "{anonymous}");
     // Misplaced: a public endpoint under /api/ui/, a UI one under /api/v1/, any under the
     // removed unversioned form.
     for (method, path, home) in [
@@ -476,11 +476,14 @@ fn the_browser_login_and_logout_under_ui_run_before_authentication() {
         "bob"
     );
     // The login body is capped at 4 KiB.
-    for path in ["/api/ui/login"] {
-        let token = "x".repeat(crate::router::MAX_LOGIN_BODY);
-        let answer = post(&fx, Who::Anonymous, path, json!({ "token": token }));
-        assert_eq!(answer.status(), 413, "{path}");
-    }
+    let token = "x".repeat(crate::router::MAX_LOGIN_BODY);
+    let answer = post(
+        &fx,
+        Who::Anonymous,
+        "/api/ui/login",
+        json!({ "token": token }),
+    );
+    assert_eq!(answer.status(), 413, "/api/ui/login");
     let out = send(
         &fx,
         Who::Cookie(&id),
@@ -494,12 +497,11 @@ fn the_browser_login_and_logout_under_ui_run_before_authentication() {
     assert_unauthorized(&get(&fx, Who::Cookie(&id), "/api/v1/info"), "ended");
     // The body deadline: the login; a request with credentials not.
     let bearer = [("Authorization".to_string(), "Bearer x".to_string())];
-    for path in ["/api/ui/login"] {
-        assert!(
-            fx.router.may_run_without_credentials(path, &bearer),
-            "{path}"
-        );
-    }
+    assert!(
+        fx.router
+            .may_run_without_credentials("/api/ui/login", &bearer),
+        "/api/ui/login"
+    );
     assert!(
         !fx.router
             .may_run_without_credentials("/api/v1/login", &bearer)
@@ -562,18 +564,27 @@ fn everyone_is_refused_credentials_and_the_server_backup_under_v1() {
 #[test]
 fn a_backup_job_path_is_checked_under_the_versioned_database_path_too() {
     let fx = fixture("apiv1-jobs");
-    for path in ["/db/w/api/jobs/define", "/db/w/api/v1/jobs/define"] {
-        let answer = post(
-            &fx,
-            Who::Bearer(OPERATOR),
-            path,
-            json!({"name": "nightly", "kind": "backup", "path": "/etc/backups"}),
-        );
-        assert_eq!(answer.status(), 200, "{path}");
-        let body = json_of(&answer);
-        assert_eq!(body["ok"], false, "{path}: {body}");
-        assert_eq!(body["errors"][0]["field"], "path", "{path}: {body}");
-    }
+    let job = json!({"name": "nightly", "kind": "backup", "path": "/etc/backups"});
+    // The engine's field-error form (graphersal-serve 0.12): 400, code 1040, details.errors.
+    let path = "/db/w/api/v1/jobs/define";
+    let answer = post(&fx, Who::Bearer(OPERATOR), path, job.clone());
+    assert_eq!(answer.status(), 400, "{path}");
+    let body = json_of(&answer);
+    assert_eq!(body["code"], 1040, "{path}: {body}");
+    assert_eq!(
+        body["details"]["errors"][0]["field"], "path",
+        "{path}: {body}"
+    );
+    assert!(
+        body["details"]["errors"][0]["help"]
+            .as_str()
+            .is_some_and(|h| h.contains("backup_root")),
+        "{body}"
+    );
+    // The former unversioned path is the engine's 404 naming the served one: nothing defined.
+    let answer = post(&fx, Who::Bearer(OPERATOR), "/db/w/api/jobs/define", job);
+    assert_eq!(answer.status(), 404);
+    assert_eq!(json_of(&answer)["code"], 9);
 }
 
 #[test]

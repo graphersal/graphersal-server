@@ -173,7 +173,7 @@ use crate::ops::{
     Admin, BackupInfo, CreateSpec, DatabaseRun, ExportSpec, ImportFormat, ImportSource, InboxFile,
     ModelAddSpec, ModelAdded, ModelDownloadSpec, TmpFile,
 };
-use crate::problem::{Problem, body_problem, codes, query_problem};
+use crate::problem::{Problem, ProblemResponse, body_problem, codes, query_problem};
 use crate::registry::{DatabaseEntry, DbState, Registry};
 
 /// Answers a request below `/api/v1/admin/` (`endpoint` = the path after `/api/v1/admin/`, without
@@ -803,7 +803,7 @@ fn receive_upload(
         })?;
     let mut out = std::io::BufWriter::new(file);
     let received = request.copy_body_to(&mut out, limit).map_err(|err| {
-        let problem = Problem::from(err);
+        let problem = crate::problem::of_http(err);
         if problem.code() == codes::BODY_TOO_LARGE {
             Problem::new(codes::BODY_TOO_LARGE, problem.detail())
                 .with_help("the server's upload limit is [limits] upload_bytes in server.toml")
@@ -1025,7 +1025,7 @@ struct ImportBody {
 
 /// The JSON body of `request` as `T` (`400` for a body that does not parse or fit).
 fn body_of<T: for<'de> Deserialize<'de>>(request: &mut Request<'_>) -> Result<T, Problem> {
-    let value = request.json_body()?;
+    let value = request.json_body().map_err(crate::problem::of_http)?;
     serde_json::from_value(value).map_err(|err| body_problem(&err))
 }
 
@@ -1477,7 +1477,7 @@ fn runs_json(database: Option<&str>, runs: &[DatabaseRun]) -> Value {
                 "database": run.database,
                 "id": run.id,
                 "client": run.client,
-                "alias": run.alias,
+                "run_id": run.run_id,
                 "kind": run.kind,
                 "state": run.state,
                 "cancelled": run.cancelled,

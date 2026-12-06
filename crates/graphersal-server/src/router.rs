@@ -34,24 +34,23 @@
 //!   routes `409`, the read-only MCP profile); the database's own mode still applies in its
 //!   context. `/db/<name>` redirects to `/db/<name>/`; `409` for a database that is not
 //!   loaded.
-//! - `GET /api/info`: the server's identity, its `version` and the pinned engine's
-//!   (`engine_version`), its UI profile (`uiProfile`) and the principal (`principal {id, kind,
-//!   admin}`); for anonymous only what the login page needs (`server`, `protocol`, `dev`,
-//!   `uiProfile`, `principal`, `login: "/"`) and the two versions unless `server.toml [http]
-//!   show_version_to_anonymous = false`; everyone gets `openapi` (`/openapi.json`),
-//!   `openapi_files` (`{server, ui}`), `apiPaths` (`{v1, ui}`), `database_openapi`
-//!   (`/db/{name}/openapi.json`) and `database_openapi_files` (`{data, admin, ui}`: the path
-//!   templates of a database's three descriptions). `uiProfile`, `apiPaths` and `uploadBytes`
-//!   keep their camelCase names until the engine's playground (which reads them) moves to
-//!   snake_case with the next engine minor.
+//! - `GET /api/info`: the server's identity, its `version` and the engine's
+//!   (`engine_version`, `graphersal_serve::VERSION`), its UI profile (`ui_profile`), the largest
+//!   upload (`upload_bytes`) and the principal (`principal {id, kind, admin}`); for anonymous
+//!   only what the login page needs (`server`, `api`, `dev`, `ui_profile`, `principal`, `login:
+//!   "/"`) and the two versions unless `server.toml [http] show_version_to_anonymous = false`;
+//!   everyone gets `openapi` (`/openapi.json`), `openapi_files` (`{server, ui}`), `api_paths`
+//!   (`{v1, ui}`), `database_openapi` (`/db/{name}/openapi.json`) and `database_openapi_files`
+//!   (`{data, admin, ui}`: the path templates of a database's three descriptions). The engine's
+//!   playground served at `/` reads `api`, `ui_profile`, `api_paths` and `upload_bytes`.
 //! - `GET /openapi-client.json`: the static client-core description `client.json` of this
 //!   release ([`crate::client_spec`]), public like the two below.
 //! - `GET /openapi.json` (also `/api/v1/openapi.json`) and `GET /openapi-ui.json` (also
 //!   `/api/ui/openapi.json`): the server's own OpenAPI descriptions, the public one and the
 //!   UI's, both public (before authentication, like the UI files); `GET /db/<name>/openapi.json`,
 //!   `/db/<name>/openapi-admin.json` and `/db/<name>/openapi-ui.json` (and the engine's other
-//!   paths of each: `api/v1/openapi.json`, the deprecated `api/openapi.json`,
-//!   `api/v1/openapi-admin.json`, `api/ui/openapi.json`): the database's, behind the grant
+//!   paths of each: `api/v1/openapi.json`, `api/v1/openapi-admin.json`,
+//!   `api/ui/openapi.json`): the database's, behind the grant
 //!   check of the mount but also while it is not loaded ([`crate::openapi`]).
 //! - `GET /api/v1/databases`: the databases and aliases the principal may reach, with its level
 //!   and the playground path of each ([`crate::user_api`]; anonymous: the ones its anonymous
@@ -97,7 +96,7 @@ use std::sync::{Arc, OnceLock};
 use graphersal_serve::{HostCheck, Lifecycle, Method, Request, Response, ServeError, Ui};
 use serde_json::json;
 
-use crate::problem::{Problem, ProblemCode, codes};
+use crate::problem::{Problem, ProblemCode, ProblemResponse, codes};
 
 use crate::access::{Access, AuthError, Level, Principal, SESSION_COOKIE};
 use crate::loader::Loader;
@@ -112,8 +111,8 @@ pub(crate) const LOGOUT: &str = "/api/logout";
 
 /// The host name every `GET /api/info` answers as `server`: the root's and each database
 /// mount's (`ContextBuilder::server_name`), so a client tells this server from the CLI's dev
-/// server (`graphersal-dev`). The playground recognises a Graphersal host by `protocol`
-/// ([`graphersal_serve::PROTOCOL`]), not by this name.
+/// server (`graphersal-dev`). The playground recognises a Graphersal host by `api`
+/// ([`graphersal_serve::API`]), not by this name.
 pub(crate) const SERVER_NAME: &str = "graphersal-server";
 
 /// The answer to a request ([`Router::answer`]).
@@ -214,10 +213,9 @@ fn open_principal(authenticated: Result<Principal, AuthError>) -> Principal {
     }
 }
 
-/// The database routes that define a scheduled job (below `/db/<name>/`): the engine's
-/// unversioned path and its `/api/v1/` form (graphersal-serve 0.11), so neither skips the
-/// check of the backup path.
-const JOBS_DEFINE: [&str; 2] = ["api/jobs/define", "api/v1/jobs/define"];
+/// The database route that defines a scheduled job (below `/db/<name>/`; graphersal-serve 0.12
+/// serves it only under `/api/v1/`), checked for the backup path before it is forwarded.
+const JOBS_DEFINE: &str = "api/v1/jobs/define";
 
 /// The help of a refused absolute backup job path.
 pub(crate) const BACKUP_PATH_HELP: &str = "give a path relative to the server's backup root \
@@ -227,9 +225,9 @@ pub(crate) const BACKUP_PATH_HELP: &str = "give a path relative to the server's 
 /// The body of a `jobs/define` request, read (at most `graphersal_serve`'s JSON body limit) to
 /// check it before it is forwarded: `Err` is the answer instead. A body that is not a JSON
 /// object, or has no string `path`, is forwarded unchanged (the context reports it). A
-/// backup job's absolute `path` is refused like the engine's own field errors (`200`
-/// `{"ok": false, "errors": [{"field": "path", "message", "help"}]}`), so the playground's job
-/// form shows it on the path field.
+/// backup job's absolute `path` is refused like the engine's own field errors (`400`, code
+/// `1040` `invalid_definition`, `details.errors: [{"field": "path", "message", "help"}]`:
+/// `Problem::field_errors`), so the playground's job form shows it on the path field.
 fn jobs_define_body(request: &mut Request<'_>) -> Result<Vec<u8>, Response> {
     let text = request.text_body().map_err(error_response)?;
     let path = serde_json::from_str::<serde_json::Value>(&text)
@@ -237,20 +235,18 @@ fn jobs_define_body(request: &mut Request<'_>) -> Result<Vec<u8>, Response> {
         .and_then(|body| body.get("path")?.as_str().map(|p| p.trim().to_string()))
         .filter(|path| !path.is_empty());
     match path {
-        Some(path) if is_absolute_path(&path) => Err(Response::json(
-            200,
-            &json!({
-                "ok": false,
-                "errors": [{
-                    "field": "path",
-                    "message": format!(
-                        "'{path}' is an absolute path: backup jobs write only below the \
-                         server's backup root"
-                    ),
-                    "help": BACKUP_PATH_HELP,
-                }],
-            }),
-        )),
+        Some(path) if is_absolute_path(&path) => Err(Problem::field_errors(
+            codes::INVALID_DEFINITION,
+            json!([{
+                "field": "path",
+                "message": format!(
+                    "'{path}' is an absolute path: backup jobs write only below the server's \
+                     backup root"
+                ),
+                "help": BACKUP_PATH_HELP,
+            }]),
+        )
+        .response()),
         _ => Ok(text.into_bytes()),
     }
 }
@@ -682,10 +678,9 @@ impl Router {
             if !matches!(request.method(), Method::Get | Method::Head) {
                 return error_response(not_allowed(request.method(), path));
             }
-            let answer = self
+            return self
                 .database_spec(loader, access, request, name, file)
                 .unwrap_or_else(error_response);
-            return database_spec_deprecation(answer, name, rest);
         }
         // Only a check: the resolver takes the context again and holds it for the request.
         if loader.context(&entry.name).is_none() {
@@ -714,7 +709,7 @@ impl Router {
         }
         // A backup job's path is relative to the backup root: an absolute one is refused here
         // (the context's file root resolves a relative one and refuses one leaving the root).
-        let buffered = if request.method() == &Method::Post && JOBS_DEFINE.contains(&rest) {
+        let buffered = if request.method() == &Method::Post && rest == JOBS_DEFINE {
             match jobs_define_body(request) {
                 Ok(body) => Some(body),
                 Err(answer) => return answer,
@@ -799,6 +794,11 @@ impl Router {
         }
         if granted == Level::Read {
             forwarded.mark_read_only();
+        }
+        // `[http] show_version_to_anonymous = false`: the database's `GET /api/info` leaves out
+        // `server.version` and `engine_version` for anonymous too, as the root's does.
+        if principal.is_anonymous() && !self.show_version_to_anonymous() {
+            forwarded.mark_hide_versions();
         }
         // The change feed hides other identities' client ids itself (SEC M3, graphersal-serve
         // keys runs and feed entries by the identity set above).
@@ -895,26 +895,6 @@ impl Router {
     }
 }
 
-/// The answer of a database's description at `rest` (below `/db/<name>/`) with the engine's
-/// deprecation headers when `rest` is the deprecated `api/openapi.json` (the router answers it,
-/// so it sends what the engine sends on its aliases: `Deprecation` and one `Link` naming the
-/// successor and the file that documents the deprecation, both under the mount).
-fn database_spec_deprecation(answer: Response, name: &str, rest: &str) -> Response {
-    let (deprecated, successor) = crate::openapi::DEPRECATED_DATABASE_SPEC_PATH;
-    if rest != deprecated {
-        return answer;
-    }
-    answer
-        .with_header("Deprecation", crate::openapi::ENGINE_DEPRECATION_HEADER)
-        .with_header(
-            "Link",
-            &format!(
-                "</db/{name}/{successor}>; rel=\"successor-version\", </db/{name}/openapi.json>; \
-                 rel=\"deprecation\"; type=\"application/json\""
-            ),
-        )
-}
-
 /// A file of the `server` UI profile (`name` = the path after `/server-ui/`), `404` when the
 /// profile has no such file.
 fn profile_file(path: &str, name: &str) -> Result<Response, Problem> {
@@ -946,12 +926,11 @@ fn is_page_request(method: &Method, path: &str) -> bool {
 
 /// The `401` problem of `code` saying `message`, with `details.login` (the login page) and
 /// `WWW-Authenticate: Bearer`; `clear`: the `Set-Cookie` value that clears the session cookie
-/// too. The top-level `login` member stays until the next engine minor: the engine's playground
-/// reads it (graphersal-serve 0.11); then only `details.login` remains.
+/// too (the engine's playground reads `details.login`, graphersal-serve 0.12).
 fn unauthorized(code: ProblemCode, message: &str, clear: Option<String>) -> Response {
     let response = Problem::new(code, message)
         .with_detail_field("login", json!(LOGIN_PAGE))
-        .response_with(&[("login", json!(LOGIN_PAGE))])
+        .response()
         .with_header("WWW-Authenticate", "Bearer");
     match clear {
         Some(cookie) => response.with_header("Set-Cookie", &cookie),
@@ -1171,21 +1150,20 @@ fn not_allowed(method: &Method, path: &str) -> Problem {
 }
 
 /// The problem document of a refused request (an engine helper's `HttpError` classified by
-/// [`Problem::from`]).
+/// [`crate::problem::server_problem`]).
 fn error_response(problem: impl Into<Problem>) -> Response {
-    problem.into().response()
+    crate::problem::server_problem(problem.into()).response()
 }
 
 /// `GET /api/info` at the root: the server's identity (`server: "graphersal-server"`), the
-/// host-neutral protocol marker of a Graphersal host (`protocol: "graphersal/1"`,
-/// [`graphersal_serve::PROTOCOL`]), `dev: false` (not a dev server) and its UI. The playground
-/// served at `/` takes the answer as its engine's because it carries the protocol marker; it
-/// shows `uiProfile`, the `server` profile of the principal's view
-/// ([`crate::ui_assets::profile_for`]: the admin tabs, a user's "My databases", anonymous's
-/// "Sign in"; no workspace, so the page never asks the root for a graph).
-/// `uploadBytes` is the largest import upload (a client checks a file's size before it sends
-/// it; the profile's modules read it from `api.info.host`); `mcp` is the MCP endpoint's status
-/// (`{endpoint: "/mcp", readOnly, client}`), null when MCP is off.
+/// API marker of a Graphersal host (`api: "graphersal-database/1"`, [`graphersal_serve::API`]),
+/// `dev: false` (not a dev server) and its UI. The playground served at `/` takes the answer as
+/// its engine's because it carries the API marker; it shows `ui_profile`, the `server` profile
+/// of the principal's view ([`crate::ui_assets::profile_for`]: the admin tabs, a user's "My
+/// databases", anonymous's "Sign in"; no workspace, so the page never asks the root for a
+/// graph). `upload_bytes` is the largest import upload (a client checks a file's size before it
+/// sends it; the profile's modules read it from `api.info.host`); `mcp` is the MCP endpoint's
+/// status (`{endpoint: "/mcp", read_only, client}`), null when MCP is off.
 #[cfg(test)]
 fn info(upload_bytes: u64, mcp: Option<serde_json::Value>) -> Result<Response, Problem> {
     Ok(Response::json(
@@ -1212,41 +1190,41 @@ fn info_value(
     let profile = ui_profile(view)?;
     Ok(json!({
             "server": SERVER_NAME,
-            "protocol": graphersal_serve::PROTOCOL,
+            "api": graphersal_serve::API,
             "dev": false,
             "version": env!("CARGO_PKG_VERSION"),
-            "engine_version": crate::openapi::engine_version(),
-            "uploadBytes": upload_bytes,
+            "engine_version": graphersal_serve::VERSION,
+            "upload_bytes": upload_bytes,
             "mcp": mcp,
-            "uiProfile": profile,
+            "ui_profile": profile,
             "openapi": crate::openapi::SERVER_SPEC_PATH,
             "openapi_files": openapi_files(),
-            "apiPaths": api_paths(),
+            "api_paths": api_paths(),
             "database_openapi": crate::openapi::DATABASE_SPEC_TEMPLATE,
             "database_openapi_files": crate::openapi::database_files_json("{name}"),
     }))
 }
 
 /// `GET /api/info` for anonymous: only what the login page needs (the playground at the root
-/// takes the answer as its engine's by `protocol` and shows `uiProfile`; `login` names the
+/// takes the answer as its engine's by `api` and shows `ui_profile`; `login` names the
 /// login page), and `version` and `engine_version` when `show_version` (`[http]
 /// show_version_to_anonymous`, default `true`); the router adds the principal.
 fn anonymous_info(show_version: bool) -> Result<serde_json::Value, Problem> {
     let mut answer = json!({
         "server": SERVER_NAME,
-        "protocol": graphersal_serve::PROTOCOL,
+        "api": graphersal_serve::API,
         "dev": false,
-        "uiProfile": ui_profile(crate::ui_assets::View::Anonymous)?,
+        "ui_profile": ui_profile(crate::ui_assets::View::Anonymous)?,
         "login": LOGIN_PAGE,
         "openapi": crate::openapi::SERVER_SPEC_PATH,
         "openapi_files": openapi_files(),
-        "apiPaths": api_paths(),
+        "api_paths": api_paths(),
         "database_openapi": crate::openapi::DATABASE_SPEC_TEMPLATE,
         "database_openapi_files": crate::openapi::database_files_json("{name}"),
     });
     if show_version {
         answer["version"] = json!(env!("CARGO_PKG_VERSION"));
-        answer["engine_version"] = json!(crate::openapi::engine_version());
+        answer["engine_version"] = json!(graphersal_serve::VERSION);
     }
     Ok(answer)
 }
@@ -1260,9 +1238,9 @@ fn openapi_files() -> serde_json::Value {
     })
 }
 
-/// `GET /api/info` `apiPaths`: where the public (`v1`) and the UI-internal (`ui`) endpoints
-/// live (as graphersal-serve names them: no trailing `/`). `protocol`'s number
-/// (`graphersal/1`) is the major version of `v1`.
+/// `GET /api/info` `api_paths`: where the public (`v1`) and the UI-internal (`ui`) endpoints
+/// live (as graphersal-serve names them: no trailing `/`). `api`'s number
+/// (`graphersal-database/1`) is the major version of `v1`.
 fn api_paths() -> serde_json::Value {
     let trim = |prefix: &'static str| prefix.trim_end_matches('/').to_string();
     json!({
@@ -1426,8 +1404,8 @@ mod tests {
             [
                 "engine_version",
                 "mcp",
-                "uiProfile",
-                "uploadBytes",
+                "ui_profile",
+                "upload_bytes",
                 "version"
             ]
         );
@@ -1446,7 +1424,11 @@ mod tests {
             "the root shows the profile, not a landing"
         );
         assert_eq!(info["server"], "graphersal-server");
-        assert_eq!(info["protocol"], "graphersal/1");
+        assert_eq!(info["api"], "graphersal-database/1");
+        assert!(
+            info.get("protocol").is_none(),
+            "graphersal-serve 0.12 names `api`"
+        );
         assert_eq!(info["dev"], false);
         assert!(info.get("product").is_none());
         assert!(info.get("experimental").is_none(), "0.5.0 drops it");
@@ -1456,8 +1438,9 @@ mod tests {
                 .as_str()
                 .is_some_and(|v| !v.is_empty())
         );
-        assert_eq!(info["uiProfile"]["name"], "server");
-        assert_eq!(info["uiProfile"]["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(info["engine_version"], graphersal_serve::VERSION);
+        assert_eq!(info["ui_profile"]["name"], "server");
+        assert_eq!(info["ui_profile"]["version"], env!("CARGO_PKG_VERSION"));
         let landing = get(&router, "/", Some("127.0.0.1:8484"));
         assert_eq!(landing.status(), 200);
         let page = String::from_utf8_lossy(landing.body()).into_owned();

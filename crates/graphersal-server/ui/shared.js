@@ -47,12 +47,12 @@ export async function readServerState() {
 
 /**
  * Takes the API's prefixes from the root info the playground hands every profile module
- * (`api.info.host` `apiPaths`): with them every request goes to `api/v1/...` or `api/ui/...`
+ * (`api.info.host` `api_paths`): with them every request goes to `api/v1/...` or `api/ui/...`
  * (./admin-api.js `apiPath`), without them to the default prefixes. Every tab and the header call it in their set-up.
  */
 export function announceApi(api) {
   const host = api && api.info && api.info.host;
-  setApiPaths(host && typeof host === 'object' ? host.apiPaths : null);
+  setApiPaths(host && typeof host === 'object' ? host.api_paths : null);
 }
 
 /** The server root: the profile's files are served under `<root>/server-ui/`. Relative, so a

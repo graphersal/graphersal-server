@@ -1,10 +1,10 @@
 {
   "server": "graphersal-server",
-  "protocol": "graphersal/1",
+  "api": "graphersal-database/1",
   "dev": false,
   "openapi": "/openapi.json",
   "openapi_files": { "server": "/openapi.json", "ui": "/openapi-ui.json" },
-  "apiPaths": { "v1": "/api/v1", "ui": "/api/ui" },
+  "api_paths": { "v1": "/api/v1", "ui": "/api/ui" },
   "database_openapi": "/db/{name}/openapi.json",
   "database_openapi_files": {
     "data": "/db/{name}/openapi.json",

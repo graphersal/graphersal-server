@@ -392,7 +392,7 @@ fn serve_answers_refuses_a_second_server_and_stops_cleanly() {
     assert_eq!(status, 200, "{body}");
     let info_json: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(info_json["server"], "graphersal-server");
-    assert_eq!(info_json["uiProfile"]["name"], "server");
+    assert_eq!(info_json["ui_profile"]["name"], "server");
     // 0.5.0: no `experimental`; the versions are shown to anonymous callers by default.
     assert!(info_json.get("experimental").is_none(), "{body}");
     assert_eq!(info_json["version"], env!("CARGO_PKG_VERSION"), "{body}");
@@ -1026,13 +1026,13 @@ fn header_of<'h>(head: &'h str, name: &str) -> Option<&'h str> {
     })
 }
 
-/// Runs `script` on the database page `db` (`/db/<db>/api/execute`): its first result.
+/// Runs `script` on the database page `db` (`/db/<db>/api/ui/execute`): its first result.
 fn execute(address: SocketAddr, db: &str, script: &str) -> serde_json::Value {
     let body = serde_json::json!({ "script": script }).to_string();
     let (status, _, answer) = call(
         address,
         "POST",
-        &format!("/db/{db}/api/execute"),
+        &format!("/db/{db}/api/ui/execute"),
         &[("Content-Type", "application/json")],
         &body,
     );
@@ -1095,7 +1095,7 @@ fn databases_are_served_under_their_names_and_aliases() {
     let (_, _, steered) = call(
         address,
         "POST",
-        "/db/b/api/execute",
+        "/db/b/api/ui/execute",
         &[
             ("Content-Type", "application/json"),
             ("X-Graphersal-Graph", "a"),
@@ -1114,28 +1114,31 @@ fn databases_are_served_under_their_names_and_aliases() {
     let (status, _, body) = call(address, "GET", "/db/a/api/info", &[], "");
     assert_eq!(status, 200, "{body}");
     let info = json(&body);
-    assert_eq!(info["mountPath"], "/db/a");
+    assert_eq!(info["mount_path"], "/db/a");
     assert_eq!(info["database"], "a");
     assert!(info.get("admin").is_none());
     assert_eq!(info["home"], "/");
-    // A mount names this server (not the CLI's dev server), carries the protocol marker the
-    // playground recognises a Graphersal host by, and is no dev server (no DEV badge).
-    assert_eq!(info["server"], "graphersal-server");
-    assert_eq!(info["protocol"], "graphersal/1");
+    // A mount names this server (not the CLI's dev server) with ITS version, the engine's
+    // version beside it, carries the API marker the playground recognises a Graphersal host by,
+    // and is no dev server (no DEV badge).
+    assert_eq!(info["server"]["name"], "graphersal-server");
+    assert_eq!(info["server"]["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(info["engine_version"], graphersal_serve::VERSION);
+    assert_eq!(info["api"], "graphersal-database/1");
     assert_eq!(info["dev"], false);
     let info = json(&call(address, "GET", "/db/current/api/info", &[], "").2);
     assert_eq!(info["database"], "b", "an alias shows the real database");
-    assert_eq!(info["mountPath"], "/db/b");
+    assert_eq!(info["mount_path"], "/db/b");
     // The root info delivers the server's own UI profile (no graph, no landing view).
     let root = json(&get(address, "/api/info").1);
     assert!(root.get("admin").is_none());
     assert_eq!(root["server"], "graphersal-server");
-    assert_eq!(root["protocol"], "graphersal/1");
+    assert_eq!(root["api"], "graphersal-database/1");
     assert_eq!(root["dev"], false);
     assert!(root.get("product").is_none());
-    assert_eq!(root["uiProfile"]["name"], "server");
-    assert_eq!(root["uiProfile"]["version"], env!("CARGO_PKG_VERSION"));
-    assert!(root.get("mountPath").is_none());
+    assert_eq!(root["ui_profile"]["name"], "server");
+    assert_eq!(root["ui_profile"]["version"], env!("CARGO_PKG_VERSION"));
+    assert!(root.get("mount_path").is_none());
 
     // Not loaded: 409 with the exact text; unknown: 404.
     let (status, _, body) = call(address, "GET", "/db/c/api/info", &[], "");
@@ -2285,7 +2288,7 @@ fn mcp_serves_every_database_through_one_endpoint() {
         serde_json::json!({}),
     );
     assert!(
-        text.contains("\"name\":\"cur\",\"aliasOf\":\"b\""),
+        text.contains("\"name\":\"cur\",\"alias_of\":\"b\""),
         "{text}"
     );
 
@@ -2343,7 +2346,7 @@ fn mcp_serves_every_database_through_one_endpoint() {
         serde_json::json!({}),
     );
     assert!(
-        text.contains("\"name\":\"a\",\"kind\":\"plain\",\"state\":\"loaded\",\"readOnly\":true"),
+        text.contains("\"name\":\"a\",\"kind\":\"plain\",\"state\":\"loaded\",\"read_only\":true"),
         "{text}"
     );
     loader.set_read_only("a", false).unwrap();
@@ -2523,7 +2526,7 @@ fn mcp_sessions_follow_their_alias_name() {
     assert!(!is_error, "{text}");
     let listed = json(&text);
     assert_eq!(listed["selected"], "live");
-    assert_eq!(listed["selectedGraph"], "a");
+    assert_eq!(listed["selected_graph"], "a");
     // Several renames before the next call: one note, the first name -> the current one.
     for (old, new) in [("live", "v2"), ("v2", "v3")] {
         let (status, answer) = admin_json(
@@ -2778,7 +2781,11 @@ fn access_is_enforced_over_the_listener_with_the_first_admin_token() {
     ] {
         let (status, head, body) = anonymous("GET", path, "");
         assert_eq!(status, 401, "{path}: {body}");
-        assert_eq!(json(&body)["login"], "/", "{path}");
+        assert_eq!(json(&body)["details"]["login"], "/", "{path}");
+        assert!(
+            json(&body).get("login").is_none(),
+            "{path}: only details.login"
+        );
         assert_eq!(header_of(&head, "WWW-Authenticate"), Some("Bearer"));
     }
     let (status, head, _) = anonymous("GET", "/db/acme/", "");
@@ -2836,9 +2843,9 @@ fn access_is_enforced_over_the_listener_with_the_first_admin_token() {
     };
     let (status, _, body) = as_reader("GET", "/db/acme/api/info", "");
     assert_eq!(status, 200);
-    assert_eq!(json(&body)["readOnly"], true, "{body}");
+    assert_eq!(json(&body)["read_only"], true, "{body}");
     let write = serde_json::json!({ "script": "g.add_v(\"person\").iterate()" }).to_string();
-    let (status, _, body) = as_reader("POST", "/db/acme/api/execute", &write);
+    let (status, _, body) = as_reader("POST", "/db/acme/api/ui/execute", &write);
     assert_eq!(status, 200);
     assert!(body.to_lowercase().contains("denied"), "{body}");
     assert_eq!(as_reader("GET", "/api/v1/admin/databases", "").0, 404);
@@ -3285,7 +3292,7 @@ fn db_post(
     let (status, _, answer) = call(
         address,
         "POST",
-        &format!("/db/{db}/api/{endpoint}"),
+        &format!("/db/{db}/api/v1/{endpoint}"),
         &[("Content-Type", "application/json")],
         &body.to_string(),
     );
@@ -3331,7 +3338,7 @@ fn backup_jobs_and_store_directories_stay_inside_the_backup_root() {
     // A relative path is relative to the root, and the job runs into it.
     let (status, answer) = db_post(address, "a", "jobs/define", job("nightly", "nightly"));
     assert_eq!(status, 200, "{answer}");
-    assert_eq!(json(&answer)["ok"], true, "{answer}");
+    assert!(json(&answer).get("code").is_none(), "{answer}");
     let (status, answer) = db_post(
         address,
         "a",
@@ -3354,30 +3361,29 @@ fn backup_jobs_and_store_directories_stay_inside_the_backup_root() {
         root.join("inside").display().to_string(),
     ] {
         let (status, answer) = db_post(address, "a", "jobs/define", job("abs", &path));
-        assert_eq!(status, 200, "{answer}");
+        // The engine's field-error form (graphersal-serve 0.12): 400, code 1040.
+        assert_eq!(status, 400, "{answer}");
         let answer = json(&answer);
-        assert_eq!(answer["ok"], false, "{answer}");
-        assert_eq!(answer["errors"][0]["field"], "path", "{answer}");
+        assert_eq!(answer["code"], 1040, "{answer}");
+        let errors = &answer["details"]["errors"];
+        assert_eq!(errors[0]["field"], "path", "{answer}");
         assert!(
-            answer["errors"][0]["help"]
-                .as_str()
-                .unwrap()
-                .contains("backup_root"),
+            errors[0]["help"].as_str().unwrap().contains("backup_root"),
             "{answer}"
         );
     }
     // `..` leaving the root is refused by the context's file root.
-    let (_, answer) = db_post(address, "a", "jobs/define", job("up", "../escape"));
-    assert_eq!(json(&answer)["ok"], false, "{answer}");
+    let (status, answer) = db_post(address, "a", "jobs/define", job("up", "../escape"));
+    assert!(status >= 400, "{status}: {answer}");
     // So is a symbolic link inside the root pointing out of it.
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(outside.path(), root.join("link")).unwrap();
-        let (_, answer) = db_post(address, "a", "jobs/define", job("linked", "link/x"));
-        assert_eq!(json(&answer)["ok"], false, "{answer}");
+        let (status, answer) = db_post(address, "a", "jobs/define", job("linked", "link/x"));
+        assert!(status >= 400, "{status}: {answer}");
     }
     assert!(!outside.path().join("escape").exists());
-    let (_, _, jobs) = call(address, "GET", "/db/a/api/jobs", &[], "");
+    let (_, _, jobs) = call(address, "GET", "/db/a/api/v1/jobs", &[], "");
     for refused in ["\"abs\"", "\"up\"", "\"linked\""] {
         assert!(!jobs.contains(refused), "{refused} was not defined: {jobs}");
     }
@@ -3398,7 +3404,7 @@ fn backup_jobs_and_store_directories_stay_inside_the_backup_root() {
 
     // A store carrying a job that writes outside the root: the job is dropped at load, a job
     // inside the root is kept.
-    let (status, _, jobs) = call(address, "GET", "/db/carrier/api/jobs", &[], "");
+    let (status, _, jobs) = call(address, "GET", "/db/carrier/api/v1/jobs", &[], "");
     assert_eq!(status, 200, "{jobs}");
     assert!(!jobs.contains("\"evil\""), "{jobs}");
     assert!(jobs.contains("\"keep\""), "{jobs}");
@@ -4262,7 +4268,7 @@ fn names_made_before_the_new_rule_are_still_served_and_grantable() {
         let (status, _, body) = send(
             address,
             "POST",
-            &format!("/db/{name}/api/execute"),
+            &format!("/db/{name}/api/ui/execute"),
             &[("Content-Type", "application/json")],
             &bearer,
             &count,
@@ -5086,7 +5092,7 @@ fn a_server_killed_mid_writes_is_checked_at_the_next_start() {
                 };
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
                 let head = format!(
-                    "POST /db/acme/api/execute HTTP/1.1\r\nHost: {address}\r\nConnection: \
+                    "POST /db/acme/api/ui/execute HTTP/1.1\r\nHost: {address}\r\nConnection: \
                      close\r\nAuthorization: Bearer {token}\r\nContent-Type: \
                      application/json\r\nContent-Length: {}\r\n\r\n",
                     body.len()
@@ -5295,7 +5301,7 @@ fn a_damaged_database_is_in_maintenance_and_is_repaired_and_swapped() {
     let (_, _, answer) = call(
         info.address,
         "POST",
-        "/db/acme/api/execute",
+        "/db/acme/api/ui/execute",
         &[("Content-Type", "application/json")],
         &body,
     );
@@ -5534,7 +5540,7 @@ fn a_server_backup_restores_on_a_new_directory_and_serves_the_same_users_and_dat
     let (status, _, body) = send(
         address,
         "POST",
-        "/db/acme/api/execute",
+        "/db/acme/api/ui/execute",
         &[("Content-Type", "application/json")],
         &bearer,
         &script,
@@ -6103,7 +6109,7 @@ fn server_settings_apply_at_once_or_after_a_restart_over_http() {
     );
     // The upload limit: /api/info and the 413 of a larger upload.
     let (_, info) = get(address, "/api/info");
-    assert_eq!(json(&info)["uploadBytes"], 1024, "{info}");
+    assert_eq!(json(&info)["upload_bytes"], 1024, "{info}");
     let (status, _, refused) = call(
         address,
         "POST",
@@ -6223,7 +6229,7 @@ fn server_settings_apply_at_once_or_after_a_restart_over_http() {
     assert_eq!(view["restart_pending"], json!([]), "{view}");
     // Kept after the restart: the upload limit read from the file at start.
     let (_, info) = get(address, "/api/info");
-    assert_eq!(json(&info)["uploadBytes"], 1024, "{info}");
+    assert_eq!(json(&info)["upload_bytes"], 1024, "{info}");
     stop_quiet_server(server);
 }
 
@@ -6495,7 +6501,7 @@ fn config_commands_offline_and_through_a_server() {
     );
     assert!(err.contains("sent to its admin API"), "{err}");
     let (_, info) = get(address, "/api/info");
-    assert_eq!(json(&info)["uploadBytes"], 4096, "{info}");
+    assert_eq!(json(&info)["upload_bytes"], 4096, "{info}");
     let (code, out, _) = config(&["set", "limits.max_connections", "9", "--dir", r]);
     assert_eq!(code, 0);
     assert!(
