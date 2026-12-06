@@ -51,6 +51,7 @@ use crate::layout::ServerDir;
 use crate::loader::Loader;
 use crate::mcp_control::{McpUsage, ObservedRequest, ObservedSessions};
 use crate::mcp_guidance::ReadOnlyWhy;
+use crate::problem::{Problem, codes};
 use crate::registry::{DatabaseEntry, DbState};
 use crate::sessions::McpSessionFile;
 
@@ -528,14 +529,15 @@ pub(crate) fn buffer_body(
 ) -> Result<Option<Vec<u8>>, Response> {
     use std::io::Read;
     let too_large = || {
-        Response::json(
-            413,
-            &serde_json::json!({
-                "error": format!("the body is larger than {max} bytes"),
-                "help": "requests without credentials to an MCP endpoint are small; send a \
-                         token for larger ones",
-            }),
+        Problem::new(
+            codes::BODY_TOO_LARGE,
+            format!("the body is larger than {max} bytes"),
         )
+        .with_help(
+            "requests without credentials to an MCP endpoint are small; send a token for larger \
+             ones",
+        )
+        .response()
     };
     if request.method().as_str() != "POST" {
         return Ok(None);
@@ -547,10 +549,11 @@ pub(crate) fn buffer_body(
     match request.body().take(max as u64 + 1).read_to_end(&mut bytes) {
         Ok(_) if strict && bytes.len() > max => Err(too_large()),
         Ok(_) => Ok(Some(bytes)),
-        Err(err) => Err(Response::json(
-            400,
-            &serde_json::json!({ "error": format!("cannot read the body: {err}") }),
-        )),
+        Err(err) => Err(Problem::new(
+            codes::INVALID_REQUEST_BODY,
+            format!("cannot read the body: {err}"),
+        )
+        .response()),
     }
 }
 
@@ -624,27 +627,28 @@ pub(crate) fn session_quota(loader: &Loader) -> usize {
 
 /// The answer of an MCP endpoint while MCP is switched off (`mcp.toml` `enabled = false`).
 pub(crate) fn switched_off() -> Response {
-    Response::json(
-        503,
-        &serde_json::json!({
-            "error": "MCP is switched off on this server",
-            "help": crate::mcp_control::SWITCHED_OFF_HELP,
-        }),
+    Problem::new(
+        codes::MCP_SWITCHED_OFF,
+        "MCP is switched off on this server",
     )
+    .with_help(crate::mcp_control::SWITCHED_OFF_HELP)
+    .response()
 }
 
 /// The answer of `/db/<name>/mcp` for a name MCP does not offer (`mcp.toml` `exposed =
 /// false` on the name or its database).
 pub(crate) fn not_exposed(name: &str) -> Response {
-    Response::json(
-        404,
-        &serde_json::json!({
-            "error": format!("MCP is switched off for '{name}'"),
-            "help": "an admin offers it again in the web UI's MCP tab, with PUT \
-                     /api/admin/mcp/databases/<name> {\"exposed\": true}, or with \
-                     graphersal-server mcp db NAME on --dir DIR",
-        }),
+    Problem::new(
+        codes::MCP_NOT_OFFERED,
+        format!("MCP is switched off for '{name}'"),
     )
+    .with_help(
+        "an admin offers it again in the web UI's MCP tab, with PUT \
+         /api/v1/admin/mcp/databases/<name> {\"exposed\": true}, or with graphersal-server mcp \
+         db NAME on --dir DIR",
+    )
+    .with_detail_field("name", serde_json::json!(name))
+    .response()
 }
 
 #[cfg(test)]

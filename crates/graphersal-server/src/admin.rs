@@ -280,11 +280,10 @@ impl Registry {
     ) -> Result<DatabaseEntry, ServerError> {
         self.update_config(name, expected, |inner, config| {
             if !read_only && config.role == DatabaseRole::Base && inner.has_layers_over(name) {
-                return Err(ServerError::Refused {
-                    name: name.to_string(),
-                    message: "it is the base of layers and stays read-only while a layer names it"
-                        .to_string(),
-                });
+                return Err(ServerError::read_only(
+                    name,
+                    "it is the base of layers and stays read-only while a layer names it",
+                ));
             }
             config.read_only = read_only;
             Ok(())
@@ -312,12 +311,10 @@ impl Registry {
         self.update_config(name, expected, |inner, config| {
             if let Some(read_only) = change.read_only {
                 if !read_only && config.role == DatabaseRole::Base && inner.has_layers_over(name) {
-                    return Err(ServerError::Refused {
-                        name: name.to_string(),
-                        message: "it is the base of layers and stays read-only while a layer \
-                                  names it"
-                            .to_string(),
-                    });
+                    return Err(ServerError::read_only(
+                        name,
+                        "it is the base of layers and stays read-only while a layer names it",
+                    ));
                 }
                 config.read_only = read_only;
             }
@@ -329,10 +326,10 @@ impl Registry {
             }
             if let Some(durability) = change.durability {
                 if config.role == DatabaseRole::Base && !durability.is_default() {
-                    return Err(ServerError::Refused {
-                        name: name.to_string(),
-                        message: crate::settings::BASE_DURABILITY_TEXT.to_string(),
-                    });
+                    return Err(ServerError::read_only(
+                        name,
+                        crate::settings::BASE_DURABILITY_TEXT,
+                    ));
                 }
                 config.durability = durability;
             }
@@ -355,11 +352,8 @@ impl Registry {
     pub fn promote_to_base(&self, name: &str) -> Result<DatabaseEntry, ServerError> {
         let state = self.get(name)?.state;
         self.update_config(name, None, |_, config| {
-            if let Some(message) = promote_refusal(config, &state) {
-                return Err(ServerError::Refused {
-                    name: fold(name),
-                    message,
-                });
+            if let Some(refused) = promote_refusal(&fold(name), config, &state) {
+                return Err(refused);
             }
             config.role = DatabaseRole::Base;
             config.read_only = true;
@@ -560,10 +554,10 @@ impl Registry {
         let mut inner = self.write();
         let entry = inner.entries.get(&key).ok_or_else(|| not_found(name))?;
         if inner.pending.contains(&key) {
-            return Err(ServerError::Refused {
-                name: key,
-                message: "it is being replaced already; try again when that ends".to_string(),
-            });
+            return Err(ServerError::busy(
+                key,
+                "it is being replaced already; try again when that ends",
+            ));
         }
         if entry
             .config
@@ -618,10 +612,10 @@ impl Registry {
         let key = build.name.clone();
         let entry = inner.entries.get(&key).ok_or_else(|| not_found(&key))?;
         if entry.state.is_busy() {
-            return Err(ServerError::Refused {
-                name: key,
-                message: format!("it is {}; unload it first", entry.state.as_str()),
-            });
+            return Err(ServerError::busy(
+                key,
+                format!("it is {}; unload it first", entry.state.as_str()),
+            ));
         }
         if build.config.kind == DatabaseKind::Layer
             && let Some(problem) = build
@@ -723,15 +717,15 @@ impl Registry {
         };
         for entry in [&old, &new] {
             if entry.state.is_busy() {
-                return Err(refuse(
+                return Err(ServerError::busy(
                     &entry.name,
                     format!("it is {}; unload it first", entry.state.as_str()),
                 ));
             }
             if inner.pending.contains(&entry.name) {
-                return Err(refuse(
+                return Err(ServerError::busy(
                     &entry.name,
-                    "it is being built or replaced; try again when that ends".to_string(),
+                    "it is being built or replaced; try again when that ends",
                 ));
             }
             let plain = entry
@@ -833,10 +827,10 @@ impl Registry {
             message,
         };
         if entry.state.is_busy() {
-            return Err(refuse(format!(
-                "it is {}; unload it first",
-                entry.state.as_str()
-            )));
+            return Err(ServerError::busy(
+                key.clone(),
+                format!("it is {}; unload it first", entry.state.as_str()),
+            ));
         }
         let aliases: Vec<&str> = inner
             .aliases
@@ -974,27 +968,39 @@ fn refuse_broken_aliases(inner: &Inner) -> Result<(), ServerError> {
 }
 
 /// Why the database with `config` in `state` cannot become a base, or `None` when it can.
-pub(crate) fn promote_refusal(config: &DatabaseConfig, state: &DbState) -> Option<String> {
+/// (`name`: its name in the error: [`ServerError::Busy`] while it is loaded, else
+/// [`ServerError::Refused`].)
+pub(crate) fn promote_refusal(
+    name: &str,
+    config: &DatabaseConfig,
+    state: &DbState,
+) -> Option<ServerError> {
     if config.kind == DatabaseKind::Layer {
-        return Some(
+        return Some(ServerError::refused(
+            name,
             "a layer cannot become a base (its data lives over another base); export it \
-             materialized and import the file with role = base"
-                .to_string(),
-        );
+             materialized and import the file with role = base",
+        ));
     }
     if config.role == DatabaseRole::Base {
-        return Some("it is a base already".to_string());
+        return Some(ServerError::refused(name, "it is a base already"));
     }
     match state {
         DbState::Unloaded => None,
         DbState::Loading | DbState::Loaded | DbState::Maintenance { .. } => {
-            Some("it is loaded; unload it first".to_string())
+            Some(ServerError::busy(name, "it is loaded; unload it first"))
         }
-        DbState::NeedsModel { repo } => Some(format!(
-            "it needs the embedding model '{repo}'; add it first (a base is frozen, so no model \
-             can be added to it later)"
+        DbState::NeedsModel { repo } => Some(ServerError::refused(
+            name,
+            format!(
+                "it needs the embedding model '{repo}'; add it first (a base is frozen, so no \
+                 model can be added to it later)"
+            ),
         )),
-        DbState::Failed { reason } => Some(format!("it is failed ({reason})")),
+        DbState::Failed { reason } => Some(ServerError::refused(
+            name,
+            format!("it is failed ({reason})"),
+        )),
     }
 }
 
@@ -1286,7 +1292,7 @@ mod tests {
         fs::create_dir(layer.store_dir()).unwrap();
         registry.commit(layer).unwrap();
         let err = registry.set_read_only("base", false).unwrap_err();
-        assert!(matches!(err, ServerError::Refused { .. }), "{err}");
+        assert!(matches!(err, ServerError::ReadOnly { .. }), "{err}");
         assert!(err.to_string().contains("base of layers"), "{err}");
         assert!(registry.get("base").unwrap().config.unwrap().read_only);
         // Turning it on stays allowed.

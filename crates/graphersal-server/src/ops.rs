@@ -773,11 +773,10 @@ impl Admin {
                 .as_ref()
                 .is_some_and(|config| config.role == DatabaseRole::Base)
         {
-            return Err(ServerError::Refused {
-                name: entry.name,
-                message: "a base database is always served read-only (layers are made over it)"
-                    .to_string(),
-            });
+            return Err(ServerError::read_only(
+                entry.name,
+                "a base database is always served read-only (layers are made over it)",
+            ));
         }
         self.registry
             .set_read_only_expecting(name, read_only, self.expected())
@@ -800,11 +799,8 @@ impl Admin {
                 reason: entry.state.to_string(),
             });
         };
-        if let Some(message) = crate::admin::promote_refusal(&config, &entry.state) {
-            return Err(ServerError::Refused {
-                name: entry.name,
-                message,
-            });
+        if let Some(refused) = crate::admin::promote_refusal(&entry.name, &config, &entry.state) {
+            return Err(refused);
         }
         let promote = || {
             // The Store must be a plain one (a hand-edited `database.toml` could say otherwise).

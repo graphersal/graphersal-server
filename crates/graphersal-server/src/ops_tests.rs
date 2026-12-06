@@ -294,7 +294,7 @@ fn delete_of_a_loaded_database_is_refused() {
     let (loader, admin) = online(&dir);
     assert_eq!(load(&loader, "acme"), DbState::Loaded);
     let err = admin.delete("acme").unwrap_err();
-    assert!(matches!(err, ServerError::Refused { .. }), "{err}");
+    assert!(matches!(err, ServerError::Busy { .. }), "{err}");
     assert!(err.to_string().contains("unload it first"), "{err}");
     assert!(dir.databases().join("acme").is_dir());
     assert!(admin.unload("acme").unwrap());
@@ -484,7 +484,7 @@ fn every_admin_action_over_http() {
     ] {
         let (status, answer) = post_create(address, body.clone());
         assert_eq!(status, expected, "{body}: {answer}");
-        assert!(answer["error"].is_string(), "{answer}");
+        assert!(answer["detail"].is_string(), "{answer}");
     }
     assert!(!dir.databases().join("x").exists());
 
@@ -558,7 +558,7 @@ fn every_admin_action_over_http() {
     assert_eq!(status, 409, "{answer}");
     let help = answer["help"].as_str().unwrap_or_default();
     assert!(
-        help.contains("/api/admin/databases/acme/unload"),
+        help.contains("/api/v1/admin/databases/acme/unload"),
         "{answer}"
     );
 

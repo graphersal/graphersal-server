@@ -736,7 +736,7 @@ fn request_bodies_are_drained_or_ignored_without_harm() {
         "{head}"
     );
     assert!(
-        body["error"].as_str().unwrap().contains("67108864"),
+        body["detail"].as_str().unwrap().contains("67108864"),
         "{body}"
     );
     assert_eq!(get(address, "/healthz").0, 200);
@@ -798,7 +798,7 @@ fn assert_upload_refused(status: u16, head: &str, body: &serde_json::Value) {
         "{head}"
     );
     assert!(
-        body["error"].as_str().unwrap().contains("1048576"),
+        body["detail"].as_str().unwrap().contains("1048576"),
         "{body}"
     );
     assert!(
@@ -892,7 +892,7 @@ fn a_chunked_upload_growing_over_the_limit_gets_413_and_eof() {
         "{head}"
     );
     assert!(
-        body["error"].as_str().unwrap().contains("1048576"),
+        body["detail"].as_str().unwrap().contains("1048576"),
         "{body}"
     );
     writer.join().unwrap();
@@ -1141,12 +1141,16 @@ fn databases_are_served_under_their_names_and_aliases() {
     let (status, _, body) = call(address, "GET", "/db/c/api/info", &[], "");
     assert_eq!(status, 409, "{body}");
     let refused = json(&body);
-    assert_eq!(refused["error"], "database 'c' is not loaded");
-    assert_eq!(refused["help"], "load it: POST /api/admin/databases/c/load");
-    assert_eq!(refused["state"], "unloaded");
+    assert_eq!(refused["detail"], "database 'c' is not loaded");
+    assert_eq!(
+        refused["help"],
+        "load it: POST /api/v1/admin/databases/c/load"
+    );
+    assert_eq!(refused["details"]["state"], "unloaded");
+    assert_eq!(refused["code"], 7503);
     let (status, _, body) = call(address, "GET", "/db/none/api/info", &[], "");
     assert_eq!(status, 404, "{body}");
-    assert_eq!(json(&body)["error"], "no database or alias 'none'");
+    assert_eq!(json(&body)["detail"], "no database or alias 'none'");
 
     // `/db/a` redirects to `/db/a/`.
     let (status, head, _) = call(address, "GET", "/db/a?x=1", &[], "");
@@ -4272,7 +4276,7 @@ fn names_made_before_the_new_rule_are_still_served_and_grantable() {
     );
     assert_eq!(status, 400, "{answer}");
     assert!(
-        answer["error"].as_str().unwrap().contains("ends with"),
+        answer["detail"].as_str().unwrap().contains("ends with"),
         "{answer}"
     );
     running.stop().unwrap();
@@ -6031,17 +6035,23 @@ fn server_settings_apply_at_once_or_after_a_restart_over_http() {
     let old_cookie = before.split(';').next().unwrap().to_string();
 
     // The `now` keys apply at once, without a restart.
-    let (status, changed) = admin_json(
+    let (status, _, changed) = call(
         address,
         "PUT",
-        "config",
-        json!({"set": {
+        "/api/admin/config",
+        &[
+            ("Content-Type", "application/json"),
+            ("If-Match", &format!("\"{revision}\"")),
+        ],
+        &json!({"set": {
             "limits.upload_bytes": 1024,
             "sessions.lifetime_secs": 1,
             "http.public_scheme": "https",
             "limits.memory_limit": 1_099_511_627_776u64,
-        }, "revision": revision}),
+        }})
+        .to_string(),
     );
+    let changed = json(&changed);
     assert_eq!(status, 200, "{changed}");
     let mut applied: Vec<&str> = changed["applied"]
         .as_array()
@@ -6101,15 +6111,15 @@ fn server_settings_apply_at_once_or_after_a_restart_over_http() {
     std::thread::sleep(Duration::from_millis(2100));
     assert_eq!(browser_principal(address, &old_cookie), Err(401));
 
-    // A stale revision is refused; nothing changes.
+    // A stale revision is refused; nothing changes. The body field `revision` is gone.
     let (status, stale) = admin_json(
         address,
         "PUT",
         "config",
         json!({"set": {"limits.upload_bytes": 5}, "revision": revision}),
     );
-    assert_eq!(status, 409, "{stale}");
-    assert!(stale["revision"].is_string(), "{stale}");
+    assert_eq!(status, 400, "{stale}");
+    assert_eq!(stale["code"], 4, "{stale}");
     let (status, _, body) = call(
         address,
         "PUT",
@@ -6120,7 +6130,8 @@ fn server_settings_apply_at_once_or_after_a_restart_over_http() {
         ],
         &json!({"set": {"limits.upload_bytes": 5}}).to_string(),
     );
-    assert_eq!(status, 409, "{body}");
+    assert_eq!(status, 412, "{body}");
+    assert!(json(&body)["details"]["revision"].is_string(), "{body}");
     assert!(
         std::fs::read_to_string(dir.config_path())
             .unwrap()
@@ -6136,7 +6147,7 @@ fn server_settings_apply_at_once_or_after_a_restart_over_http() {
         let (status, refused) = admin_json(address, "PUT", "config", json!({ "set": set }));
         assert_eq!(status, 400, "{refused}");
         assert!(
-            refused["error"].as_str().unwrap().contains(needle),
+            refused["detail"].as_str().unwrap().contains(needle),
             "{refused}"
         );
     }

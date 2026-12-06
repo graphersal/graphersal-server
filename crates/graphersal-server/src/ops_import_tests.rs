@@ -738,7 +738,7 @@ fn uploads_over_the_limit_are_refused_with_413() {
     );
     assert_eq!(status, 413, "{answer}");
     assert!(
-        answer["error"].as_str().unwrap().contains("1048576"),
+        answer["detail"].as_str().unwrap().contains("1048576"),
         "{answer}"
     );
     // Declared absurdly large: answered without reading anything.
@@ -784,7 +784,7 @@ fn an_import_on_a_taken_name_answers_the_help_by_upload_and_by_path() {
     modern_snapshot(&file);
     let running = start(&dir);
     let address = running.address();
-    let help = "choose another name: GET /api/admin/databases lists the taken names (databases \
+    let help = "choose another name: GET /api/v1/admin/databases lists the taken names (databases \
                 and aliases share one namespace, case-insensitive)";
 
     let bytes = fs::read(&file).unwrap();
@@ -1015,7 +1015,7 @@ fn import_route(admin: &Admin, body: Value) -> Value {
     .with_header("Content-Type", "application/json")
     .with_body_length(Some(length));
     let response = crate::admin_api::route(admin, &Method::Post, "import", &mut request)
-        .unwrap_or_else(|err| panic!("{}", err.message()));
+        .unwrap_or_else(|err| panic!("{}", err.detail()));
     let answer: Value = serde_json::from_slice(response.body()).unwrap();
     assert_eq!(response.status(), 201, "{answer}");
     answer
@@ -1114,7 +1114,7 @@ fn uploads_under_v1_are_held_to_the_upload_limit() {
     );
     assert_eq!(status, 413, "{answer}");
     assert!(
-        answer["error"].as_str().unwrap().contains("1048576"),
+        answer["detail"].as_str().unwrap().contains("1048576"),
         "{answer}"
     );
     // The upload's refusal (its help names the upload limit), not the 64 MiB cap's.

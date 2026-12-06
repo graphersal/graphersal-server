@@ -2870,6 +2870,7 @@ mod tests {
             status: 409,
             message: "database 'a' is loaded".to_string(),
             help: Some("unload it first".to_string()),
+            code: Some(7507),
         };
         let text = error_text(&err);
         assert!(text.starts_with("Error: "), "{text}");

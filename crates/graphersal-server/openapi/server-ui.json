@@ -723,9 +723,9 @@
       "BadRequest": {
         "description": "An invalid name, body, query or schema.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -740,9 +740,9 @@
           }
         },
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Unauthorized"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -750,9 +750,9 @@
       "BadCredentials": {
         "description": "A token nobody holds, or an ended session cookie (cleared with the answer). Never answered as anonymous.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Unauthorized"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -760,9 +760,9 @@
       "AdminNotFound": {
         "description": "No such database, alias, user, model or backup; or the caller is logged in without the admin role (the admin API does not exist for it).",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -770,9 +770,9 @@
       "NotAllowed": {
         "description": "The method is not allowed on this path.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -780,9 +780,9 @@
       "TooLarge": {
         "description": "The body is larger than allowed.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -790,9 +790,9 @@
       "HostRefused": {
         "description": "A `Host` the server does not answer to, or an `Origin` of another site.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -800,9 +800,9 @@
       "Failure": {
         "description": "A Store or file operation failed.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -817,46 +817,15 @@
           }
         },
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
       }
     },
     "schemas": {
-      "Error": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "type": "string",
-            "description": "What went wrong, in one sentence."
-          },
-          "help": {
-            "type": "string",
-            "description": "What to do."
-          }
-        },
-        "required": [
-          "error"
-        ]
-      },
-      "Unauthorized": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "type": "string"
-          },
-          "login": {
-            "type": "string",
-            "description": "The login page (`/`)."
-          }
-        },
-        "required": [
-          "error"
-        ]
-      },
       "Principal": {
         "type": "object",
         "properties": {
@@ -1187,6 +1156,63 @@
             }
           }
         }
+      },
+      "Problem": {
+        "type": "object",
+        "description": "An error answer: a problem document of RFC 9457 (`application/problem+json`). The codes, their status and title: the book's page `book/src/reference/errors.md` (published at https://server.graphersal.dev/docs/reference/errors.html, the `type` URIs).",
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri",
+            "description": "The error code's documentation: the errors page with the code as its anchor (`...errors.html#7501`)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Stable per code."
+          },
+          "status": {
+            "type": "integer",
+            "description": "The HTTP status (the code's)."
+          },
+          "detail": {
+            "type": "string",
+            "description": "What happened this time, in one sentence."
+          },
+          "instance": {
+            "type": "string",
+            "description": "Not sent by the server's own errors."
+          },
+          "code": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9999,
+            "description": "The error code (shared meanings use the engine's numbers; the server's own lie in x500-x999 and 9500-9999)."
+          },
+          "retryable": {
+            "type": "boolean",
+            "description": "Whether the same request can succeed later; a retryable `503` also sends `Retry-After: 1`."
+          },
+          "help": {
+            "type": "string",
+            "description": "What to do."
+          },
+          "details": {
+            "type": "object",
+            "description": "Data of the code: `revision` (5009), `state` and `name` (a database not loaded), `login` (401), `parameter` (0011), `field` (0004), `served_at` (0009), `name`."
+          },
+          "login": {
+            "type": "string",
+            "description": "A `401` only: the login page (`/`), also in `details.login`. Kept for the engine's playground until the next engine minor; read `details.login`."
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "code",
+          "retryable"
+        ]
       }
     }
   }

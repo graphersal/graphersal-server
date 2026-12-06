@@ -162,8 +162,9 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `ServerDir::remove_stale_temps` (root, `sessions/`, `models/`, `databases/*/`, `backups/*/`;
   called by `Registry::scan`, i.e. with the server lock held)), `revision` (B-CONCUR:
   optimistic concurrency: `of(text)` = 16 hex of SHA-256 of the file text; `check(expected,
-  current, what)` -> `ServerError::Conflict {what, revision}` = 409 with help `CONFLICT_HELP`
-  "changed by someone else: reload" and `revision` in the answer (`admin_api::error_answer`);
+  current, what)` -> `ServerError::Conflict {what, revision}` = 412 (code 5009) with help
+  `CONFLICT_HELP` "changed by someone else: reload" and `details.revision` (0.5.0: the base
+  revision comes ONLY from `If-Match`; a body field `revision` is an unknown field, 400/0004);
   objects: users+grants (`AccessFile::revision`, checked in `Access::change` via
   `Access::edit(actor, expected)` = `AccessEdit`), aliases (`registry::aliases_revision`,
   `check_aliases` in `alias_set_with`/`alias_rename_with`/`alias_remove_with`), a database's
@@ -273,9 +274,10 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `api.info.host`, `databases.js` `hostInfo`, never fetch it themselves),
   `mounts` (`/db/<name>/<rest>`:
   `registry.resolve` on EVERY request (alias flips at once), unknown -> 404 JSON, `/db/x` ->
-  308 `/db/x/` (query kept), no context -> 409 `{"error": "database 'x' is not loaded", "help":
-  "load it: POST /api/admin/databases/x/load", "state"}` (the text names loading / failed
-  (reason) / needs-model; loading adds `Retry-After: 1`), else `forward`: prefix stripped,
+  308 `/db/x/` (query kept), no context -> problem document `mounts::not_loaded` (409 code 7503
+  "database 'x' is not loaded", help "load it: POST /api/v1/admin/databases/x/load",
+  `details.state`/`name`; failed 7504, needs-model 7505; LOADING is 503 code 7002 with
+  `Retry-After: 1`), else `forward`: prefix stripped,
   client `X-Graphersal-Graph` dropped and set to the REAL name, `Server::handle`; the resolver
   `Databases` takes `loader.context(header)` and the request holds that `Arc` only for its
   duration; `DatabaseInfo` hooks add `database` (real name), `home: "/"` (the playground's link back to the server UI;
@@ -294,8 +296,8 @@ cited from tracked files). When this file disagrees with the code, the code wins
   .../<name>/clone|load|unload|promote`, `PUT .../<name>/read-only|auto-load`, `GET|PUT .../<name>/settings` (B7, `admin_api_settings.rs`), `GET aliases`, `PUT|DELETE
   aliases/<alias>`, `POST aliases/<alias>/rename {"name"}` (`Admin::alias_rename`: `Registry::alias_rename`
   rewrites `aliases.toml` and, under the registry's write lock, calls `Mcp::rename_selection` so
-  open `/mcp` sessions move to the new name with one note; answer `mcp_sessions_moved`); JSON bodies `deny_unknown_fields`; core errors -> `{"error","help"?}` via
-  `status_of` (400 invalid name/input, 404, 409 rule refusals, 500); the route table is in its
+  open `/mcp` sessions move to the new name with one note; answer `mcp_sessions_moved`); JSON bodies `deny_unknown_fields`; core errors -> problem documents via
+  `ServerError::problem()` (`crate::problem`; `admin_api::error_answer` sets a better help); the route table is in its
   module docs and `book/src/reference/admin_api.md` (the web UI's contract, `ui/admin-api.js`: keep them in sync);
   the run administration (V25, graphersal-serve 0.7.1 #32): `GET runs` (every loaded
   database), `GET databases/<name>/runs` (`loaded`), `POST databases/<name>/runs/cancel {"id"}`
@@ -1170,10 +1172,33 @@ mdbook build book                            # the book (book/CLAUDE.md); must b
   `router_access_tests.rs` `no_camel_case_key_in_any_public_answer` (walks every admin GET; add
   a new GET route there), `openapi_tests.rs` `server_descriptions_use_snake_case`. The console
   reads a 0.4 server's answers through `console::remote_json`.
+- Errors (0.5.0, RFC 9457): every error the SERVER makes is a problem document
+  (`application/problem+json`: `type` = `problem::ERRORS_PAGE#<code>`, stable `title`, `status`,
+  `detail`, `code`, `retryable`, `help`?, `details`?; no `instance`) built from THE code table
+  `src/problem.rs` (`codes::*`, a local copy of the engine's `Problem`/`ProblemCode` shape: the
+  "pin" task swaps in the engine's type). Shared meanings use the engine's numbers (general
+  0001-0012, 1000, 2000/2005/2006, 4000, 5009, 6006/6008, 7000/7002/7003/7004); the server's own
+  codes lie in x500-x999 and 9500-9999; every group's x000 is its generic code; a code never
+  changes meaning or status. Routes return `Result<Response, Problem>` (`From<HttpError>`
+  classifies the engine helpers' errors, `From<ServerError>` = `ServerError::problem()`, which
+  maps EVERY variant; `body_problem` gives an unknown field 0004 + `details.field`,
+  `query_problem` 0011 + `details.parameter`). `ServerError::Busy` (7507: loaded, loading,
+  being replaced: "unload it first") and `ServerError::ReadOnly` (7003: read-only flag or a base)
+  are split from the generic `Refused` (9501). Help texts name `/api/v1/admin/...` (the console's
+  `console::help` maps both prefixes). A new code: add it to `codes`, a row with its
+  `<a id="NNNN"></a>` anchor in `book/src/reference/errors.md` (generated from the table's doc
+  comments; `problem::tests::every_code_has_its_anchor_in_the_book` and
+  `scripts/check-book-links.py` check it). Probes keep `{status}`; answers forwarded from a
+  mount (`/db/<name>/...`) are the engine's and pass unchanged (the resolver race in
+  `mounts::Databases` is still the engine's `{error}` until the pin, H2). The console reads
+  `detail`/`help`/`code` with a fallback to an older server's `error` (`problem::read_answer`).
+  Tests: `problem::tests`, `router_access_tests.rs` `every_error_answer_is_a_problem_document`
+  (table-driven; add a new error site there), `a_loading_database_is_503_with_retry_after`,
+  `a_stale_if_match_is_412_with_the_current_revision`, `an_unknown_body_field_has_its_code`.
 - Tokens and session ids: only hashes at rest, never logged (`Secret`'s `Debug` is redacted;
   audit events show `token_last4` only).
 - Access is enforced by the router (B3, module docs of `router.rs`): authentication right after
-  the Host check (wrong credentials `401 {"error","login":"/"}` + `WWW-Authenticate: Bearer`,
+  the Host check (wrong credentials `401` problem 2502/2503, none 2501, with `details.login: "/"` AND a top-level `login` (until the engine pin) + `WWW-Authenticate: Bearer`,
   a refused cookie cleared; never downgraded to anonymous), identity set on the request;
   `/api/admin/...` (Runs included) admin only (anonymous 401, other users 404 "unknown
   endpoint"), the admin core audits with `Access::audit_as(principal)`; `/db/<name>/...` by

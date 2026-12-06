@@ -5,11 +5,11 @@
 //! | Method | Path | Body | Answer |
 //! |---|---|---|---|
 //! | GET | `mcp` | | `200` the MCP state (below; + `ETag`) |
-//! | PUT | `mcp` | `{"enabled"?: bool, "expose_new"?: bool, "revision"?}` (at least one) | `200` the MCP state |
-//! | PUT | `mcp/databases/<name>` | `{"exposed"?: bool, "read_only"?: bool, "revision"?}` | `200` the MCP state + `"changed": {"name", "exposed", "read_only"}` |
+//! | PUT | `mcp` | `{"enabled"?: bool, "expose_new"?: bool}` (at least one) | `200` the MCP state |
+//! | PUT | `mcp/databases/<name>` | `{"exposed"?: bool, "read_only"?: bool}` | `200` the MCP state + `"changed": {"name", "exposed", "read_only"}` |
 //! | GET | `mcp/builtin` | | `200` the built-in texts a profile starts from ([`crate::mcp_profiles::builtin`]) |
 //! | GET | `mcp/profile` | | `200` the profile view of the server default profile (below; + `ETag`) |
-//! | PUT | `mcp/profile` | `{"profile": {...}, "revision"?}` | `200` the profile view + `"changed": true` |
+//! | PUT | `mcp/profile` | `{"profile": {...}}` | `200` the profile view + `"changed": true` |
 //! | DELETE | `mcp/profile` | (`If-Match`) | `200` the profile view + `"changed": true` |
 //! | GET, PUT, DELETE | `mcp/databases/<name>/profile` | as for `mcp/profile` | the profile view of the name |
 //! | POST | `mcp/preview` | `{"profile"?: {...} \| null, "name"?, "endpoint"?: "database" \| "server", "level"?: "read" \| "write"}` | `200` what an agent sees (below) |
@@ -22,8 +22,8 @@
 //! read-only flag, MCP read-only), `loaded`, `saved_queries` (`[{name, folder, description,
 //! writes}]` of a loaded database, else null), `warnings` (writing tools a reader never gets,
 //! `saved_query_tools` on `/mcp`), `revision` (of `mcp.toml`, shared with the switches). A
-//! refused profile is `400 {"error": "the MCP profile is not valid: <graphersal-mcp's
-//! message>", "help"}`. The preview runs graphersal-mcp's own `initialize`, `tools/list` and
+//! refused profile is `400` (code 1505, "the MCP profile is not valid: <graphersal-mcp's
+//! message>", with help). The preview runs graphersal-mcp's own `initialize`, `tools/list` and
 //! `resources/list` for the profile (absent: the name's effective one; null: built-in) on the
 //! database's context when it is loaded (else an empty graph), at `level` (default `write`;
 //! a read-only database is read for everyone) or for `/mcp` (`endpoint` `server`, the default
@@ -57,10 +57,12 @@
 //!
 //! Errors: `400` (a body without `exposed` or `read_only`; a `PUT mcp` without `enabled` or
 //! `expose_new`; a profile graphersal-mcp refuses), `404` (no such database or alias),
-//! `409` (a stale revision, with the current `revision`), `500` (`mcp.toml` cannot be read or
+//! `412` (a stale `If-Match`, `details.revision`), `500` (`mcp.toml` cannot be read or
 //! written).
 
-use graphersal_serve::{HttpError, Method, Request, Response};
+use graphersal_serve::{Method, Request, Response};
+
+use crate::problem::{Problem, codes};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -79,8 +81,6 @@ struct SwitchBody {
     enabled: Option<bool>,
     #[serde(default)]
     expose_new: Option<bool>,
-    #[serde(default)]
-    revision: Option<String>,
 }
 
 /// `PUT mcp/databases/<name>`.
@@ -91,8 +91,6 @@ struct NameBody {
     exposed: Option<bool>,
     #[serde(default)]
     read_only: Option<bool>,
-    #[serde(default)]
-    revision: Option<String>,
 }
 
 /// `PUT mcp/profile`, `PUT mcp/databases/<name>/profile`.
@@ -100,19 +98,16 @@ struct NameBody {
 #[serde(deny_unknown_fields)]
 struct ProfileBody {
     profile: Value,
-    #[serde(default)]
-    revision: Option<String>,
 }
 
 /// The `400` of a profile graphersal-mcp refuses (its message names the key).
 fn invalid_profile(message: &str) -> Response {
-    Response::json(
-        400,
-        &json!({
-            "error": format!("the MCP profile is not valid: {message}"),
-            "help": crate::mcp_profiles::PROFILE_HELP,
-        }),
+    Problem::new(
+        codes::INVALID_MCP_PROFILE,
+        format!("the MCP profile is not valid: {message}"),
     )
+    .with_help(crate::mcp_profiles::PROFILE_HELP)
+    .response()
 }
 
 /// What the name `key` is: `database`, `alias` (with its database) or `missing` (only
@@ -209,7 +204,11 @@ fn profile_view(admin: &Admin, name: Option<&str>) -> Result<Value, ServerError>
 /// `POST mcp/preview` (module docs): `Ok(Ok(answer))`, `Ok(Err(400))` for a bad body or
 /// profile.
 fn preview(admin: &Admin, body: &Value) -> Result<Result<Value, Response>, ServerError> {
-    let bad = |message: String| Ok(Err(Response::json(400, &json!({"error": message}))));
+    let bad = |message: String| {
+        Ok(Err(
+            Problem::new(codes::INVALID_REQUEST_BODY, message).response()
+        ))
+    };
     let Some(fields) = body.as_object() else {
         return bad(
             "the body is a JSON object: {\"profile\"?, \"name\"?, \"endpoint\"?, \"level\"?}"
@@ -220,9 +219,12 @@ fn preview(admin: &Admin, body: &Value) -> Result<Result<Value, Response>, Serve
         .keys()
         .find(|k| !matches!(k.as_str(), "profile" | "name" | "endpoint" | "level"))
     {
-        return bad(format!(
-            "unknown field {key:?}: the body takes profile, name, endpoint and level"
-        ));
+        return Ok(Err(Problem::new(
+            codes::UNKNOWN_FIELD,
+            format!("unknown field {key:?}: the body takes profile, name, endpoint and level"),
+        )
+        .with_detail_field("field", Value::String(key.clone()))
+        .response()));
     }
     let name = match fields.get("name") {
         None | Some(Value::Null) => None,
@@ -457,8 +459,8 @@ pub(super) fn route(
     method: &Method,
     segments: &[&str],
     request: &mut Request<'_>,
-    expecting: &dyn Fn(Option<String>) -> Admin,
-) -> Option<Result<Response, HttpError>> {
+    expecting: &dyn Fn() -> Admin,
+) -> Option<Result<Response, Problem>> {
     let read = matches!(method, Method::Get | Method::Head);
     let decoded: Vec<String> = match segments
         .iter()
@@ -466,7 +468,12 @@ pub(super) fn route(
         .collect::<Option<Vec<String>>>()
     {
         Some(decoded) => decoded,
-        None => return Some(Err(HttpError::bad_request("a broken %-escape in the path"))),
+        None => {
+            return Some(Err(Problem::new(
+                codes::INVALID_REQUEST,
+                "a broken %-escape in the path",
+            )));
+        }
     };
     let parts: Vec<&str> = decoded.iter().map(String::as_str).collect();
     let answer: Result<Response, ServerError> = match (method, parts.as_slice()) {
@@ -477,12 +484,13 @@ pub(super) fn route(
                 Err(err) => return Some(Err(err)),
             };
             if body.enabled.is_none() && body.expose_new.is_none() {
-                return Some(Err(HttpError::bad_request(
+                return Some(Err(Problem::new(
+                    codes::INVALID_REQUEST_BODY,
                     "send \"enabled\" and/or \"expose_new\" (true or false)",
                 )));
             }
             // Both in one request: the second change is based on the first one's result.
-            let mut expected = expecting(body.revision);
+            let mut expected = expecting();
             let mut changed = Ok(());
             if let Some(on) = body.expose_new {
                 changed = expected.mcp_set_expose_new(on).map(|settings| {
@@ -500,11 +508,12 @@ pub(super) fn route(
                 Err(err) => return Some(Err(err)),
             };
             if body.exposed.is_none() && body.read_only.is_none() {
-                return Some(Err(HttpError::bad_request(
+                return Some(Err(Problem::new(
+                    codes::INVALID_REQUEST_BODY,
                     "send \"exposed\" and/or \"read_only\" (true or false)",
                 )));
             }
-            expecting(body.revision)
+            expecting()
                 .mcp_set_name(name, body.exposed, body.read_only)
                 .and_then(|(name, value, _)| {
                     let mut out = state(admin)?;
@@ -526,9 +535,14 @@ pub(super) fn route(
             let name = match parts.as_slice() {
                 ["mcp", "databases", name, "profile"] if !name.is_empty() => Some(*name),
                 ["mcp", "profile"] => None,
-                _ => return Some(Err(HttpError::bad_request("the path names no database"))),
+                _ => {
+                    return Some(Err(Problem::new(
+                        codes::INVALID_REQUEST,
+                        "the path names no database",
+                    )));
+                }
             };
-            let (profile, revision) = if method == &Method::Put {
+            let profile = if method == &Method::Put {
                 let body: ProfileBody = match body_of(request) {
                     Ok(body) => body,
                     Err(err) => return Some(Err(err)),
@@ -536,11 +550,11 @@ pub(super) fn route(
                 if let Err(message) = crate::mcp_profiles::check(body.profile.clone()) {
                     return Some(Ok(invalid_profile(&message)));
                 }
-                (Some(body.profile), body.revision)
+                Some(body.profile)
             } else {
-                (None, None)
+                None
             };
-            expecting(revision)
+            expecting()
                 .mcp_profile_set(name, profile)
                 .and_then(|(name, _)| {
                     let mut out = profile_view(admin, name.as_deref())?;
@@ -551,7 +565,7 @@ pub(super) fn route(
         (Method::Post, ["mcp", "preview"]) => {
             let body = match request.json_body() {
                 Ok(body) => body,
-                Err(err) => return Some(Err(err)),
+                Err(err) => return Some(Err(err.into())),
             };
             match preview(admin, &body) {
                 Ok(Ok(value)) => Ok(Response::json(200, &value)),
@@ -563,18 +577,21 @@ pub(super) fn route(
         | (_, ["mcp", "databases", _])
         | (_, ["mcp", "builtin" | "profile" | "preview"])
         | (_, ["mcp", "databases", _, "profile"]) => {
-            return Some(Err(HttpError::new(
-                405,
+            return Some(Err(Problem::new(
+                codes::METHOD_NOT_ALLOWED,
                 format!(
-                    "method {method} is not allowed on /api/admin/{}",
+                    "method {method} is not allowed on /api/v1/admin/{}",
                     segments.join("/")
                 ),
             )));
         }
         (_, ["mcp", ..]) => {
-            return Some(Err(HttpError::new(
-                404,
-                format!("unknown admin endpoint /api/admin/{}", segments.join("/")),
+            return Some(Err(Problem::new(
+                codes::UNKNOWN_ENDPOINT,
+                format!(
+                    "unknown admin endpoint /api/v1/admin/{}",
+                    segments.join("/")
+                ),
             )));
         }
         _ => return None,
@@ -582,7 +599,7 @@ pub(super) fn route(
     Some(Ok(answer.unwrap_or_else(|err| {
         let help = match &err {
             ServerError::NotFound { .. } => Some(
-                "GET /api/admin/mcp lists the databases and aliases with their MCP settings"
+                "GET /api/v1/admin/mcp lists the databases and aliases with their MCP settings"
                     .to_string(),
             ),
             _ => None,

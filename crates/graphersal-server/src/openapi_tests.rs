@@ -147,21 +147,58 @@ fn the_server_description_is_a_valid_openapi_document() {
         text.contains("/mcp") && text.contains("/db/<name>/mcp"),
         "{text}"
     );
-    // Errors are {error, help}; a stale revision answers the current one.
-    assert!(spec["components"]["schemas"]["Error"]["properties"]["help"].is_object());
-    assert!(spec["components"]["schemas"]["Conflict"]["properties"]["revision"].is_object());
-    // Every change that takes a revision says so: If-Match and a 409.
+    // Errors are problem documents; a stale revision is a 412 naming the current one.
+    let problem = &spec["components"]["schemas"]["Problem"];
+    for key in [
+        "type",
+        "title",
+        "status",
+        "detail",
+        "code",
+        "retryable",
+        "help",
+        "details",
+    ] {
+        assert!(problem["properties"][key].is_object(), "Problem.{key}");
+    }
+    for name in ["Error", "Conflict", "Unauthorized"] {
+        assert!(
+            spec["components"]["schemas"].get(name).is_none(),
+            "the old error schema {name} is gone"
+        );
+    }
+    let mismatch = &spec["components"]["responses"]["RevisionMismatch"];
+    assert!(
+        mismatch["description"]
+            .as_str()
+            .unwrap()
+            .contains("details.revision")
+    );
+    assert!(mismatch["content"]["application/problem+json"].is_object());
+    // Every error response is application/problem+json.
+    for (name, response) in spec["components"]["responses"].as_object().unwrap() {
+        assert!(
+            response["content"]["application/problem+json"].is_object()
+                && response["content"].get("application/json").is_none(),
+            "responses.{name}: problem+json"
+        );
+    }
+    // Revisions only through If-Match: no body takes `revision`; every change that checks a
+    // revision says so: If-Match and a 412.
     for (method, path, operation) in operations(&spec) {
         let body_has_revision =
             operation["requestBody"]["content"]["application/json"]["schema"]["properties"]
                 .get("revision")
                 .is_some();
-        if body_has_revision {
+        assert!(!body_has_revision, "{method} {path}: a body field revision");
+        if operation["responses"].get("412").is_some() {
             let params = operation["parameters"].to_string();
             assert!(params.contains("IfMatch"), "{method} {path}: If-Match");
+        }
+        if operation["parameters"].to_string().contains("IfMatch") {
             assert!(
-                operation["responses"]["409"].is_object(),
-                "{method} {path}: 409"
+                operation["responses"]["412"].is_object(),
+                "{method} {path}: 412"
             );
         }
         let access = operation["x-graphersal-access"]

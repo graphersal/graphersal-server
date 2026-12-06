@@ -119,7 +119,7 @@ impl Admin {
                 name: format!("{IMPORTS_DIR}/{name}"),
                 message: format!(
                     "{problem}: an inbox name is one file or directory name in {IMPORTS_DIR}/ \
-                     (GET /api/admin/imports lists them)"
+                     (GET /api/v1/admin/imports lists them)"
                 ),
             });
         }

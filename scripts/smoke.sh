@@ -359,7 +359,7 @@ STEP="server settings: a live key applies at once, a restart key is pending"
 req GET /api/admin/config
 expect_status 200
 REV=$(jget revision)
-jreq PUT /api/admin/config "{\"set\": {\"limits.upload_bytes\": 3221225472, \"limits.max_connections\": 300}, \"revision\": \"$REV\"}"
+jreq PUT /api/admin/config '{"set": {"limits.upload_bytes": 3221225472, "limits.max_connections": 300}}' -H "If-Match: \"$REV\""
 expect_status 200
 expect_json applied '["limits.upload_bytes"]'
 expect_json restartPending '["limits.max_connections"]'
@@ -546,21 +546,22 @@ execute current 'g.v().has_label("person").count().next()'
 [ "$RESULT" = 2 ] || fail "current -> acme-l counts $RESULT"
 ok
 
-STEP="a stale revision is refused (409), the current one passes"
+STEP="a stale revision is refused (412), the current one passes"
 req GET /api/admin/aliases
 expect_status 200
 REV=$(jget revision)
 [ "$(header ETag)" = "\"$REV\"" ] || fail "ETag $(header ETag), revision $REV"
-jreq PUT /api/admin/aliases/current "{\"target\": \"acme\", \"revision\": \"$REV\"}"
+jreq PUT /api/admin/aliases/current '{"target": "acme"}' -H "If-Match: \"$REV\""
 expect_status 200
-jreq PUT /api/admin/aliases/current "{\"target\": \"acme-l\", \"revision\": \"$REV\"}"
-expect_status 409
+jreq PUT /api/admin/aliases/current '{"target": "acme-l"}' -H "If-Match: \"$REV\""
+expect_status 412
+expect_json code 5009
 expect_json help "changed by someone else: reload"
-NEW=$(jget revision)
+NEW=$(jget details.revision)
 req GET /api/admin/aliases
 expect_json aliases.current acme
 req DELETE /api/admin/aliases/current -H "If-Match: \"$REV\""
-expect_status 409
+expect_status 412
 jreq PUT /api/admin/aliases/current '{"target": "acme-l"}' -H "If-Match: \"$NEW\""
 expect_status 200
 ok
@@ -581,7 +582,7 @@ execute acme 'g.v().has_label("person").count().next()'
 [ "$RESULT" = 1 ] || fail "acme counts $RESULT after the refused write"
 ok
 
-STEP="database settings: view, a change based on the revision, 409, a limit applied at once (B7, S1)"
+STEP="database settings: view, a change based on the revision, 412, a limit applied at once (B7, S1)"
 req GET /api/admin/databases/acme/settings
 expect_status 200
 expect_json name acme
@@ -590,11 +591,11 @@ expect_json store.damage_policy maintenance
 expect_json limits.loaded true
 REV=$(jget revision)
 [ "$(header ETag)" = "\"$REV\"" ] || fail "ETag $(header ETag), revision $REV"
-jreq PUT /api/admin/databases/acme/settings "{\"description\": \"smoke settings\", \"revision\": \"$REV\"}"
+jreq PUT /api/admin/databases/acme/settings '{"description": "smoke settings"}' -H "If-Match: \"$REV\""
 expect_status 200
 expect_json database.description "smoke settings"
-jreq PUT /api/admin/databases/acme/settings "{\"auto_load\": true, \"revision\": \"$REV\"}"
-expect_status 409
+jreq PUT /api/admin/databases/acme/settings '{"auto_load": true}' -H "If-Match: \"$REV\""
+expect_status 412
 expect_json help "changed by someone else: reload"
 jreq PUT /api/admin/databases/acme/settings '{"limits": {"max_operations": -1}}'
 expect_status 400

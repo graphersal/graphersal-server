@@ -4,7 +4,7 @@
     "title": "graphersal-server HTTP API v1",
     "version": "0.0.0",
     "summary": "The server's own public API: its identity, the caller's databases and the admin API.",
-    "description": "**Public, versioned.** The HTTP API of graphersal-server itself: the probes, the server's identity (`/api/info`), the caller's databases (`/api/v1/databases`) and the admin API below `/api/v1/admin/` (admins only). `info.version` is the server's version.\n\n**Versions.** The API is versioned in its path: the public endpoints are served under `/api/v1/` (this file), the endpoints only the server's own web UI uses under `/api/ui/` (`/openapi-ui.json`, not a public API). The former unversioned `/api/...` paths stay served as deprecated aliases (operations with `deprecated: true`, `x-deprecated-since` and `x-replacement`; answers with the headers `Deprecation` and `Link: <new path>; rel=\"successor-version\"`) for at least two minor releases. `GET /api/info` (also `/api/v1/info`) is the version-neutral discovery endpoint: its `protocol` (`graphersal/1`) names the major version of this API, `apiPaths` and `openapi_files` where it lives. A public endpoint asked under `/api/ui/` (or a UI one under `/api/v1/`) is `404` naming its path. Compatibility: additive changes (new endpoints, new optional request fields, new response fields) come in any release, so a client must ignore response fields it does not know; a removal or other breaking change of a public endpoint goes deprecate-then-remove: never in a patch release, and only after the deprecation window (at least two minor releases). A change that cannot be made compatibly makes a `/api/v2/` beside `v1`. The repository's book, `book/src/reference/admin_api.md`, documents the paths and the deprecated aliases.\n\n**The databases.** Each database (or alias) `<name>` serves its own HTTP API below `/db/<name>/` (queries, schema, saved queries, indexes, jobs, Store, ...), described by the engine's three documents, made for this server: `GET /db/<name>/openapi.json` (the public data access: queries, `POST /db/<name>/api/v1/gql`, reads), `GET /db/<name>/openapi-admin.json` (the public database management) and `GET /db/<name>/openapi-ui.json` (the playground's own endpoints: not a public API). `/api/info` names the path templates as `database_openapi` (the data file) and `database_openapi_files`, `GET /api/v1/databases` the paths of each database as `openapi` and `openapi_files`; generate a client from the data file for data access.\n\n**MCP.** `/mcp` (every database the caller may see) and `/db/<name>/mcp` (one database) are MCP endpoints (Streamable HTTP, JSON-RPC), not REST routes: point an MCP client at them with the same Bearer token. `404` when `server.toml [mcp] enabled = false`, `503` while `mcp.toml` switches MCP off; `/mcp` answers anonymous `401` unless anonymous holds a grant. See the repository's book, `book/src/guide/mcp.md`.\n\n**Security.** Send a user token as `Authorization: Bearer <64 hex digits>` (`bearerAuth`); a browser uses the `gs_session` cookie set by `POST /api/ui/login` (`sessionCookie`). Wrong credentials are `401`, never anonymous. The admin API needs the admin role: anonymous gets `401`, a user without the role `404` as if the API did not exist. With `server.toml [access] enabled = false` every request runs as the admin `everyone`, which is refused (`403`) only the shutdown, the server backup, new users and new tokens.\n\n**Every request** but the probes is checked by `Host` (the listen address's names and `server.toml [http] allowed_hosts`) and `Origin` (a browser page of another origin): `403`. While the server starts or stops it answers `503` with `Retry-After: 1`.\n\n**Conventions.** Request bodies are JSON (`Content-Type: application/json`, at most 16 MiB; unknown fields `400`), except the uploads of import and models. An error is `{\"error\", \"help\"?}`. Every answer carries `Cache-Control: no-store`, `X-Frame-Options: DENY` and a `Content-Security-Policy` refusing framing. A request that may run without credentials (the login; with access control on, one naming no credentials) has 10 s for its whole body; the login body is at most 4 KiB. Shared objects carry a `revision` (users and grants, aliases, each database's settings, the MCP settings): a change may name the revision it was based on (the body's `revision`, else `If-Match: \"<revision>\"`) and is refused with `409 {error, help, revision}` when someone else changed the object since; nothing changes. Every `GET` but the downloads also answers `HEAD`. The admin actions take real database names; names are case-insensitive. The repository's book (`book/src/reference/admin_api.md`) documents every answer in full; this description is deliberately looser.",
+    "description": "**Public, versioned.** The HTTP API of graphersal-server itself: the probes, the server's identity (`/api/info`), the caller's databases (`/api/v1/databases`) and the admin API below `/api/v1/admin/` (admins only). `info.version` is the server's version.\n\n**Versions.** The API is versioned in its path: the public endpoints are served under `/api/v1/` (this file), the endpoints only the server's own web UI uses under `/api/ui/` (`/openapi-ui.json`, not a public API). The former unversioned `/api/...` paths stay served as deprecated aliases (operations with `deprecated: true`, `x-deprecated-since` and `x-replacement`; answers with the headers `Deprecation` and `Link: <new path>; rel=\"successor-version\"`) for at least two minor releases. `GET /api/info` (also `/api/v1/info`) is the version-neutral discovery endpoint: its `protocol` (`graphersal/1`) names the major version of this API, `apiPaths` and `openapi_files` where it lives. A public endpoint asked under `/api/ui/` (or a UI one under `/api/v1/`) is `404` naming its path. Compatibility: additive changes (new endpoints, new optional request fields, new response fields) come in any release, so a client must ignore response fields it does not know; a removal or other breaking change of a public endpoint goes deprecate-then-remove: never in a patch release, and only after the deprecation window (at least two minor releases). A change that cannot be made compatibly makes a `/api/v2/` beside `v1`. The repository's book, `book/src/reference/admin_api.md`, documents the paths and the deprecated aliases.\n\n**The databases.** Each database (or alias) `<name>` serves its own HTTP API below `/db/<name>/` (queries, schema, saved queries, indexes, jobs, Store, ...), described by the engine's three documents, made for this server: `GET /db/<name>/openapi.json` (the public data access: queries, `POST /db/<name>/api/v1/gql`, reads), `GET /db/<name>/openapi-admin.json` (the public database management) and `GET /db/<name>/openapi-ui.json` (the playground's own endpoints: not a public API). `/api/info` names the path templates as `database_openapi` (the data file) and `database_openapi_files`, `GET /api/v1/databases` the paths of each database as `openapi` and `openapi_files`; generate a client from the data file for data access.\n\n**MCP.** `/mcp` (every database the caller may see) and `/db/<name>/mcp` (one database) are MCP endpoints (Streamable HTTP, JSON-RPC), not REST routes: point an MCP client at them with the same Bearer token. `404` when `server.toml [mcp] enabled = false`, `503` while `mcp.toml` switches MCP off; `/mcp` answers anonymous `401` unless anonymous holds a grant. See the repository's book, `book/src/guide/mcp.md`.\n\n**Security.** Send a user token as `Authorization: Bearer <64 hex digits>` (`bearerAuth`); a browser uses the `gs_session` cookie set by `POST /api/ui/login` (`sessionCookie`). Wrong credentials are `401`, never anonymous. The admin API needs the admin role: anonymous gets `401`, a user without the role `404` as if the API did not exist. With `server.toml [access] enabled = false` every request runs as the admin `everyone`, which is refused (`403`) only the shutdown, the server backup, new users and new tokens.\n\n**Every request** but the probes is checked by `Host` (the listen address's names and `server.toml [http] allowed_hosts`) and `Origin` (a browser page of another origin): `403`. While the server starts or stops it answers `503` with `Retry-After: 1`.\n\n**Conventions.** Request bodies are JSON (`Content-Type: application/json`, at most 16 MiB; unknown fields `400`), except the uploads of import and models. An error is a problem document of RFC 9457 (`application/problem+json`: `type`, `title`, `status`, `detail`, `code`, `retryable`, `help`?, `details`?; schema `Problem`); its `code` is documented on the book page `book/src/reference/errors.md`, published at https://server.graphersal.dev/docs/reference/errors.html (the `type` URIs). Every answer carries `Cache-Control: no-store`, `X-Frame-Options: DENY` and a `Content-Security-Policy` refusing framing. A request that may run without credentials (the login; with access control on, one naming no credentials) has 10 s for its whole body; the login body is at most 4 KiB. Shared objects carry a `revision` (users and grants, aliases, each database's settings, the MCP settings): a change may name the revision it was based on in `If-Match: \"<revision>\"` and is refused with `412` (code `5009`, `details.revision`: the current one) when someone else changed the object since; nothing changes. Every `GET` but the downloads also answers `HEAD`. The admin actions take real database names; names are case-insensitive. The repository's book (`book/src/reference/admin_api.md`) documents every answer in full; this description is deliberately looser.",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -1974,10 +1974,6 @@
                 "properties": {
                   "read_only": {
                     "type": "boolean"
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "required": [
@@ -2012,7 +2008,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -2058,10 +2057,6 @@
                 "properties": {
                   "read_only": {
                     "type": "boolean"
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "required": [
@@ -2096,7 +2091,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -2627,10 +2625,6 @@
                 "properties": {
                   "auto_load": {
                     "type": "boolean"
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "required": [
@@ -2665,7 +2659,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -2711,10 +2708,6 @@
                 "properties": {
                   "auto_load": {
                     "type": "boolean"
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "required": [
@@ -2749,7 +2742,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -2814,10 +2810,6 @@
                         "null"
                       ]
                     }
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "additionalProperties": false
@@ -2864,7 +2856,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -2932,10 +2927,6 @@
                         "null"
                       ]
                     }
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "additionalProperties": false
@@ -2982,7 +2973,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -3626,9 +3620,9 @@
           "403": {
             "description": "The principal `everyone` (access control off), or a refused Host/Origin.",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -3693,9 +3687,9 @@
           "403": {
             "description": "The principal `everyone` (access control off), or a refused Host/Origin.",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -5257,10 +5251,6 @@
                 "properties": {
                   "target": {
                     "type": "string"
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "required": [
@@ -5306,7 +5296,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -5370,7 +5363,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -5416,10 +5412,6 @@
                 "properties": {
                   "target": {
                     "type": "string"
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "required": [
@@ -5465,7 +5457,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -5532,7 +5527,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -5575,10 +5573,6 @@
                 "properties": {
                   "name": {
                     "type": "string"
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "required": [
@@ -5633,7 +5627,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -5679,10 +5676,6 @@
                 "properties": {
                   "name": {
                     "type": "string"
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "required": [
@@ -5737,7 +5730,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -5832,10 +5828,6 @@
                   },
                   "admin": {
                     "type": "boolean"
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "required": [
@@ -5879,9 +5871,9 @@
           "403": {
             "description": "The principal `everyone` (access control off: it may not make credentials), or a refused Host/Origin.",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -5890,7 +5882,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -5991,10 +5986,6 @@
                   },
                   "admin": {
                     "type": "boolean"
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "required": [
@@ -6038,9 +6029,9 @@
           "403": {
             "description": "The principal `everyone` (access control off: it may not make credentials), or a refused Host/Origin.",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -6049,7 +6040,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -6165,7 +6159,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -6287,7 +6284,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -6353,9 +6353,9 @@
           "403": {
             "description": "The principal `everyone` (access control off: it may not make credentials), or a refused Host/Origin.",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -6364,7 +6364,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -6429,7 +6432,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -6498,9 +6504,9 @@
           "403": {
             "description": "The principal `everyone` (access control off: it may not make credentials), or a refused Host/Origin.",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -6509,7 +6515,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -6577,7 +6586,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -6620,10 +6632,6 @@
                 "properties": {
                   "admin": {
                     "type": "boolean"
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "required": [
@@ -6658,7 +6666,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -6704,10 +6715,6 @@
                 "properties": {
                   "admin": {
                     "type": "boolean"
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "required": [
@@ -6742,7 +6749,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -6788,10 +6798,6 @@
                     "items": {
                       "type": "string"
                     }
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "required": [
@@ -6826,7 +6832,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -6875,10 +6884,6 @@
                     "items": {
                       "type": "string"
                     }
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "required": [
@@ -6913,7 +6918,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -7009,10 +7017,6 @@
                       "read",
                       "write"
                     ]
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "required": [
@@ -7049,7 +7053,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -7151,10 +7158,6 @@
                       "read",
                       "write"
                     ]
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "required": [
@@ -7191,7 +7194,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -7266,7 +7272,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -7344,7 +7353,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -7423,10 +7435,6 @@
                   "expose_new": {
                     "type": "boolean",
                     "description": "Whether a new database or alias is offered to MCP when its creator does not say (`mcp.toml` `expose_new`)."
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "additionalProperties": false,
@@ -7459,7 +7467,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -7544,10 +7555,6 @@
                   "expose_new": {
                     "type": "boolean",
                     "description": "Whether a new database or alias is offered to MCP when its creator does not say (`mcp.toml` `expose_new`)."
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "additionalProperties": false,
@@ -7580,7 +7587,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -7626,10 +7636,6 @@
                   },
                   "read_only": {
                     "type": "boolean"
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "additionalProperties": false
@@ -7684,7 +7690,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -7733,10 +7742,6 @@
                   },
                   "read_only": {
                     "type": "boolean"
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "additionalProperties": false
@@ -7791,7 +7796,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -7865,10 +7873,6 @@
                 "properties": {
                   "profile": {
                     "$ref": "#/components/schemas/McpProfile"
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "additionalProperties": false
@@ -7900,7 +7904,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -7944,7 +7951,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -8024,10 +8034,6 @@
                 "properties": {
                   "profile": {
                     "$ref": "#/components/schemas/McpProfile"
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "additionalProperties": false
@@ -8059,7 +8065,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -8106,7 +8115,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -8199,10 +8211,6 @@
                 "properties": {
                   "profile": {
                     "$ref": "#/components/schemas/McpProfile"
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "additionalProperties": false
@@ -8234,7 +8242,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -8287,7 +8298,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -8386,10 +8400,6 @@
                 "properties": {
                   "profile": {
                     "$ref": "#/components/schemas/McpProfile"
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "additionalProperties": false
@@ -8421,7 +8431,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -8477,7 +8490,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -9321,10 +9337,6 @@
                     "description": "Dotted key (`limits.upload_bytes`) to its new value, or `null` for its default.",
                     "additionalProperties": true,
                     "minProperties": 1
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "required": [
@@ -9359,7 +9371,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -9443,10 +9458,6 @@
                     "description": "Dotted key (`limits.upload_bytes`) to its new value, or `null` for its default.",
                     "additionalProperties": true,
                     "minProperties": 1
-                  },
-                  "revision": {
-                    "type": "string",
-                    "description": "The revision this change is based on (else the `If-Match` header; neither: no check). A stale one is `409 RevisionConflict`, nothing changed."
                   }
                 },
                 "required": [
@@ -9481,7 +9492,10 @@
             "$ref": "#/components/responses/AdminNotFound"
           },
           "409": {
-            "$ref": "#/components/responses/RevisionConflict"
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/RevisionMismatch"
           },
           "500": {
             "$ref": "#/components/responses/Failure"
@@ -9526,9 +9540,9 @@
           "403": {
             "description": "The principal `everyone`, or a refused Host/Origin.",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -9585,9 +9599,9 @@
           "403": {
             "description": "The principal `everyone`, or a refused Host/Origin.",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -10023,7 +10037,7 @@
         "schema": {
           "type": "string"
         },
-        "description": "`\"<revision>\"`: the revision the change is based on, when the body has no `revision` (`*` checks nothing). Stale: `409`."
+        "description": "`\"<revision>\"`: the revision the change is based on (`*` checks nothing). Stale: `412` (code `5009`, `details.revision`: the current one)."
       }
     },
     "headers": {
@@ -10038,9 +10052,9 @@
       "BadRequest": {
         "description": "An invalid name, body, query or schema.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -10055,9 +10069,9 @@
           }
         },
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Unauthorized"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -10065,9 +10079,9 @@
       "BadCredentials": {
         "description": "A token nobody holds, or an ended session cookie (cleared with the answer). Never answered as anonymous.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Unauthorized"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -10075,9 +10089,9 @@
       "AdminNotFound": {
         "description": "No such database, alias, user, model or backup; or the caller is logged in without the admin role (the admin API does not exist for it).",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -10085,9 +10099,9 @@
       "DatabaseUnauthorized": {
         "description": "Anonymous without a grant on the name: `401` for EVERY name (nothing about existence leaks).",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Unauthorized"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -10095,9 +10109,9 @@
       "DatabaseNotFound": {
         "description": "No such database or alias, or one the caller has no grant on (it does not exist for the caller).",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -10105,29 +10119,19 @@
       "NotAllowed": {
         "description": "The method is not allowed on this path.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        }
-      },
-      "RevisionConflict": {
-        "description": "Changed by someone else since the given revision (`help: \"changed by someone else: reload\"`, `revision`: the current one); nothing changed. Or another rule refuses it.",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Conflict"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
       },
       "Refused": {
-        "description": "A rule refuses it (name taken, loaded, named by an alias, base of layers, offline, a failed database, ...); `help` says what to do.",
+        "description": "A rule refuses it (`409`): the name is taken (`7506`), the database is busy: loaded, loading or being replaced (`7507`), read-only or a base (`7003`), failed (`7504`), the last admin (`9503`), another server rule (`9501`), ...; `help` says what to do.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -10135,9 +10139,9 @@
       "TooLarge": {
         "description": "The body is larger than allowed.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -10145,9 +10149,9 @@
       "Unsupported": {
         "description": "An import source of no known format, or a JSON body without `Content-Type: application/json`.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -10155,9 +10159,9 @@
       "HostRefused": {
         "description": "A `Host` the server does not answer to, or an `Origin` of another site.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
@@ -10165,15 +10169,15 @@
       "Failure": {
         "description": "A Store or file operation failed.",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
       },
       "Unavailable": {
-        "description": "The server is starting or stopping; retry (`Retry-After: 1`).",
+        "description": "The server is starting (`7002`) or stopping (`7004`); retry (`Retry-After: 1`).",
         "headers": {
           "Retry-After": {
             "schema": {
@@ -10182,64 +10186,25 @@
           }
         },
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "RevisionMismatch": {
+        "description": "`If-Match` names another revision than the object has now: someone else changed it since it was read (code `5009`; `details.revision`: the current one, `help: \"changed by someone else: reload\"`). Nothing changed.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
             }
           }
         }
       }
     },
     "schemas": {
-      "Error": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "type": "string",
-            "description": "What went wrong, in one sentence."
-          },
-          "help": {
-            "type": "string",
-            "description": "What to do."
-          }
-        },
-        "required": [
-          "error"
-        ]
-      },
-      "Conflict": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "type": "string"
-          },
-          "help": {
-            "type": "string"
-          },
-          "revision": {
-            "type": "string",
-            "description": "The current revision."
-          }
-        },
-        "required": [
-          "error"
-        ]
-      },
-      "Unauthorized": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "type": "string"
-          },
-          "login": {
-            "type": "string",
-            "description": "The login page (`/`)."
-          }
-        },
-        "required": [
-          "error"
-        ]
-      },
       "Principal": {
         "type": "object",
         "properties": {
@@ -11308,7 +11273,7 @@
           "problems": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Problem"
+              "$ref": "#/components/schemas/VerifyProblem"
             }
           },
           "notes": {
@@ -12044,45 +12009,6 @@
           }
         }
       },
-      "Problem": {
-        "type": "object",
-        "description": "One problem a verify found.",
-        "properties": {
-          "path": {
-            "type": "string"
-          },
-          "offset": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "reason": {
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "damage",
-              "model"
-            ]
-          },
-          "model": {
-            "type": "string"
-          },
-          "candidates": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "blob": {
-            "type": "string"
-          },
-          "remedy": {
-            "type": "string"
-          }
-        }
-      },
       "DatabaseCheck": {
         "type": "object",
         "properties": {
@@ -12120,7 +12046,7 @@
               "problems": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/VerifyProblem"
                 }
               },
               "notes": {
@@ -12291,7 +12217,7 @@
           "problems": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Problem"
+              "$ref": "#/components/schemas/VerifyProblem"
             }
           },
           "models_missing": {
@@ -12611,6 +12537,102 @@
             "type": "string"
           }
         }
+      },
+      "VerifyProblem": {
+        "type": "object",
+        "description": "One problem a verify found.",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "offset": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "damage",
+              "model"
+            ]
+          },
+          "model": {
+            "type": "string"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "blob": {
+            "type": "string"
+          },
+          "remedy": {
+            "type": "string"
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "description": "An error answer: a problem document of RFC 9457 (`application/problem+json`). The codes, their status and title: the book's page `book/src/reference/errors.md` (published at https://server.graphersal.dev/docs/reference/errors.html, the `type` URIs).",
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri",
+            "description": "The error code's documentation: the errors page with the code as its anchor (`...errors.html#7501`)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Stable per code."
+          },
+          "status": {
+            "type": "integer",
+            "description": "The HTTP status (the code's)."
+          },
+          "detail": {
+            "type": "string",
+            "description": "What happened this time, in one sentence."
+          },
+          "instance": {
+            "type": "string",
+            "description": "Not sent by the server's own errors."
+          },
+          "code": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9999,
+            "description": "The error code (shared meanings use the engine's numbers; the server's own lie in x500-x999 and 9500-9999)."
+          },
+          "retryable": {
+            "type": "boolean",
+            "description": "Whether the same request can succeed later; a retryable `503` also sends `Retry-After: 1`."
+          },
+          "help": {
+            "type": "string",
+            "description": "What to do."
+          },
+          "details": {
+            "type": "object",
+            "description": "Data of the code: `revision` (5009), `state` and `name` (a database not loaded), `login` (401), `parameter` (0011), `field` (0004), `served_at` (0009), `name`."
+          },
+          "login": {
+            "type": "string",
+            "description": "A `401` only: the login page (`/`), also in `details.login`. Kept for the engine's playground until the next engine minor; read `details.login`."
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "code",
+          "retryable"
+        ]
       }
     }
   }

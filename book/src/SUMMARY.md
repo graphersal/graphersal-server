@@ -32,6 +32,7 @@
 - [The Server Directory](reference/server_directory.md)
 - [HTTP Routes](reference/http_routes.md)
 - [Admin API](reference/admin_api.md)
+- [Error Codes](reference/errors.md)
 - [Known Limitations](reference/limitations.md)
 
 # Project

@@ -78,7 +78,7 @@ const MAX_MESSAGE_CHARS: usize = 300;
 
 /// The help of a request refused while MCP is switched off.
 pub(crate) const SWITCHED_OFF_HELP: &str = "an admin switches it on again in the web UI's MCP \
-     tab, with PUT /api/admin/mcp {\"enabled\": true}, or with graphersal-server mcp on --dir DIR";
+     tab, with PUT /api/v1/admin/mcp {\"enabled\": true}, or with graphersal-server mcp on --dir DIR";
 
 /// The MCP settings of one database or alias name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

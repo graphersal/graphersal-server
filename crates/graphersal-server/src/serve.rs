@@ -100,6 +100,7 @@ use crate::layout::ServerDir;
 use crate::loader::Loader;
 use crate::lock::ServerLock;
 use crate::ops::TmpFile;
+use crate::problem::{Problem, codes};
 use crate::registry::Registry;
 use crate::router::{Answer, Modes, Router};
 use crate::run_file::RunInfo;
@@ -1127,21 +1128,16 @@ async fn refuse_connection(
 
 /// The `503` of a connection over the cap.
 fn over_capacity(limits: ConnectionLimits, version: Version) -> hyper::Response<Outgoing> {
-    let body = serde_json::json!({
-        "error": format!(
+    let problem = Problem::new(
+        codes::TOO_MANY_CONNECTIONS,
+        format!(
             "the server is at its connection limit ({} open connections); try again shortly",
             limits.max_connections
         ),
-        "help": "the limit is [limits] max_connections in server.toml (serve --max-connections N)",
-    });
-    let mut response = build(
-        503,
-        &[
-            ("Content-Type".to_string(), "application/json".to_string()),
-            ("Retry-After".to_string(), "1".to_string()),
-        ],
-        Outgoing::full(body.to_string().into_bytes()),
-    );
+    )
+    .with_help("the limit is [limits] max_connections in server.toml (serve --max-connections N)");
+    let (status, headers, body) = problem.response().into_parts();
+    let mut response = build(status, &headers, Outgoing::full(body));
     if version != Version::HTTP_2 {
         response
             .headers_mut()
@@ -1233,10 +1229,9 @@ async fn respond(
         Err(err) => {
             tracing::warn!(target: "graphersal_server", "a request handler failed: {err}");
             Reply {
-                answer: Answer::Response(graphersal_serve::Response::json(
-                    500,
-                    &serde_json::json!({ "error": "the request handler failed" }),
-                )),
+                answer: Answer::Response(
+                    Problem::new(codes::INTERNAL_ERROR, "the request handler failed").response(),
+                ),
                 close: true,
             }
         }
@@ -1368,18 +1363,11 @@ fn refuse_oversize(
     }
     let error = format!("the body is larger than {limit} bytes (it declares {declared})");
     let answer = match shared.router.host_check.check(&probe) {
-        Err(refused) => graphersal_serve::Response::json(
-            refused.status(),
-            &serde_json::json!({ "error": refused.message() }),
-        ),
-        Ok(()) if upload => graphersal_serve::Response::json(
-            413,
-            &serde_json::json!({
-                "error": error,
-                "help": "the server's upload limit is [limits] upload_bytes in server.toml",
-            }),
-        ),
-        Ok(()) => graphersal_serve::Response::json(413, &serde_json::json!({ "error": error })),
+        Err(refused) => Problem::from(refused).response(),
+        Ok(()) if upload => Problem::new(codes::BODY_TOO_LARGE, error)
+            .with_help("the server's upload limit is [limits] upload_bytes in server.toml")
+            .response(),
+        Ok(()) => Problem::new(codes::BODY_TOO_LARGE, error).response(),
     };
     tracing::warn!(
         target: "graphersal_server",

@@ -56,7 +56,8 @@ The server's own API is versioned in its path, the same way as each database's A
   "/db/{name}/openapi.json", "admin": "/db/{name}/openapi-admin.json", "ui":
   "/db/{name}/openapi-ui.json"}`) name a database's descriptions.
 - **The wrong prefix is `404`**: a public route asked under `/api/ui/`, or a UI route under
-  `/api/v1/`, answers `{"error": "unknown endpoint <path>: it is served at <right path>"}`.
+  `/api/v1/`, answers `404` (code `0009`, `details.served_at`: the right path) with `detail`
+  `unknown endpoint <path>: it is served at <right path>`.
 - The probes (`/healthz`, `/readyz`), `/openapi.json`, `/db/<name>/...`, `/mcp` and
   `/server-ui/...` keep their paths. Below `/db/<name>/` each database's API is versioned by
   the engine (`/db/<name>/api/v1/...`, `/db/<name>/api/ui/...`, the unversioned
@@ -73,9 +74,9 @@ directory and its files (`server.toml`, `database.toml`, `models/`, `backups/`) 
 
 The admin API is for admins only (a user with the `admin` role in `access.toml`, or the
 console with the run's operator token from `server.run`): send `Authorization: Bearer
-<token>` or the browser session cookie. Without credentials it answers `401 {"error",
-"login": "/"}`; a logged-in user without the admin role gets `404` as if the API did not
-exist; a token nobody holds is `401`. Every request is also checked by `Host` and `Origin` (DNS
+<token>` or the browser session cookie. Without credentials it answers `401` (code `2501`,
+`details.login: "/"`); a logged-in user without the admin role gets `404` as if the API did not
+exist (code `0007`); a token nobody holds is `401` (code `2502`). Every request is also checked by `Host` and `Origin` (DNS
 rebinding, cross-site pages): send `Host: <the server's address>`; a browser page of another
 origin is refused with `403`.
 
@@ -133,14 +134,18 @@ gets an empty list (`200`). Wrong credentials are `401`; any method but `GET`/`H
 
 - Request bodies are JSON objects with `Content-Type: application/json` (else `415`), at most
   16 MiB (else `413`); the one exception is an import upload (the file itself as the body, see
-  Import). Unknown fields are refused (`400`), so a typo is never ignored.
-- Answers are JSON. An error is `{"error": "<sentence>", "help": "<what to do>"?}`.
+  Import). Unknown fields are refused (`400`, code `0004`, `details.field`), so a typo is never
+  ignored.
+- Answers are JSON. An error is a problem document of RFC 9457 (`application/problem+json`):
+  `{"type", "title", "status", "detail", "code", "retryable", "help"?, "details"?}`; branch on
+  `code`, show `detail` and `help`. Every code: [Error Codes](errors.md).
 - Every answer carries `Cache-Control: no-store` (exactly once; the export download too): no
   browser or proxy keeps an answer, so a client always reads the current state.
 - Shared objects carry a `revision` (users and grants, aliases, each database's settings): a
-  change may name the revision it was based on and is then refused with `409` when someone else
-  changed the object since ([Revisions](#revisions-concurrent-changes)). Without a revision a
-  change is applied as before.
+  change may name the revision it was based on in `If-Match` and is then refused with `412`
+  (code `5009`) when someone else changed the object since
+  ([Revisions](#revisions-concurrent-changes)). Without `If-Match` a change is applied as
+  before.
 - Every `GET` route but the export also answers `HEAD`.
 - The actions take **real database names**; an alias is not followed (`404`). Only
   `GET /api/v1/admin/databases/<name>` also answers an alias. Names are case-insensitive and
@@ -156,10 +161,12 @@ gets an empty list (`200`). Wrong credentials are `401`; any method but `GET`/`H
   name.
 - Status codes: `200`/`201`/`202` success; `400` invalid name, body or schema; `404` no such
   database, alias, model or endpoint; `405` method not allowed on an existing endpoint; `409` a rule
-  refuses it (name taken, database loaded, named by an alias, base of layers, a base's
-  read-only, a failed database, a layer without its base); `413`/`415` body (`415` also: an
-  import source of no known format); `500` a Store or file operation failed;
-  `503` the server is starting or stopping (retry, `Retry-After: 1`).
+  refuses it (name taken `7506`, database loaded or busy `7507`, a base or read-only database
+  `7003`, a failed database `7504`, named by an alias, base of layers, a layer without its base:
+  `9501`); `412` a stale `If-Match` (`5009`); `413`/`415` body (`415` also: an import source of
+  no known format, `1504`); `500` a Store or file operation failed; `503` the server is
+  starting (`7002`) or stopping (`7004`) (retry, `Retry-After: 1`). The code of each case:
+  [Error Codes](errors.md).
 
 ## Entry
 
@@ -187,7 +194,7 @@ The object describing one database (listing rows, and the answer of most actions
 | `pooled` | bool | listing rows of a pooled base | `true`: the base is held in memory in the shared pool (by its loaded layers or itself) |
 | `pooled_by` | [string] | with `pooled` | the loaded layers holding it (empty: only the base itself, loaded for reading) |
 | `link_warning` | string | listing rows | some of its model blobs are copies, not hard links to `models/` (the file system has no links there: correct, no disk saving; unix only) |
-| `revision` | string | config readable | the revision of its settings (`database.toml`): send it with a read-only or auto-load change ([Revisions](#revisions-concurrent-changes)) |
+| `revision` | string | config readable | the revision of its settings (`database.toml`): send it as `If-Match` with a read-only or auto-load change ([Revisions](#revisions-concurrent-changes)) |
 | `last_verify` | object \| null | listing rows | the database's last verify (kept in `databases/<name>/verify.json`, also across restarts): `at`, `verdict` (`ok`, `needs-model`, `damaged`, `failed`), `problem_count`, `models_missing`; `null` = never verified ([Verify, repair and swap](#verify-repair-and-swap)) |
 
 Listing rows are the answers of `GET /api/v1/admin/databases` and `GET /api/v1/admin/databases/<name>`.
@@ -208,12 +215,12 @@ A `failed` database whose `database.toml` cannot be read has only `name`, `state
 | POST | `/api/v1/admin/databases/<name>/unload` | | `200` entry + `"unloaded": true` (was loaded) or `false` (was not) |
 | POST | `/api/v1/admin/databases/<name>/promote` | | `200` entry (`role: base`, `readOnly: true`; one way) |
 | POST | `/api/v1/admin/databases/<name>/reset-layer` | `{"confirm": true}` | `200` entry + `"base"`, `"discarded"`, `"schema_reset"`, `"definitions_reset"`, `"jobs_kept"`, `"in_place"` (a layer's changes discarded: [Reset a layer](#reset-a-layer)) |
-| PUT | `/api/v1/admin/databases/<name>/read-only` | `{"read_only": bool, "revision"?}` | `200` entry (with its new `revision`) |
-| PUT | `/api/v1/admin/databases/<name>/auto-load` | `{"auto_load": bool, "revision"?}` | `200` entry (with its new `revision`) |
+| PUT | `/api/v1/admin/databases/<name>/read-only` | `{"read_only": bool}` | `200` entry (with its new `revision`) |
+| PUT | `/api/v1/admin/databases/<name>/auto-load` | `{"auto_load": bool}` | `200` entry (with its new `revision`) |
 | PUT | `/api/v1/admin/databases/<name>/default-model` | `{"model": "<repo>" \| null}` | `200` entry + `"default_model"`, `"previous_default_model"`, `"changed"`, `"loaded"`, `"models"` ([The default model](#the-default-model)) |
 | POST | `/api/v1/admin/databases/<name>/models` | `{"repo", "default"?: bool}` | `200` entry + `"model"`, `"attached"`, `"default_changed"`, `"changed"`, `"default_model"`, `"loaded"`, `"models"`, `"warnings"` ([Give a database a model](#give-a-database-a-model)) |
 | GET | `/api/ui/admin/databases/<name>/settings` | | `200` the settings: everything about the database (see Database settings; `<name>` may be an alias; `ETag`: its `revision`) |
-| PUT | `/api/v1/admin/databases/<name>/settings` | `{"description"?, "read_only"?, "auto_load"?, "durability"?, "limits"?: {key: n \| null}, "revision"?}` | `200` the settings + `"changed": [field...]` |
+| PUT | `/api/v1/admin/databases/<name>/settings` | `{"description"?, "read_only"?, "auto_load"?, "durability"?, "limits"?: {key: n \| null}}` | `200` the settings + `"changed": [field...]` |
 | POST | `/api/v1/admin/databases/<name>/backup` | | `201` backup |
 | GET | `/api/v1/admin/databases/<name>/backups` | | `200 {"database", "backups": [backup...]}` (oldest first; also for the name of a deleted database) |
 | POST | `/api/v1/admin/databases/<name>/restore` | `{"backup", "name"?, "mcp"?}` | `201` entry + `"restored_from": {"database", "backup"}`, `"replaced": bool`, `"trash"` (when replaced), `"mcp_exposed"` |
@@ -229,33 +236,33 @@ A `failed` database whose `database.toml` cannot be read has only `name`, `state
 | GET | `/api/v1/admin/models/download` | | `200 {"download": download \| null}`: the running or last download |
 | POST | `/api/v1/admin/models/download/cancel` | | `200 {"cancelled": bool, "download": download \| null}` |
 | GET | `/api/v1/admin/aliases` | | `200 {"aliases": {alias: database}, "revision"}` (`ETag`: the revision) |
-| PUT | `/api/v1/admin/aliases/<alias>` | `{"target", "mcp"?, "revision"?}` | `200 {"alias", "target", "mcp_exposed", "leftover_grants_removed"?}` (new alias or flip; `mcp` applies to a new alias only) |
+| PUT | `/api/v1/admin/aliases/<alias>` | `{"target", "mcp"?}` | `200 {"alias", "target", "mcp_exposed", "leftover_grants_removed"?}` (new alias or flip; `mcp` applies to a new alias only) |
 | DELETE | `/api/v1/admin/aliases/<alias>` | | `200 {"alias", "removed": true, "grants_removed"}` (the grants on the alias go with it) |
-| POST | `/api/v1/admin/aliases/<alias>/rename` | `{"name", "revision"?}` | `200 {"alias", "renamed_from", "target", "mcp_sessions_moved", "grants_moved", "leftover_grants_removed"?}` (see Aliases) |
+| POST | `/api/v1/admin/aliases/<alias>/rename` | `{"name"}` | `200 {"alias", "renamed_from", "target", "mcp_sessions_moved", "grants_moved", "leftover_grants_removed"?}` (see Aliases) |
 | GET | `/api/v1/admin/runs` | | `200 {"runs": [run...], "text_head_chars": 200}` (every loaded database) |
 | GET | `/api/v1/admin/databases/<name>/runs` | | `200 {"database", "loaded": bool, "runs": [run...], "text_head_chars": 200}` |
 | POST | `/api/v1/admin/databases/<name>/runs/cancel` | `{"id"}` | `200 {"database", "id", "cancelled": bool}` |
 | GET | `/api/v1/admin/users` | | `200 {"users": [user...], "grants": [grant...], "revision"}` (users by name; every grant, also of `anonymous`; `ETag`: the revision) |
-| POST | `/api/v1/admin/users` | `{"name", "admin"?, "revision"?}` | `201` user + `"token"` (shown once); `everyone` (access control off) `403` |
+| POST | `/api/v1/admin/users` | `{"name", "admin"?}` | `201` user + `"token"` (shown once); `everyone` (access control off) `403` |
 | GET | `/api/v1/admin/users/<name>` | | `200` user |
 | DELETE | `/api/v1/admin/users/<name>` | | `200 {"name", "removed": true, "grants_removed", "mcp_sessions_ended"}` |
 | POST | `/api/v1/admin/users/<name>/token` | | `200` user + `"token"` (shown once) + `"mcp_sessions_ended"`; `everyone` (access control off) `403` |
 | DELETE | `/api/v1/admin/users/<name>/token` | | `200` user (`hasToken: false`) + `"mcp_sessions_ended"` |
-| PUT | `/api/v1/admin/users/<name>/admin` | `{"admin": bool, "revision"?}` | `200` user |
-| PUT | `/api/v1/admin/users/<name>/roles` | `{"roles": [string...], "revision"?}` | `200` user |
+| PUT | `/api/v1/admin/users/<name>/admin` | `{"admin": bool}` | `200` user |
+| PUT | `/api/v1/admin/users/<name>/roles` | `{"roles": [string...]}` | `200` user |
 | GET | `/api/v1/admin/grants` | | `200 {"grants": [grant...], "revision"}` (`ETag`: the revision) |
-| POST | `/api/v1/admin/grants` | `{"subject", "database", "level", "revision"?}` | `200` grant (new, or its level replaced) |
+| POST | `/api/v1/admin/grants` | `{"subject", "database", "level"}` | `200` grant (new, or its level replaced) |
 | DELETE | `/api/v1/admin/grants/<subject>/<database>` | | `200 {"subject", "database", "revoked": bool}` |
 | GET | `/api/v1/admin/mcp` | | `200` the MCP state (see MCP; `ETag`: its revision) |
-| PUT | `/api/v1/admin/mcp` | `{"enabled"?: bool, "expose_new"?: bool, "revision"?}` (at least one) | `200` the MCP state |
-| PUT | `/api/v1/admin/mcp/databases/<name>` | `{"exposed"?: bool, "read_only"?: bool, "revision"?}` | `200` the MCP state + `"changed": {"name", "exposed", "read_only"}` |
+| PUT | `/api/v1/admin/mcp` | `{"enabled"?: bool, "expose_new"?: bool}` (at least one) | `200` the MCP state |
+| PUT | `/api/v1/admin/mcp/databases/<name>` | `{"exposed"?: bool, "read_only"?: bool}` | `200` the MCP state + `"changed": {"name", "exposed", "read_only"}` |
 | POST | `/api/v1/admin/databases/<name>/verify` | | `200` a verify result (see Verify, repair and swap) |
 | POST | `/api/v1/admin/verify` | | `200 {"results": [verify result \| {"database", "ok": false, "error"}...], "ok"}` (every database) |
 | POST | `/api/v1/admin/databases/<name>/repair` | `{"name"?}` (optional body) | `201` entry of the NEW database + `"repaired_from"`, `"repair"`, `"next"` |
 | POST | `/api/v1/admin/databases/<name>/swap` | `{"with", "confirm": true}` | `200` entry + `"swapped_with"`, `"trash"`, `"reloaded"`, `"grants_removed"` |
 | GET | `/api/v1/admin/recovery` | | `200 {"unclean_shutdown": report \| null}` (the last unclean shutdown, see Server) |
 | GET | `/api/v1/admin/config` | | `200` the server settings: every key of `server.toml` (see Server settings; `ETag`: the file's revision) |
-| PUT | `/api/v1/admin/config` | `{"set": {key: value \| null}, "revision"?}` | `200` the server settings + `"changed"`, `"applied"`, `"rewritten"` |
+| PUT | `/api/v1/admin/config` | `{"set": {key: value \| null}}` | `200` the server settings + `"changed"`, `"applied"`, `"rewritten"` |
 | GET | `/api/v1/admin/server` | | `200 {"server", "version", "allocator", "libc", "pid", "address", "url", "directory", "started_at", "uptime_ms", "databases": {"total", "loaded": [name...], "loading": [name...], "maintenance": [name...]}, "aliases", "unclean_shutdown": report \| null, "restart_pending": [key...], "readers", "memory": {"process_bytes", "live_bytes", "databases_bytes", "models_bytes", "models": [{"model", "bytes", "exact"}...], "machine_total_bytes", "machine_available_bytes", "limit_bytes", "limit_source", "configured_limit", "headroom_bytes", "available_bytes", "free_bytes", "free_basis"}}` (see Server) |
 | POST | `/api/v1/admin/shutdown` | | `202 {"stopping": true, "pid"}`, then the server stops (see Server) |
 | GET | `/api/v1/admin/server-backup?with_databases=1` | | `200` the server backup (a ZIP) as a download; the operator and admin users only (`everyone` `403`); see Server backup |
@@ -275,22 +282,25 @@ the object meanwhile) is refused instead of silently overwriting the other chang
 | a database's settings | `databases/<name>/database.toml` | `revision` of its entry (every listing row; `GET databases/<name>` and `GET databases/<name>/settings` also as `ETag`) | `PUT databases/<name>/read-only`, `PUT databases/<name>/auto-load`, `PUT databases/<name>/settings` |
 
 A revision is an opaque string (16 hex digits derived from the file's content: the same state
-has the same revision, also after a restart or a console change). Send it as the body's
-`revision` field, or as the `If-Match` header (`"<revision>"`; `If-Match: *` checks nothing);
-the body wins when both are given. When the object has another revision now, the change is
-refused and nothing changes:
+has the same revision, also after a restart or a console change). Send it as the `If-Match`
+header (`"<revision>"`; `If-Match: *` checks nothing); a body field `revision` is refused as an
+unknown field (`400`, code `0004`; it was accepted before 0.5.0). When the object has another
+revision now, the change is refused with `412 Precondition Failed` and nothing changes:
 
 ```json
-409 {"error": "the users and grants changed by someone else since you read them (now revision 3f9c0a17d2b84e61); nothing was changed",
-     "help": "changed by someone else: reload",
-     "revision": "3f9c0a17d2b84e61"}
+{"type": "https://server.graphersal.dev/docs/reference/errors.html#5009",
+ "title": "Revision mismatch", "status": 412,
+ "detail": "the users and grants changed by someone else since you read them (now revision 3f9c0a17d2b84e61); nothing was changed",
+ "code": 5009, "retryable": false,
+ "help": "changed by someone else: reload",
+ "details": {"revision": "3f9c0a17d2b84e61"}}
 ```
 
 Read the object again (it may already be what you wanted) and repeat the change with the new
-revision. A change WITHOUT a revision is applied to the current state, as before 0.3.0: the
+revision. A change WITHOUT `If-Match` is applied to the current state, as before 0.3.0: the
 console's commands, scripts and older clients send none. The web UI sends the revision of what
 it shows with every change of an existing object (the Users tab, alias set/flip/rename/remove,
-the read-only and auto-load toggles, every change of the Settings tab) and on a `409` shows the notice and reads the tab's data
+the read-only and auto-load toggles, every change of the Settings tab) and on a `412` shows the notice and reads the tab's data
 again. Creating a database, deleting one, load/unload, promote, backups, restores, imports and
 models take no revision (they create or remove whole objects and refuse what is no longer
 possible on their own).
@@ -348,8 +358,9 @@ create.
 `load` answers at once; poll `GET /api/v1/admin/databases/<name>` until `state` is no longer
 `loading` (then `loaded`, `failed` with `reason`, or `needs-model` with `model`). Loading a
 layer loads its base into a shared pool first. Requests to `/db/<name>/...` of a database that
-is not loaded answer `409 {"error", "help": "load it: POST /api/admin/databases/<name>/load",
-"state"}`.
+is not loaded answer `409` (code `7503`, `details.state`, help `load it: POST
+/api/v1/admin/databases/<name>/load`); while it loads, `503` with `Retry-After: 1` (code
+`7002`).
 
 `unload` answers once the database is unloaded: running requests and scheduled jobs get up to
 30 s, then its Store is closed. Unloading a base that loaded layers use is refused (`409`).
@@ -659,9 +670,9 @@ A new database from another one, in three forms:
   `[limits] upload_bytes` (default 4 GiB), announced as `uploadBytes` by the root
   `GET /api/info`: check the file's size against it before sending. A body over the limit is
   `413` with `Connection: close`: a declared `Content-Length` over the limit is answered at once,
-  WITHOUT reading the body (`{"error", "help"}`; a client sending `Expect: 100-continue` gets the
+  WITHOUT reading the body (code `0006`, with help; a client sending `Expect: 100-continue` gets the
   `413` instead of its `100`); a body without a declared length (chunked) is answered `413` as
-  soon as it grows over the limit (`{"error"}`, naming `upload_bytes`). Either way the server
+  soon as it grows over the limit (code `0006`, naming `upload_bytes`). Either way the server
   then closes the connection cleanly: the client reads the whole answer, then EOF. An invalid or
   taken name is answered before the body is read (the connection is then closed too). Upload with
   `XMLHttpRequest` for a progress bar (`xhr.upload.onprogress`; `fetch` has none); the import
@@ -972,7 +983,7 @@ What agents see on the MCP endpoints ([Profiles](../guide/mcp.md#profiles)), kep
 |---|---|---|---|
 | GET | `mcp/builtin` (UI-internal: `/api/ui/admin/mcp/builtin`) | | `200` the built-in texts: `instructions`, `directory_instructions` (what `/mcp` puts before them), `tools` (`[{name, title, description, readDescription (null: not offered to a reader), writes, default}]`), `resources` (`[{name, title, description, uri}]`), `server_name`, `server_title`, `version`, `answer_limit_chars`, `min_answer_chars`, `max_instructions_chars` |
 | GET | `mcp/profile` | | `200` the profile view of the server default (+ `ETag`) |
-| PUT | `mcp/profile` | `{"profile": {...}, "revision"?}` | `200` the profile view + `"changed": true` |
+| PUT | `mcp/profile` | `{"profile": {...}}` | `200` the profile view + `"changed": true` |
 | DELETE | `mcp/profile` | (`If-Match`) | `200` the profile view + `"changed": true` |
 | GET, PUT, DELETE | `mcp/databases/<name>/profile` | as above | the profile view of a database or alias |
 | POST | `mcp/preview` (UI-internal: `/api/ui/admin/mcp/preview`) | `{"profile"?: {...} \| null, "name"?, "endpoint"?: "database" \| "server", "level"?: "read" \| "write"}` | `200` what an agent sees |
@@ -991,9 +1002,9 @@ The profile view:
 | `warnings` | writing tools the profile names that readers never get; `saved_query_tools` in the server default (no tools of their own on `/mcp`) |
 | `revision` | of `mcp.toml` |
 
-A profile graphersal-mcp refuses is `400 {"error": "the MCP profile is not valid: <its
-message, the key named>", "help"}`; an instructions `file` too (put the text in
-`instructions.text`). An unknown name is `404`, a stale revision `409`. A change applies at the
+A profile graphersal-mcp refuses is `400` (code `1505`, `detail` `the MCP profile is not
+valid: <its message, the key named>`, with help); an instructions `file` too (put the text in
+`instructions.text`). An unknown name is `404`, a stale `If-Match` `412`. A change applies at the
 next request of every endpoint and is audited (`MCP profile of '<name>' set|cleared`, `server
 default MCP profile set|cleared`).
 
@@ -1077,7 +1088,7 @@ and "Server defaults", `graphersal-server config get`):
 | `query_limit_keys` | the keys of `[limits.query]` |
 | `mcp_expose_new` | `mcp.toml`'s `expose_new` (the MCP default of new names; changed with `PUT mcp {"expose_new"}`), `null` when `mcp.toml` cannot be read |
 
-`PUT /api/v1/admin/config {"set": {key: value | null}, "revision"?}` sets each key (JSON of its
+`PUT /api/v1/admin/config {"set": {key: value | null}}` sets each key (JSON of its
 kind: `true`/`false`, a whole number, a text, `memory_limit` a number or `"auto"`/`"none"`,
 `allowed_hosts` a list of names) or resets it to its default with `null`, in ONE atomic write
 based on the revision (else `If-Match`; stale: `409`, nothing changed). The new file is checked

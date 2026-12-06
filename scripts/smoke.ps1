@@ -442,7 +442,7 @@ try {
     Req GET /api/admin/config
     Expect-Status 200
     $rev = J revision
-    Req PUT /api/admin/config -Json "{`"set`": {`"limits.upload_bytes`": 3221225472, `"limits.max_connections`": 300}, `"revision`": `"$rev`"}"
+    Req PUT /api/admin/config -Json '{"set": {"limits.upload_bytes": 3221225472, "limits.max_connections": 300}}' -Headers @{ "If-Match" = "`"$rev`"" }
     Expect-Status 200
     Expect-Json applied '["limits.upload_bytes"]'
     Expect-Json restartPending '["limits.max_connections"]'
@@ -632,21 +632,22 @@ try {
     Expect ($script:Result -eq "2") "current -> acme-l counts $($script:Result)"
     Ok
 
-    $script:step = "a stale revision is refused (409), the current one passes"
+    $script:step = "a stale revision is refused (412), the current one passes"
     Req GET /api/admin/aliases
     Expect-Status 200
     $rev = J revision
     Expect ((Header ETag) -ceq "`"$rev`"") "ETag $(Header ETag), revision $rev"
-    Req PUT /api/admin/aliases/current -Json "{`"target`": `"acme`", `"revision`": `"$rev`"}"
+    Req PUT /api/admin/aliases/current -Json '{"target": "acme"}' -Headers @{ "If-Match" = "`"$rev`"" }
     Expect-Status 200
-    Req PUT /api/admin/aliases/current -Json "{`"target`": `"acme-l`", `"revision`": `"$rev`"}"
-    Expect-Status 409
+    Req PUT /api/admin/aliases/current -Json '{"target": "acme-l"}' -Headers @{ "If-Match" = "`"$rev`"" }
+    Expect-Status 412
+    Expect-Json code 5009
     Expect-Json help "changed by someone else: reload"
-    $new = J revision
+    $new = J details.revision
     Req GET /api/admin/aliases
     Expect-Json aliases.current acme
     Req DELETE /api/admin/aliases/current -Headers @{ "If-Match" = "`"$rev`"" }
-    Expect-Status 409
+    Expect-Status 412
     Req PUT /api/admin/aliases/current -Json '{"target": "acme-l"}' -Headers @{ "If-Match" = "`"$new`"" }
     Expect-Status 200
     Ok
@@ -665,7 +666,7 @@ try {
     Expect ($script:Result -eq "1") "acme counts $($script:Result) after the refused write"
     Ok
 
-    $script:step = "database settings: view, a change based on the revision, 409, a limit applied at once (B7, S1)"
+    $script:step = "database settings: view, a change based on the revision, 412, a limit applied at once (B7, S1)"
     Req GET /api/admin/databases/acme/settings
     Expect-Status 200
     Expect-Json name acme
@@ -674,11 +675,11 @@ try {
     Expect-Json limits.loaded true
     $rev = J revision
     Expect ((Header ETag) -ceq "`"$rev`"") "ETag $(Header ETag), revision $rev"
-    Req PUT /api/admin/databases/acme/settings -Json "{`"description`": `"smoke settings`", `"revision`": `"$rev`"}"
+    Req PUT /api/admin/databases/acme/settings -Json '{"description": "smoke settings"}' -Headers @{ "If-Match" = "`"$rev`"" }
     Expect-Status 200
     Expect-Json database.description "smoke settings"
-    Req PUT /api/admin/databases/acme/settings -Json "{`"auto_load`": true, `"revision`": `"$rev`"}"
-    Expect-Status 409
+    Req PUT /api/admin/databases/acme/settings -Json '{"auto_load": true}' -Headers @{ "If-Match" = "`"$rev`"" }
+    Expect-Status 412
     Expect-Json help "changed by someone else: reload"
     Req PUT /api/admin/databases/acme/settings -Json '{"limits": {"max_operations": -1}}'
     Expect-Status 400
