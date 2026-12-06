@@ -52,7 +52,7 @@ pub const ALIASES_FILE: &str = "aliases.toml";
 /// The access file's name (users, token hashes, grants: [`crate::access`]).
 pub const ACCESS_FILE: &str = "access.toml";
 /// The MCP settings file's name (the runtime switches of the MCP endpoints, written by the
-/// server: the MCP tab, `PUT /api/admin/mcp...`, `graphersal-server mcp ...`).
+/// server: the MCP tab, `PUT /api/v1/admin/mcp...`, `graphersal-server mcp ...`).
 pub const MCP_SETTINGS_FILE: &str = "mcp.toml";
 
 /// The subdirectories `init` creates, each as its path components.

@@ -60,7 +60,7 @@ export function databaseOpenapiHref(name) {
 export const SERVER_OPENAPI_HREF = 'openapi.json';
 
 /**
- * The list's rows from a `GET /api/admin/databases` answer:
+ * The list's rows from a `GET /api/v1/admin/databases` answer:
  * `{rows: [{name, href, state, stateText, tone, kind, role, readOnly, autoLoad, description,
  * base, created, aliasOf, reason, model, sizeBytes, memoryBytes, memoryReported, sharedMemoryBytes,
  * pooled, pooledBy, linkWarning, revision, lastVerify}], skipped, aliases: [{alias, target}], aliasesRevision, problems: [text]}`, sorted by
@@ -323,7 +323,7 @@ export function downloadBlob(blob, fileName) {
 }
 
 /**
- * The root `GET /api/info` answer as the server sent it (its `uploadBytes`, `mcp`), from a
+ * The root `GET /api/v1/info` answer as the server sent it (its `uploadBytes`, `mcp`), from a
  * profile module's `api` (`api.info.host`, delivered by the playground); `{}` when the
  * playground passes none.
  */

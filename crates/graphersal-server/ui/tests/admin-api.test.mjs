@@ -61,9 +61,9 @@ async function mockAdmin({ loadPolls = 2, loadEnds = 'loaded' } = {}) {
       }
       return false;
     };
-    const path = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/api\/admin\//, '');
+    const path = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/api\/v1\/admin\//, '');
     const parts = path.split('/');
-    const notFound = (name) => send(404, { error: `no database named "${name}"`, help: 'list them: GET /api/admin/databases' });
+    const notFound = (name) => send(404, { error: `no database named "${name}"`, help: 'list them: GET /api/v1/admin/databases' });
 
     if (path === 'databases' && req.method === 'GET') {
       const rows = [...dbs.keys()].map(entry);
@@ -105,9 +105,9 @@ async function mockAdmin({ loadPolls = 2, loadEnds = 'loaded' } = {}) {
       if (!dbs.has(name)) return notFound(name);
       const d = dbs.get(name);
       if (req.method === 'DELETE' && !action) {
-        if (d.state === 'loaded') return send(409, { error: `"${name}" is loaded`, help: `unload it first: POST /api/admin/databases/${name}/unload` });
+        if (d.state === 'loaded') return send(409, { error: `"${name}" is loaded`, help: `unload it first: POST /api/v1/admin/databases/${name}/unload` });
         const alias = Object.keys(aliases).find((a) => aliases[a] === name);
-        if (alias) return send(409, { error: `the alias "${alias}" names "${name}"`, help: `remove or flip the alias: DELETE /api/admin/aliases/${alias}` });
+        if (alias) return send(409, { error: `the alias "${alias}" names "${name}"`, help: `remove or flip the alias: DELETE /api/v1/admin/aliases/${alias}` });
         dbs.delete(name);
         return send(200, { name, trash: `trash/${name}-2026-11-22T10-00-00Z` });
       }
@@ -150,7 +150,7 @@ async function mockAdmin({ loadPolls = 2, loadEnds = 'loaded' } = {}) {
       if (refuseUnknown(ALLOWED.rename)) return;
       if (!aliases[alias]) return notFound(alias);
       if (dbs.has(body.name) || aliases[body.name]) {
-        return send(409, { error: `the name '${body.name}' is taken`, help: 'choose another name: GET /api/admin/databases lists the taken names' });
+        return send(409, { error: `the name '${body.name}' is taken`, help: 'choose another name: GET /api/v1/admin/databases lists the taken names' });
       }
       const target = aliases[alias];
       delete aliases[alias];
@@ -218,7 +218,7 @@ test('sendAdmin: JSON body with its content type, host headers, network failure 
   };
   const answer = await sendAdmin({ base: 'http://h/root/', fetch, headers: { 'X-Host': '1' } }, adminRequest.setAlias('live', 'acme'));
   assert.deepEqual(answer, { alias: 'live', target: 'acme' });
-  assert.equal(seen[0].url, 'http://h/root/api/admin/aliases/live');
+  assert.equal(seen[0].url, 'http://h/root/api/v1/admin/aliases/live');
   assert.equal(seen[0].init.method, 'PUT');
   assert.equal(seen[0].init.headers['Content-Type'], 'application/json');
   assert.equal(seen[0].init.headers['X-Host'], '1');
@@ -293,7 +293,7 @@ test('every admin action against the mock server, with the host headers', async 
     assert.match(gone.trash, /^trash\/notes-/);
     assert.equal(dbs.has('notes'), false);
     assert.deepEqual(aliases, {});
-    await assert.rejects(admin.get('notes'), (e) => e.status === 404 && /GET \/api\/admin\/databases/.test(e.help));
+    await assert.rejects(admin.get('notes'), (e) => e.status === 404 && /GET \/api\/v1\/admin\/databases/.test(e.help));
 
     // every request carried the JSON content type with its body; none was refused for headers
     for (const r of log) {
@@ -461,7 +461,7 @@ test('renameAlias: the request, the mock round trip, the form check and the outc
     await assert.rejects(admin.renameAlias('prod', 'other'), (err) => err instanceof AdminError
       && err.status === 409 && /choose another name/.test(err.help));
     await assert.rejects(admin.renameAlias('gone', 'x'), (err) => err instanceof AdminError && err.status === 404);
-    assert.ok(mock.log.some((r) => r.method === 'POST' && r.url === '/api/admin/aliases/prod/rename'));
+    assert.ok(mock.log.some((r) => r.method === 'POST' && r.url === '/api/v1/admin/aliases/prod/rename'));
   } finally {
     mock.server.close();
   }

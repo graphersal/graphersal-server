@@ -1,4 +1,4 @@
-//! The admin API's users and grants routes (`/api/admin/users...`, `/api/admin/grants...`),
+//! The admin API's users and grants routes (`/api/v1/admin/users...`, `/api/v1/admin/grants...`),
 //! over [`Admin::users`] and the other user operations (`crate::ops`); the console's `user`
 //! commands and the web UI's Users tab use them.
 //!

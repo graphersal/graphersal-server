@@ -1,4 +1,4 @@
-//! The admin operations: ONE implementation behind the admin HTTP API (`/api/admin/...`)
+//! The admin operations: ONE implementation behind the admin HTTP API (`/api/v1/admin/...`)
 //! and the console (`graphersal-server db ...`, [`crate::console`]).
 //!
 //! An [`Admin`] is either **online** (inside a running server: it has the [`Loader`], so a

@@ -3,7 +3,7 @@
 //! ([`McpUsage`]).
 //!
 //! **Switches.** `mcp.toml` (written by the server only: the web UI's MCP tab, `PUT
-//! /api/admin/mcp`, `PUT /api/admin/mcp/databases/<name>`, `graphersal-server mcp ...`; a
+//! /api/v1/admin/mcp`, `PUT /api/v1/admin/mcp/databases/<name>`, `graphersal-server mcp ...`; a
 //! missing file = the defaults):
 //!
 //! ```toml
@@ -765,7 +765,7 @@ impl McpUsage {
         (sessions, counter.calls, counter.errors)
     }
 
-    /// The statistics as JSON (`GET /api/admin/mcp` `usage`; book/src/reference/admin_api.md).
+    /// The statistics as JSON (`GET /api/v1/admin/mcp` `usage`; book/src/reference/admin_api.md).
     pub(crate) fn to_json(&self) -> Value {
         let state = self.lock();
         let mut identities: BTreeMap<String, u64> = BTreeMap::new();

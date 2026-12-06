@@ -1,7 +1,7 @@
 // Node tests of access in the `server` profile (ui/access-api.js, B4): the login and logout
-// against a mock of `POST /api/login` / `POST /api/logout` (node:http on port 0, shaped after
+// against a mock of `POST /api/ui/login` / `POST /api/ui/logout` (node:http on port 0, shaped after
 // book/src/reference/admin_api.md "Login"), the return path `next` (no open redirect), the principal and the
-// header, "my databases" (`GET /api/databases`), the refusal handling of the admin client (401:
+// header, "my databases" (`GET /api/v1/databases`), the refusal handling of the admin client (401:
 // login page; 404: recheck) and the per-principal profile views (ui/profile-views.json) checked
 // by the engine's validateProfile when a playground is found.
 // Run: node --test crates/graphersal-server/ui/tests/*.test.mjs
@@ -23,7 +23,7 @@ import { fetchDatabases } from '../databases.js';
 const UI = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TOKEN = 'a'.repeat(60) + 'b1c2';
 
-/** A mock server: login (TOKEN = bob), logout, `GET /api/databases` per cookie, the admin API
+/** A mock server: login (TOKEN = bob), logout, `GET /api/v1/databases` per cookie, the admin API
  * answering 401 without the cookie and 404 for bob (no admin role). */
 async function mockServer() {
   const log = [];
@@ -41,7 +41,7 @@ async function mockServer() {
       res.end(JSON.stringify(body));
     };
     const unauthorized = () => send(401, { error: 'log in first', login: '/' }, { 'WWW-Authenticate': 'Bearer' });
-    if (url.pathname === '/api/login' && req.method === 'POST') {
+    if (url.pathname === '/api/ui/login' && req.method === 'POST') {
       let body;
       try {
         body = JSON.parse(raw);
@@ -55,12 +55,12 @@ async function mockServer() {
         'Set-Cookie': 'gs_session=s1; HttpOnly; SameSite=Strict; Path=/',
       });
     }
-    if (url.pathname === '/api/logout' && req.method === 'POST') {
+    if (url.pathname === '/api/ui/logout' && req.method === 'POST') {
       const ended = !!who;
       sessions.delete('s1');
       return send(200, { loggedOut: ended }, { 'Set-Cookie': 'gs_session=; Max-Age=0' });
     }
-    if (url.pathname === '/api/databases' && req.method === 'GET') {
+    if (url.pathname === '/api/v1/databases' && req.method === 'GET') {
       if (!who) return send(200, { databases: [{ name: 'demo', state: 'loaded', level: 'read', readOnly: true, description: '', playground: '/db/demo/' }] });
       return send(200, {
         databases: [
@@ -75,7 +75,7 @@ async function mockServer() {
     if (url.pathname === '/api/info') {
       return send(200, { protocol: 'graphersal/1', principal: who ? { id: 'bob', kind: 'user', admin: false } : { id: 'anonymous', kind: 'anonymous', admin: false } });
     }
-    if (url.pathname.startsWith('/api/admin/')) {
+    if (url.pathname.startsWith('/api/v1/admin/')) {
       if (!who) return unauthorized();
       return send(404, { error: `unknown endpoint ${url.pathname}` });
     }
@@ -158,7 +158,7 @@ test('login, my databases and logout against the mock', async () => {
     // The token is trimmed and sent as the only field.
     const principal = await login(options, ` ${TOKEN} `);
     assert.deepEqual(principal, { id: 'bob', kind: 'user', admin: false });
-    const sent = srv.log.filter((e) => e.path === '/api/login').at(-1);
+    const sent = srv.log.filter((e) => e.path === '/api/ui/login').at(-1);
     assert.equal(sent.method, 'POST');
     assert.deepEqual(JSON.parse(sent.body), { token: TOKEN });
     assert.equal(jar.jar(), 'gs_session=s1');

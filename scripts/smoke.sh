@@ -125,10 +125,10 @@ header() { # header NAME: the value of the header NAME in $HEAD
 
 # load NAME: loads the database NAME and waits until it is loaded.
 load() {
-  req POST "/api/admin/databases/$1/load"
+  req POST "/api/v1/admin/databases/$1/load"
   case "$STATUS" in 200 | 202) ;; *) fail "load $1: HTTP $STATUS: $(head -c 400 "$BODY")" ;; esac
   for _ in $(seq 1 300); do
-    req GET "/api/admin/databases/$1"
+    req GET "/api/v1/admin/databases/$1"
     case "$(jget state)" in
       loaded) return 0 ;;
       loading) sleep 0.2 ;;
@@ -261,7 +261,7 @@ expect_json principal.kind anonymous
 expect_json login /
 expect_json uiProfile.name server
 expect_json uploadBytes null
-AUTH= req GET /api/admin/databases
+AUTH= req GET /api/v1/admin/databases
 expect_status 401
 expect_json login /
 AUTH= req GET /db/acme/api/info
@@ -272,10 +272,10 @@ expect_status 303
 req GET /api/info
 expect_json principal.kind user
 expect_json principal.admin true
-AUTH= jreq POST /api/login '{"token": "0000"}'
+AUTH= jreq POST /api/ui/login '{"token": "0000"}'
 expect_status 401
 ADMIN_TOKEN=$AUTH
-AUTH= jreq POST /api/login "{\"token\": \"$ADMIN_TOKEN\"}"
+AUTH= jreq POST /api/ui/login "{\"token\": \"$ADMIN_TOKEN\"}"
 expect_status 200
 COOKIE=$(header Set-Cookie)
 case "$COOKIE" in
@@ -283,12 +283,12 @@ case "$COOKIE" in
   *) fail "login cookie: $COOKIE" ;;
 esac
 COOKIE=${COOKIE%%;*}
-AUTH= req GET /api/admin/databases -H "Cookie: $COOKIE"
+AUTH= req GET /api/v1/admin/databases -H "Cookie: $COOKIE"
 expect_status 200
-AUTH= req POST /api/logout -H "Cookie: $COOKIE"
+AUTH= req POST /api/ui/logout -H "Cookie: $COOKIE"
 expect_status 200
 expect_json logged_out true
-AUTH= req GET /api/admin/databases -H "Cookie: $COOKIE"
+AUTH= req GET /api/v1/admin/databases -H "Cookie: $COOKIE"
 expect_status 401
 ok
 
@@ -296,7 +296,7 @@ STEP="api v1: versioned paths, deprecated aliases, the two descriptions"
 req GET /api/v1/admin/databases
 expect_status 200
 [ -z "$(header Deprecation)" ] || fail "a v1 answer says Deprecation: $(header Deprecation)"
-req GET /api/admin/databases
+req GET /api/v1/admin/databases
 expect_status 200
 [ "$(header Deprecation)" = "@1796169600" ] || fail "the alias's Deprecation: $(header Deprecation)"
 case "$(header Link)" in
@@ -356,10 +356,10 @@ ok
 # --- databases ----------------------------------------------------------------------------
 
 STEP="server settings: a live key applies at once, a restart key is pending"
-req GET /api/admin/config
+req GET /api/v1/admin/config
 expect_status 200
 REV=$(jget revision)
-jreq PUT /api/admin/config '{"set": {"limits.upload_bytes": 3221225472, "limits.max_connections": 300}}' -H "If-Match: \"$REV\""
+jreq PUT /api/v1/admin/config '{"set": {"limits.upload_bytes": 3221225472, "limits.max_connections": 300}}' -H "If-Match: \"$REV\""
 expect_status 200
 expect_json applied '["limits.upload_bytes"]'
 expect_json restartPending '["limits.max_connections"]'
@@ -370,23 +370,23 @@ expect_json uploadBytes 3221225472
 grep -q "restart pending" "$WORK/config.out" || fail "config get: $(cat "$WORK/config.out")"
 "$BIN" config unset limits.max_connections --dir "$DIR" >"$WORK/config.out" 2>&1 ||
   fail "config unset: $(cat "$WORK/config.out")"
-req GET /api/admin/config
+req GET /api/v1/admin/config
 expect_json restartPending '[]'
 ok
 
 STEP="create plain, base and layer"
-jreq POST /api/admin/databases '{"name": "acme", "description": "smoke"}'
+jreq POST /api/v1/admin/databases '{"name": "acme", "description": "smoke"}'
 expect_status 201
 expect_json kind plain
-jreq POST /api/admin/databases '{"name": "product", "role": "base"}'
+jreq POST /api/v1/admin/databases '{"name": "product", "role": "base"}'
 expect_status 201
 expect_json role base
 expect_json read_only true
-jreq POST /api/admin/databases '{"name": "acme-l", "base": "product"}'
+jreq POST /api/v1/admin/databases '{"name": "acme-l", "base": "product"}'
 expect_status 201
 expect_json kind layer
 expect_json base product
-req GET /api/admin/databases
+req GET /api/v1/admin/databases
 expect_status 200
 expect_json databases.0.name acme
 ok
@@ -394,7 +394,7 @@ ok
 STEP="load"
 load acme
 load acme-l
-req GET /api/admin/databases/product
+req GET /api/v1/admin/databases/product
 expect_json pooled true
 ok
 
@@ -456,7 +456,7 @@ grep -q "^  served at: $URL/db/acme/\$" "$WORK/load.out" ||
   fail "db delete of a loaded database succeeded"
 grep -q "^Help: unload it first: graphersal-server db unload acme --dir " "$WORK/delete.err" ||
   fail "the help is not the console command: $(cat "$WORK/delete.err")"
-if grep -q "/api/admin" "$WORK/delete.err"; then fail "the console help names a route"; fi
+if grep -q "/api/v1/admin" "$WORK/delete.err"; then fail "the console help names a route"; fi
 ok
 
 STEP="the server directory is private to its owner; --token goes through the server"
@@ -479,20 +479,20 @@ USER_TOKEN=$(sed -n 's/^  token: *//p' "$WORK/user.out")
 [ ${#USER_TOKEN} = 64 ] || fail "user add printed no token: $(cat "$WORK/user.out")"
 AUTH=$USER_TOKEN req GET /db/acme/api/info
 expect_status 404
-jreq POST /api/admin/grants '{"subject": "smokey", "database": "acme", "level": "read"}'
+jreq POST /api/v1/admin/grants '{"subject": "smokey", "database": "acme", "level": "read"}'
 expect_status 200
 expect_json subject user:smokey
 AUTH=$USER_TOKEN req GET /db/acme/api/info
 expect_status 200
-AUTH=$USER_TOKEN req GET /api/admin/users
+AUTH=$USER_TOKEN req GET /api/v1/admin/users
 expect_status 404
-req GET /api/admin/users/smokey
+req GET /api/v1/admin/users/smokey
 expect_status 200
 expect_json token_last4 "${USER_TOKEN:60:4}"
 "$BIN" user list --dir "$DIR" >"$WORK/users.out" 2>"$WORK/users.err" ||
   fail "user list: $(cat "$WORK/users.err")"
 grep -q "…${USER_TOKEN:60:4}" "$WORK/users.out" || fail "user list: $(cat "$WORK/users.out")"
-req POST /api/admin/users/smokey/token
+req POST /api/v1/admin/users/smokey/token
 expect_status 200
 AUTH=$USER_TOKEN req GET /api/info
 expect_status 401
@@ -520,54 +520,54 @@ execute acme 'g.v().has_label("person").count().next()'
 [ "$RESULT" = 1 ] || fail "acme counts $RESULT after the reader's refused write"
 AUTH=$READER_TOKEN req GET /db/acme-l/api/info
 expect_status 404
-AUTH=$READER_TOKEN req GET /api/databases
+AUTH=$READER_TOKEN req GET /api/v1/databases
 expect_status 200
 expect_json databases.0.name acme
 expect_json databases.0.level read
 expect_json databases.1 null
-AUTH=$READER_TOKEN req GET /api/admin/databases
+AUTH=$READER_TOKEN req GET /api/v1/admin/databases
 expect_status 404
 ok
 
 STEP="the reserved name jobs is refused"
-jreq POST /api/admin/databases '{"name": "jobs"}'
+jreq POST /api/v1/admin/databases '{"name": "jobs"}'
 expect_status 400
 expect_body_contains "reserved"
 ok
 
 STEP="alias flip"
-jreq PUT /api/admin/aliases/current '{"target": "acme"}'
+jreq PUT /api/v1/admin/aliases/current '{"target": "acme"}'
 expect_status 200
 execute current 'g.v().has_label("person").count().next()'
 [ "$RESULT" = 1 ] || fail "current -> acme counts $RESULT"
-jreq PUT /api/admin/aliases/current '{"target": "acme-l"}'
+jreq PUT /api/v1/admin/aliases/current '{"target": "acme-l"}'
 expect_status 200
 execute current 'g.v().has_label("person").count().next()'
 [ "$RESULT" = 2 ] || fail "current -> acme-l counts $RESULT"
 ok
 
 STEP="a stale revision is refused (412), the current one passes"
-req GET /api/admin/aliases
+req GET /api/v1/admin/aliases
 expect_status 200
 REV=$(jget revision)
 [ "$(header ETag)" = "\"$REV\"" ] || fail "ETag $(header ETag), revision $REV"
-jreq PUT /api/admin/aliases/current '{"target": "acme"}' -H "If-Match: \"$REV\""
+jreq PUT /api/v1/admin/aliases/current '{"target": "acme"}' -H "If-Match: \"$REV\""
 expect_status 200
-jreq PUT /api/admin/aliases/current '{"target": "acme-l"}' -H "If-Match: \"$REV\""
+jreq PUT /api/v1/admin/aliases/current '{"target": "acme-l"}' -H "If-Match: \"$REV\""
 expect_status 412
 expect_json code 5009
 expect_json help "changed by someone else: reload"
 NEW=$(jget details.revision)
-req GET /api/admin/aliases
+req GET /api/v1/admin/aliases
 expect_json aliases.current acme
-req DELETE /api/admin/aliases/current -H "If-Match: \"$REV\""
+req DELETE /api/v1/admin/aliases/current -H "If-Match: \"$REV\""
 expect_status 412
-jreq PUT /api/admin/aliases/current '{"target": "acme-l"}' -H "If-Match: \"$NEW\""
+jreq PUT /api/v1/admin/aliases/current '{"target": "acme-l"}' -H "If-Match: \"$NEW\""
 expect_status 200
 ok
 
 STEP="read-only refuses a write"
-jreq PUT /api/admin/databases/acme/read-only '{"read_only": true}'
+jreq PUT /api/v1/admin/databases/acme/read-only '{"read_only": true}'
 expect_status 200
 expect_json read_only true
 jreq POST /db/acme/api/execute '{"script": "g.add_v(\"person\").iterate()"}'
@@ -575,7 +575,7 @@ if [ "$STATUS" = 200 ] && [ "$(jget ok)" = true ]; then
   fail "a write on a read-only database succeeded"
 fi
 expect_body_contains "read-only"
-jreq PUT /api/admin/databases/acme/read-only '{"read_only": false}'
+jreq PUT /api/v1/admin/databases/acme/read-only '{"read_only": false}'
 expect_status 200
 expect_json read_only false
 execute acme 'g.v().has_label("person").count().next()'
@@ -583,7 +583,7 @@ execute acme 'g.v().has_label("person").count().next()'
 ok
 
 STEP="database settings: view, a change based on the revision, 412, a limit applied at once (B7, S1)"
-req GET /api/admin/databases/acme/settings
+req GET /api/ui/admin/databases/acme/settings
 expect_status 200
 expect_json name acme
 expect_json database.state loaded
@@ -591,57 +591,57 @@ expect_json store.damage_policy maintenance
 expect_json limits.loaded true
 REV=$(jget revision)
 [ "$(header ETag)" = "\"$REV\"" ] || fail "ETag $(header ETag), revision $REV"
-jreq PUT /api/admin/databases/acme/settings '{"description": "smoke settings"}' -H "If-Match: \"$REV\""
+jreq PUT /api/v1/admin/databases/acme/settings '{"description": "smoke settings"}' -H "If-Match: \"$REV\""
 expect_status 200
 expect_json database.description "smoke settings"
-jreq PUT /api/admin/databases/acme/settings '{"auto_load": true}' -H "If-Match: \"$REV\""
+jreq PUT /api/v1/admin/databases/acme/settings '{"auto_load": true}' -H "If-Match: \"$REV\""
 expect_status 412
 expect_json help "changed by someone else: reload"
-jreq PUT /api/admin/databases/acme/settings '{"limits": {"max_operations": -1}}'
+jreq PUT /api/v1/admin/databases/acme/settings '{"limits": {"max_operations": -1}}'
 expect_status 400
-jreq PUT /api/admin/databases/acme/settings '{"limits": {"max_operations": 1000}}'
+jreq PUT /api/v1/admin/databases/acme/settings '{"limits": {"max_operations": 1000}}'
 expect_status 200
 expect_json limits.reloadNeeded false
 HEAVY='let n = 0; while n < 20000 { n += 1; } n'
 jreq POST /db/acme/api/execute "$(python3 -I -c 'import json,sys; print(json.dumps({"script": sys.argv[1]}))' "$HEAVY")"
 [ "$(jget ok)" = false ] || fail "the limit did not apply at once: $(head -c 400 "$BODY")"
 expect_body_contains "operations"
-jreq PUT /api/admin/databases/acme/settings '{"limits": {"max_operations": null}}'
+jreq PUT /api/v1/admin/databases/acme/settings '{"limits": {"max_operations": null}}'
 expect_status 200
 execute acme "$HEAVY"
 [ "$RESULT" = 20000 ] || fail "still limited after the override was cleared: $RESULT"
 ok
 
 STEP="journal durability: written at once, in effect at the next load (S3)"
-jreq PUT /api/admin/databases/acme/settings '{"durability": "sometimes"}'
+jreq PUT /api/v1/admin/databases/acme/settings '{"durability": "sometimes"}'
 expect_status 400
 expect_body_contains "every-commit"
-jreq PUT /api/admin/databases/acme/settings '{"durability": "interval-1000"}'
+jreq PUT /api/v1/admin/databases/acme/settings '{"durability": "interval-1000"}'
 expect_status 200
 expect_json durability.value interval-1000
 expect_json durability.inEffect every-commit
 expect_json durability.reloadNeeded true
-req POST /api/admin/databases/acme/unload
+req POST /api/v1/admin/databases/acme/unload
 expect_status 200
 load acme
-req GET /api/admin/databases/acme/settings
+req GET /api/ui/admin/databases/acme/settings
 expect_status 200
 expect_json durability.inEffect interval-1000
 expect_json durability.reloadNeeded false
 execute acme 'g.v().has_label("person").count().next()'
 [ "$RESULT" = 1 ] || fail "acme counts $RESULT after the reload"
-jreq PUT /api/admin/databases/product/settings '{"durability": "os"}'
+jreq PUT /api/v1/admin/databases/product/settings '{"durability": "os"}'
 expect_status 409
-jreq PUT /api/admin/databases/acme/settings '{"durability": "every-commit"}'
+jreq PUT /api/v1/admin/databases/acme/settings '{"durability": "every-commit"}'
 expect_status 200
 expect_json durability.reloadNeeded true
 ok
 
 STEP="run administration (list and stop another client's query)"
-req GET /api/admin/runs
+req GET /api/v1/admin/runs
 expect_status 200
 expect_json textHeadChars 200
-req GET /db/acme/api/admin/runs
+req GET /db/acme/api/v1/admin/runs
 expect_status 404
 # A page's endless query, in the background; the admin sees it and stops it.
 curl -sS -o "$WORK/endless.json" --max-time 120 -H 'Content-Type: application/json' \
@@ -651,7 +651,7 @@ curl -sS -o "$WORK/endless.json" --max-time 120 -H 'Content-Type: application/js
 ENDLESS_PID=$!
 RUN_ID=""
 for _ in $(seq 1 300); do
-  req GET /api/admin/databases/acme/runs
+  req GET /api/v1/admin/databases/acme/runs
   expect_status 200
   RUN_ID=$(python3 -I -c '
 import json, sys
@@ -662,27 +662,27 @@ print(next((str(r["id"]) for r in runs if r.get("alias") == "endless" and r.get(
   sleep 0.1
 done
 [ -n "$RUN_ID" ] || fail "the endless query never showed: $(head -c 400 "$BODY")"
-req GET /api/admin/runs
+req GET /api/v1/admin/runs
 # The page's run key as graphersal-serve keeps it: the caller's identity, then its client id.
 expect_body_contains '"client":"[0-9]\{1,\}:[^"/]\{1,\}/page:smoke"'
-jreq POST /api/admin/databases/acme/runs/cancel "{\"id\": $RUN_ID}"
+jreq POST /api/v1/admin/databases/acme/runs/cancel "{\"id\": $RUN_ID}"
 expect_status 200
 expect_json cancelled true
 wait "$ENDLESS_PID" || fail "the endless query's request failed"
 grep -q '"ok":false' "$WORK/endless.json" || fail "the stopped query answered: $(head -c 400 "$WORK/endless.json")"
-jreq POST /api/admin/databases/acme/runs/cancel "{\"id\": $RUN_ID}"
+jreq POST /api/v1/admin/databases/acme/runs/cancel "{\"id\": $RUN_ID}"
 expect_json cancelled false
 ok
 
 STEP="backup and restore into a new name"
-req POST /api/admin/databases/acme/backup
+req POST /api/v1/admin/databases/acme/backup
 expect_status 201
 BACKUP=$(jget backup)
 [ -f "$DIR/$(jget file)" ] || fail "no backup file $(jget file)"
-req GET /api/admin/databases/acme/backups
+req GET /api/v1/admin/databases/acme/backups
 expect_status 200
 expect_json backups.0.backup "$BACKUP"
-jreq POST /api/admin/databases/acme/restore "{\"backup\": \"$BACKUP\", \"name\": \"acme-restored\"}"
+jreq POST /api/v1/admin/databases/acme/restore "{\"backup\": \"$BACKUP\", \"name\": \"acme-restored\"}"
 expect_status 201
 expect_json name acme-restored
 expect_json replaced false
@@ -692,7 +692,7 @@ execute acme-restored 'g.v().has_label("person").count().next()'
 ok
 
 STEP="server backup (API download) restored into a new directory"
-OUT="$WORK/server-backup.zip" req GET "/api/admin/server-backup?with_databases=1"
+OUT="$WORK/server-backup.zip" req GET "/api/v1/admin/server-backup?with_databases=1"
 expect_status 200
 [ "$(header X-Graphersal-Server-Backup)" = with-databases ] || fail "X-Graphersal-Server-Backup: $(header X-Graphersal-Server-Backup)"
 [ -s "$WORK/server-backup.zip" ] || fail "empty server backup"
@@ -706,11 +706,11 @@ grep -q "serve --dir" "$WORK/restore.out" || fail "no next command: $(cat "$WORK
 ok
 
 STEP="export and re-import by upload"
-OUT="$WORK/acme.gsnap" req GET /api/admin/databases/acme/export
+OUT="$WORK/acme.gsnap" req GET /api/v1/admin/databases/acme/export
 expect_status 200
 [ "$(header X-Graphersal-Snapshot)" = full ] || fail "X-Graphersal-Snapshot: $(header X-Graphersal-Snapshot)"
 [ -s "$WORK/acme.gsnap" ] || fail "empty export"
-req POST "/api/admin/import?name=acme-imported&description=re-imported" \
+req POST "/api/v1/admin/import?name=acme-imported&description=re-imported" \
   -H 'Content-Type: application/octet-stream' --data-binary "@$WORK/acme.gsnap"
 expect_status 201
 expect_json import.format snapshot
@@ -722,13 +722,13 @@ ok
 
 STEP="import from the inbox"
 cp "$WORK/acme.gsnap" "$DIR/imports/acme-inbox.gsnap"
-req GET /api/admin/imports
+req GET /api/v1/admin/imports
 expect_status 200
 expect_json imports.0.name acme-inbox.gsnap
 expect_json imports.0.kind snapshot
-jreq POST /api/admin/import '{"inbox": "../server.toml", "name": "evil"}'
+jreq POST /api/v1/admin/import '{"inbox": "../server.toml", "name": "evil"}'
 expect_status 400
-jreq POST /api/admin/import '{"inbox": "acme-inbox.gsnap", "name": "acme-inbox"}'
+jreq POST /api/v1/admin/import '{"inbox": "acme-inbox.gsnap", "name": "acme-inbox"}'
 expect_status 201
 expect_json import.format snapshot
 load acme-inbox
@@ -737,16 +737,16 @@ execute acme-inbox 'g.v().has_label("person").count().next()'
 ok
 
 STEP="promote + layer sees base data"
-req POST /api/admin/databases/acme-restored/promote
+req POST /api/v1/admin/databases/acme-restored/promote
 expect_status 409
 expect_body_contains "unload"
-req POST /api/admin/databases/acme-restored/unload
+req POST /api/v1/admin/databases/acme-restored/unload
 expect_status 200
-req POST /api/admin/databases/acme-restored/promote
+req POST /api/v1/admin/databases/acme-restored/promote
 expect_status 200
 expect_json role base
 expect_json read_only true
-jreq POST /api/admin/databases '{"name": "restored-l", "base": "acme-restored"}'
+jreq POST /api/v1/admin/databases '{"name": "restored-l", "base": "acme-restored"}'
 expect_status 201
 load restored-l
 execute restored-l 'g.v().has_label("person").count().next()'
@@ -754,7 +754,7 @@ execute restored-l 'g.v().has_label("person").count().next()'
 execute restored-l 'g.add_v("person").property("name", "dan").iterate()'
 execute restored-l 'g.v().has_label("person").count().next()'
 [ "$RESULT" = 2 ] || fail "restored-l counts $RESULT after its own write, expected 2"
-req POST "/api/admin/import?name=acme-base&role=base" \
+req POST "/api/v1/admin/import?name=acme-base&role=base" \
   -H 'Content-Type: application/octet-stream' --data-binary "@$WORK/acme.gsnap"
 expect_status 201
 expect_json role base
@@ -762,7 +762,7 @@ expect_json read_only true
 ok
 
 STEP="models list"
-req GET /api/admin/models
+req GET /api/v1/admin/models
 expect_status 200
 [ "$(jget models)" = "[]" ] || fail "models: $(jget models)"
 [ "$(jget missing)" = "[]" ] || fail "missing: $(jget missing)"
@@ -789,34 +789,34 @@ open(os.path.join(d, "README.md"), "w").write("---\nlicense: mit\n---\n# A tiny 
 PY
 COPYFILE_DISABLE=1 tar -cf "$WORK/tiny-model.tar" --format ustar -C "$WORK" tiny-model \
   || fail "cannot write the model archive"
-req POST "/api/admin/models?repo=smoke%2Ftiny&license=mit&format=tar" \
+req POST "/api/v1/admin/models?repo=smoke%2Ftiny&license=mit&format=tar" \
   -H 'Content-Type: application/octet-stream' --data-binary "@$WORK/tiny-model.tar"
 expect_status 201
 expect_json added.0.repo smoke/tiny
-req GET /api/admin/models
+req GET /api/v1/admin/models
 expect_json models.0.repo smoke/tiny
 # The same model as a gzip-compressed tar (format detected): the same blob, added again.
 gzip -c "$WORK/tiny-model.tar" > "$WORK/tiny-model.tar.gz" || fail "cannot gzip the archive"
-req POST "/api/admin/models?repo=smoke%2Ftiny&license=mit" \
+req POST "/api/v1/admin/models?repo=smoke%2Ftiny&license=mit" \
   -H 'Content-Type: application/octet-stream' --data-binary "@$WORK/tiny-model.tar.gz"
 expect_status 201
 expect_json added.0.repo smoke/tiny
 ok
 
 STEP="a database created with a shared model, a model attached as the default"
-jreq POST /api/admin/databases '{"name": "kb-model", "models": ["smoke/tiny"], "default_model": "smoke/tiny"}'
+jreq POST /api/v1/admin/databases '{"name": "kb-model", "models": ["smoke/tiny"], "default_model": "smoke/tiny"}'
 expect_status 201
-req GET /api/admin/databases/kb-model/settings
+req GET /api/ui/admin/databases/kb-model/settings
 expect_json store.default_model smoke/tiny
-jreq POST /api/admin/databases '{"name": "kb-attach"}'
+jreq POST /api/v1/admin/databases '{"name": "kb-attach"}'
 expect_status 201
-jreq POST /api/admin/databases/kb-attach/models '{"repo": "smoke/tiny", "default": true}'
+jreq POST /api/v1/admin/databases/kb-attach/models '{"repo": "smoke/tiny", "default": true}'
 expect_status 200
 expect_json attached true
 expect_json default_model smoke/tiny
-jreq POST /api/admin/databases/kb-attach/models '{"repo": "smoke/none"}'
+jreq POST /api/v1/admin/databases/kb-attach/models '{"repo": "smoke/none"}'
 expect_status 404
-req GET /api/admin/databases/kb-attach/settings
+req GET /api/ui/admin/databases/kb-attach/settings
 expect_json store.default_model smoke/tiny
 ok
 
@@ -894,9 +894,9 @@ expect_status 200
   fail "mcp db product off: $(cat "$WORK/mcp.err")"
 tool list_graphs '{}'
 echo "$TOOL_TEXT" | grep -q '"product"' && fail "product still listed: $TOOL_TEXT"
-jreq PUT /api/admin/mcp/databases/product '{"exposed": true}'
+jreq PUT /api/v1/admin/mcp/databases/product '{"exposed": true}'
 expect_status 200
-req GET /api/admin/mcp
+req GET /api/v1/admin/mcp
 expect_status 200
 expect_json serving true
 [ "$(jget usage.calls.refused)" -ge 1 ] || fail "no refused request counted: $(cat "$BODY")"
@@ -918,7 +918,7 @@ esac
 echo "$TOOL_TEXT" | grep -q '"n": *2' || fail "gql on live: $TOOL_TEXT"
 tool gql '{"query": "MATCH (p:person) RETURN count(p) AS n"}'
 case "$TOOL_TEXT" in note:*) fail "the note came twice: $TOOL_TEXT" ;; esac
-jreq POST /api/admin/aliases/live/rename '{"name": "acme-l"}'
+jreq POST /api/v1/admin/aliases/live/rename '{"name": "acme-l"}'
 expect_status 409
 req GET /db/current/api/info
 expect_status 404
@@ -929,28 +929,28 @@ ok
 # --- unload, delete, stop -----------------------------------------------------------------
 
 STEP="unload"
-req DELETE /api/admin/databases/acme-imported
+req DELETE /api/v1/admin/databases/acme-imported
 expect_status 409
-req POST /api/admin/databases/acme-imported/unload
+req POST /api/v1/admin/databases/acme-imported/unload
 expect_status 200
 expect_json unloaded true
-req GET /api/admin/databases/acme-imported
+req GET /api/v1/admin/databases/acme-imported
 expect_json state unloaded
 req GET /db/acme-imported/api/info
 expect_status 409
 ok
 
 STEP="delete"
-req DELETE /api/admin/databases/acme-imported
+req DELETE /api/v1/admin/databases/acme-imported
 expect_status 200
 [ -d "$DIR/$(jget trash)" ] || fail "no trash directory $(jget trash)"
 [ ! -e "$DIR/databases/acme-imported" ] || fail "databases/acme-imported is still there"
-req GET /api/admin/databases/acme-imported
+req GET /api/v1/admin/databases/acme-imported
 expect_status 404
 ok
 
 STEP="sessions: a browser login and an MCP session before a restart"
-AUTH= jreq POST /api/login "{\"token\": \"$ADMIN_TOKEN\"}"
+AUTH= jreq POST /api/ui/login "{\"token\": \"$ADMIN_TOKEN\"}"
 expect_status 200
 KEPT_COOKIE=$(header Set-Cookie)
 KEPT_COOKIE=${KEPT_COOKIE%%;*}
@@ -1002,7 +1002,7 @@ for _ in $(seq 1 150); do
   sleep 0.2
 done
 [ "$STATUS" = 200 ] || fail "/readyz answers $STATUS"
-AUTH= req GET /api/admin/databases -H "Cookie: $KEPT_COOKIE"
+AUTH= req GET /api/v1/admin/databases -H "Cookie: $KEPT_COOKIE"
 expect_status 200
 # The session keeps its selection: acme is not loaded after the restart, and the call names it.
 tool gql '{"query": "MATCH (p:person) RETURN count(p) AS n"}'
@@ -1014,17 +1014,17 @@ esac
 ok
 
 STEP="model download from Hugging Face (the stand-in), then stop"
-jreq POST /api/admin/models/download '{"repo": "acme/tiny"}'
+jreq POST /api/v1/admin/models/download '{"repo": "acme/tiny"}'
 expect_status 202
 for _ in $(seq 1 300); do
-  req GET /api/admin/models/download
+  req GET /api/v1/admin/models/download
   [ "$(jget download.state)" = running ] || break
   sleep 0.1
 done
 expect_json download.state done
 expect_json download.report.license mit
 expect_json download.added.added.0.repo acme/tiny
-req GET /api/admin/models
+req GET /api/v1/admin/models
 expect_body_contains '"repo":"acme/tiny"'
 kill -TERM "$SERVER_PID"
 for _ in $(seq 1 300); do

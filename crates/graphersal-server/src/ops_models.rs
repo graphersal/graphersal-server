@@ -1,5 +1,5 @@
 //! The shared models in the admin core: listing, adding, removing (`models list|add|remove`,
-//! `/api/admin/models`), the adoption after every build and at server start (module docs of
+//! `/api/v1/admin/models`), the adoption after every build and at server start (module docs of
 //! [`crate::models`]).
 
 use std::collections::BTreeSet;

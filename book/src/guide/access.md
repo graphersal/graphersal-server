@@ -171,7 +171,7 @@ token.
 
 | Request | Anonymous | Logged in without the right |
 |---|---|---|
-| `/api/v1/admin/...`, `/api/ui/admin/...` (admin API, Runs, Users; the deprecated `/api/admin/...` too) | `401` (code `2501`, `details.login: "/"`) | `404`, as if the API did not exist |
+| `/api/v1/admin/...`, `/api/ui/admin/...` (admin API, Runs, Users) | `401` (code `2501`, `details.login: "/"`) | `404`, as if the API did not exist |
 | `/db/<name>/...` API without a grant | `401` for **every** name, existing or not, so nothing about existence leaks | `404`, the unknown-name answer |
 | `GET /db/<name>/openapi.json` (the database's API description) without a grant | `401` (a client's document, not a page: no redirect) | `404` |
 | `GET /openapi.json` (the server's API description) | served (public: it carries no data) | served |

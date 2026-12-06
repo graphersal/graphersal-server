@@ -470,7 +470,7 @@ fn wait_loaded(address: SocketAddr, name: &str) -> Value {
         let (status, entry) = call(
             address,
             "GET",
-            &format!("/api/admin/databases/{name}"),
+            &format!("/api/v1/admin/databases/{name}"),
             None,
         );
         assert_eq!(status, 200, "{entry}");
@@ -510,21 +510,21 @@ fn bases_by_import_and_by_promotion_over_http() {
 
     // Upload with role=base.
     let bytes = fs::read(&graphson).unwrap();
-    let (status, entry) = upload(address, "/api/admin/import?name=up&role=base", &bytes);
+    let (status, entry) = upload(address, "/api/v1/admin/import?name=up&role=base", &bytes);
     assert_eq!(status, 201, "{entry}");
     assert_eq!(entry["role"], "base");
     assert_eq!(entry["read_only"], true);
     assert_eq!(entry["kind"], "plain");
     assert_eq!(entry["import"]["format"], "graphson");
     // An unknown role: 400 before the body is read.
-    let (status, answer) = upload(address, "/api/admin/import?name=x&role=boss", &bytes);
+    let (status, answer) = upload(address, "/api/v1/admin/import?name=x&role=boss", &bytes);
     assert_eq!(status, 400, "{answer}");
     // The JSON path form.
     let path = graphson.to_str().unwrap();
     let (status, entry) = call(
         address,
         "POST",
-        "/api/admin/import",
+        "/api/v1/admin/import",
         Some(json!({"path": path, "name": "by-path", "role": "base"})),
     );
     assert_eq!(status, 201, "{entry}");
@@ -532,7 +532,7 @@ fn bases_by_import_and_by_promotion_over_http() {
     let (status, answer) = call(
         address,
         "POST",
-        "/api/admin/import",
+        "/api/v1/admin/import",
         Some(json!({"path": path, "name": "x", "role": "boss"})),
     );
     assert_eq!(status, 400, "{answer}");
@@ -540,7 +540,7 @@ fn bases_by_import_and_by_promotion_over_http() {
     let (status, _) = call(
         address,
         "POST",
-        "/api/admin/databases",
+        "/api/v1/admin/databases",
         Some(json!({"name": "l0", "base": "up"})),
     );
     assert_eq!(status, 201);
@@ -548,7 +548,7 @@ fn bases_by_import_and_by_promotion_over_http() {
     let (status, answer) = call(
         address,
         "POST",
-        "/api/admin/import",
+        "/api/v1/admin/import",
         Some(json!({"path": layer_store.to_str().unwrap(), "name": "x", "role": "base"})),
     );
     assert_eq!(status, 400, "{answer}");
@@ -558,29 +558,44 @@ fn bases_by_import_and_by_promotion_over_http() {
     let (status, _) = call(
         address,
         "POST",
-        "/api/admin/import",
+        "/api/v1/admin/import",
         Some(json!({"path": path, "name": "acme"})),
     );
     assert_eq!(status, 201);
-    call(address, "POST", "/api/admin/databases/acme/load", None);
+    call(address, "POST", "/api/v1/admin/databases/acme/load", None);
     assert_eq!(wait_loaded(address, "acme")["state"], "loaded");
-    let (status, answer) = call(address, "POST", "/api/admin/databases/acme/promote", None);
+    let (status, answer) = call(
+        address,
+        "POST",
+        "/api/v1/admin/databases/acme/promote",
+        None,
+    );
     assert_eq!(status, 409, "{answer}");
     let help = answer["help"].as_str().unwrap_or_default();
     assert!(
         help.contains("POST /api/v1/admin/databases/acme/unload"),
         "{answer}"
     );
-    let (status, _) = call(address, "POST", "/api/admin/databases/acme/unload", None);
+    let (status, _) = call(address, "POST", "/api/v1/admin/databases/acme/unload", None);
     assert_eq!(status, 200);
-    let (status, entry) = call(address, "POST", "/api/admin/databases/acme/promote", None);
+    let (status, entry) = call(
+        address,
+        "POST",
+        "/api/v1/admin/databases/acme/promote",
+        None,
+    );
     assert_eq!(status, 200, "{entry}");
     assert_eq!(entry["role"], "base");
     assert_eq!(entry["read_only"], true);
     // Again (a base), a layer, an unknown database, GET.
-    let (status, answer) = call(address, "POST", "/api/admin/databases/acme/promote", None);
+    let (status, answer) = call(
+        address,
+        "POST",
+        "/api/v1/admin/databases/acme/promote",
+        None,
+    );
     assert_eq!(status, 409, "{answer}");
-    let (status, answer) = call(address, "POST", "/api/admin/databases/l0/promote", None);
+    let (status, answer) = call(address, "POST", "/api/v1/admin/databases/l0/promote", None);
     assert_eq!(status, 409, "{answer}");
     assert!(
         answer["help"]
@@ -589,26 +604,31 @@ fn bases_by_import_and_by_promotion_over_http() {
             .contains("materialize=true"),
         "{answer}"
     );
-    let (status, _) = call(address, "POST", "/api/admin/databases/nope/promote", None);
+    let (status, _) = call(
+        address,
+        "POST",
+        "/api/v1/admin/databases/nope/promote",
+        None,
+    );
     assert_eq!(status, 404);
-    let (status, _) = call(address, "GET", "/api/admin/databases/acme/promote", None);
+    let (status, _) = call(address, "GET", "/api/v1/admin/databases/acme/promote", None);
     assert_eq!(status, 405);
 
     // A layer over the promoted base sees its data and its own writes.
     let (status, entry) = call(
         address,
         "POST",
-        "/api/admin/databases",
+        "/api/v1/admin/databases",
         Some(json!({"name": "l1", "base": "acme"})),
     );
     assert_eq!(status, 201, "{entry}");
-    call(address, "POST", "/api/admin/databases/l1/load", None);
+    call(address, "POST", "/api/v1/admin/databases/l1/load", None);
     assert_eq!(wait_loaded(address, "l1")["state"], "loaded");
     assert_eq!(http_count(address, "l1"), 6);
     assert_eq!(execute(address, "l1", WRITE)["ok"], true);
     assert_eq!(http_count(address, "l1"), 7);
     // And a layer over the imported base.
-    call(address, "POST", "/api/admin/databases/l0/load", None);
+    call(address, "POST", "/api/v1/admin/databases/l0/load", None);
     assert_eq!(wait_loaded(address, "l0")["state"], "loaded");
     assert_eq!(http_count(address, "l0"), 6);
     running.stop().unwrap();

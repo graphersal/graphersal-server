@@ -28,10 +28,9 @@ its mount.
 
 **Versions.** The server's public routes live under `/api/v1/` (`GET /api/info` names the
 prefixes as `apiPaths`); new endpoints and new answer fields come without a new version, so a
-client must ignore fields it does not know. The paths of 0.3 and before (`/api/admin/...`,
-`/api/databases`, `/api/login`) still answer, as deprecated aliases with the headers
-`Deprecation` and `Link: <new path>; rel="successor-version"`, for at least two minor
-releases: move a client to the path `Link` names ([Paths and
+client must ignore fields it does not know. The unversioned paths of 0.3 and before
+(`/api/admin/...`, `/api/databases`, `/api/login`) were removed in 0.5.0: they answer `404`
+(code `0009`, `details.served_at` names the versioned path); move a client to it ([Paths and
 versions](../reference/admin_api.md#paths-and-versions); what each release may change:
 [Compatibility Policy](../compatibility.md)). Each database's API is versioned the same way by
 the engine (Graphersal 0.11.0 on): its public endpoints under `/db/<name>/api/v1/...`, the

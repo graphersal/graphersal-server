@@ -1,10 +1,10 @@
 // The versioned paths of the server's own API in the UI (`admin-api.js` `apiPath`): when the root
 // info announces `apiPaths` (./shared.js `announceApi` with `api.info.host`), every request goes
-// out at `api/v1/...`, or `api/ui/...` for the endpoints only this UI uses, never at a deprecated
-// unversioned alias; without them (a server of 0.3 and before) at the unversioned paths. The table
+// out at `api/v1/...`, or `api/ui/...` for the endpoints only this UI uses, never at the removed
+// unversioned aliases; without them at the default prefixes. The table
 // is the server's (`src/api_version.rs`): checked here against both OpenAPI files
 // (`openapi/server.json` public, `openapi/server-ui.json` the UI's) and against the requests the
-// UI's own client sends to a mock server that knows only one of the two forms.
+// UI's own client sends to a mock server that knows only the versioned form.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -43,7 +43,7 @@ test('apiPath places every endpoint as the server does, with the announced prefi
   assert.equal(apiPath('GET', '/api/admin/server'), '/api/v1/admin/server');
 });
 
-test('apiPath agrees with both OpenAPI files: every alias goes to its replacement', () => {
+test('apiPath agrees with both OpenAPI files: every described endpoint is where the table puts it', () => {
   const apiPath = versioned;
   let checked = 0;
   for (const file of ['openapi/server.json', 'openapi/server-ui.json']) {
@@ -51,9 +51,11 @@ test('apiPath agrees with both OpenAPI files: every alias goes to its replacemen
     for (const [path, item] of Object.entries(spec.paths)) {
       for (const method of METHODS) {
         const op = item[method];
-        if (!op || !op['x-replacement']) continue;
+        if (!op || path === '/api/info' || path === '/api/v1/info' || path.endsWith('/openapi.json')) continue;
         const concrete = (p) => p.replace(/\{[^}]+\}/g, 'x').replace(/^\//, '');
-        assert.equal(apiPath(method.toUpperCase(), concrete(path)), concrete(op['x-replacement']), `${file} ${method} ${path}`);
+        // The builders name the endpoint unversioned; the table places it at the described path.
+        const builder = concrete(path).replace(/^api\/(v1|ui)\//, 'api/');
+        assert.equal(apiPath(method.toUpperCase(), builder), concrete(path), `${file} ${method} ${path}`);
         checked += 1;
       }
     }
@@ -61,12 +63,13 @@ test('apiPath agrees with both OpenAPI files: every alias goes to its replacemen
   assert.ok(checked > 50, `${checked}`);
 });
 
-test('without announced prefixes every path stays unversioned; a malformed announcement is none', () => {
+test('without announced prefixes the default ones apply; a malformed announcement is none', () => {
   assert.equal(apiPath('GET', 'api/admin/databases', null), 'api/admin/databases');
   assert.equal(apiPath('POST', 'api/login', null), 'api/login');
   setApiPaths({ v1: 1 });
   assert.equal(announcedApiPaths(), null);
-  assert.equal(apiPath('GET', 'api/admin/databases'), 'api/admin/databases');
+  assert.equal(apiPath('GET', 'api/admin/databases'), 'api/v1/admin/databases');
+  assert.equal(apiPath('POST', 'api/login'), 'api/ui/login');
   setApiPaths(PATHS);
   assert.deepEqual(announcedApiPaths(), { v1: '/api/v1', ui: '/api/ui' });
   assert.equal(apiPath('GET', 'api/admin/databases'), 'api/v1/admin/databases');
@@ -91,9 +94,8 @@ test('the builders\' requests are all served at a versioned path', () => {
   }
 });
 
-/** A mock server answering ONLY versioned paths (`legacy`: ONLY the unversioned ones; the other
- * form is 404): the URLs it saw. */
-async function onlyOneForm(legacy = false) {
+/** A mock server answering ONLY versioned paths (the unversioned form is 404): the URLs it saw. */
+async function onlyOneForm() {
   const seen = [];
   const server = http.createServer((req, res) => {
     let body = '';
@@ -102,7 +104,7 @@ async function onlyOneForm(legacy = false) {
       seen.push(`${req.method} ${req.url}`);
       const path = new URL(req.url, 'http://x').pathname;
       const versioned = /^\/api\/(v1|ui)\//.test(path);
-      const ok = path === '/api/info' || (legacy ? !versioned : versioned);
+      const ok = path === '/api/info' || versioned;
       res.writeHead(ok ? 200 : 404, { 'Content-Type': ok && path.endsWith('server-backup') ? 'application/zip' : 'application/json' });
       res.end(ok && path.endsWith('server-backup') ? 'PK' : JSON.stringify(ok ? { databases: [], aliases: [], principal: { id: 'bob', kind: 'user', admin: false } } : { error: `unknown endpoint ${path}` }));
     });
@@ -128,7 +130,7 @@ async function everyClient(base) {
 }
 
 test('announced prefixes: the UI\'s clients call the versioned paths only', async () => {
-  const { server, base, seen } = await onlyOneForm(false);
+  const { server, base, seen } = await onlyOneForm();
   setApiPaths(PATHS);
   try {
     await everyClient(base);
@@ -150,22 +152,22 @@ test('announced prefixes: the UI\'s clients call the versioned paths only', asyn
   }
 });
 
-test('no prefixes announced (a server of 0.3): the UI\'s clients call the unversioned paths', async () => {
-  const { server, base, seen } = await onlyOneForm(true);
+test('no prefixes announced: the UI\'s clients call the versioned paths of the default prefixes', async () => {
+  const { server, base, seen } = await onlyOneForm();
   setApiPaths(null);
   try {
     await everyClient(base);
     assert.deepEqual(seen, [
-      'GET /api/admin/databases',
-      'GET /api/admin/databases/acme/settings',
-      'PUT /api/admin/databases/acme/settings',
-      'GET /api/admin/mcp/builtin',
-      'POST /api/admin/mcp/preview',
-      'GET /api/admin/databases',
-      'POST /api/login',
-      'GET /api/databases',
-      'POST /api/logout',
-      'GET /api/admin/server-backup?withDatabases=1',
+      'GET /api/v1/admin/databases',
+      'GET /api/ui/admin/databases/acme/settings',
+      'PUT /api/v1/admin/databases/acme/settings',
+      'GET /api/ui/admin/mcp/builtin',
+      'POST /api/ui/admin/mcp/preview',
+      'GET /api/v1/admin/databases',
+      'POST /api/ui/login',
+      'GET /api/v1/databases',
+      'POST /api/ui/logout',
+      'GET /api/v1/admin/server-backup?withDatabases=1',
     ]);
   } finally {
     server.close();
@@ -181,7 +183,7 @@ test('every tab and the header take the prefixes from the root info', () => {
   }
 });
 
-test('an upload goes to the versioned path when announced, else the unversioned one', () => {
+test('an upload goes to the versioned path, announced or by default', () => {
   const opened = [];
   class FakeXHR {
     open(method, url) { opened.push(`${method} ${url}`); }
@@ -192,5 +194,5 @@ test('an upload goes to the versioned path when announced, else the unversioned 
   uploadImport({ base: 'http://h/', XHR: FakeXHR }, { path: 'api/admin/import?name=a', size: 1 }, 'x');
   setApiPaths(null);
   uploadImport({ base: 'http://h/', XHR: FakeXHR }, { path: 'api/admin/import?name=a', size: 1 }, 'x');
-  assert.deepEqual(opened, ['POST http://h/api/v1/admin/import?name=a', 'POST http://h/api/admin/import?name=a']);
+  assert.deepEqual(opened, ['POST http://h/api/v1/admin/import?name=a', 'POST http://h/api/v1/admin/import?name=a']);
 });

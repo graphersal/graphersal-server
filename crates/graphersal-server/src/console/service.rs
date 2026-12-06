@@ -283,7 +283,7 @@ fn upgrade_text(upgrade: &crate::dir_format::DirectoryUpgrade) -> String {
 }
 
 /// The "Last unclean shutdown" section of `status` (round 3 B-CRASH, [`crate::recovery`]):
-/// `last` = the report (`GET /api/admin/server`'s `unclean_shutdown`, or `recovery.json` of a
+/// `last` = the report (`GET /api/v1/admin/server`'s `unclean_shutdown`, or `recovery.json` of a
 /// stopped server), `pending` = what a stopped server's directory shows (a `server.open` or
 /// a stale `server.run`: the next start checks it). Empty (left out) when there is neither.
 pub(crate) fn unclean_section(
@@ -372,7 +372,7 @@ pub(crate) fn unclean_section(
     section
 }
 
-/// The memory rows of `status` from the `memory` object of `GET /api/admin/server`
+/// The memory rows of `status` from the `memory` object of `GET /api/v1/admin/server`
 /// (`crate::usage`): `memory` (the process's resident memory, the loaded databases' and the
 /// loaded embedding models'),
 /// `machine` (total and available), `memory limit` (the engine's ceiling, where it comes from,
@@ -478,7 +478,7 @@ pub fn status_json_of(status: &Status, dir: &Path) -> Value {
         out["unclean_shutdown_pending"] = crate::recovery::detect(&server_dir)
             .map(|p| json!({ "pid": p.pid, "databases": p.databases }))
             .unwrap_or(Value::Null);
-        // The directory format of a stopped server (as `GET /api/admin/server` answers it for
+        // The directory format of a stopped server (as `GET /api/v1/admin/server` answers it for
         // a running one), `upgrade_pending` when the next start upgrades it.
         let format = crate::dir_format::format_of(&server_dir).ok();
         let supported = crate::dir_format::supported_format();

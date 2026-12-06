@@ -1,12 +1,11 @@
 //! The versioned paths of the server's own API ([`crate::api_version`]) over a router: every
 //! route is described in exactly one of the two OpenAPI files (`openapi/server.json` public,
-//! `openapi/server-ui.json` the UI's) under its versioned path and its deprecated alias; the
-//! aliases match their successors; the versioned paths answer, the aliases answer the same with
-//! `Deprecation` and `Link`, a misplaced path is a `404` naming the right one; and every check
-//! the router makes outside its route match (the admin-only refusals, the login before
-//! authentication and its body cap, the refusals of `everyone`, the downloads, the backup path
-//! of a job, the unknown endpoints, the body deadline, the upload classification) holds under
-//! `/api/v1/` (`/api/ui/` for the login) as under the legacy path.
+//! `openapi/server-ui.json` the UI's) under its versioned path only; the versioned paths answer,
+//! a misplaced path (also the removed unversioned `/api/<endpoint>` form) is a `404` naming the
+//! right one; and every check the router makes outside its route match (the admin-only refusals,
+//! the login before authentication and its body cap, the refusals of `everyone`, the downloads,
+//! the backup path of a job, the unknown endpoints, the body deadline, the upload
+//! classification) holds under `/api/v1/` (`/api/ui/` for the login).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,7 +13,7 @@ use graphersal_serve::Method;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::api_version::{ApiClass, DEPRECATED_SINCE, DEPRECATION_HEADER, class_of, spec_file_of};
+use crate::api_version::{ApiClass, class_of, spec_file_of};
 
 /// Both descriptions as served, by class.
 fn files() -> BTreeMap<&'static str, (ApiClass, Value)> {
@@ -56,8 +55,9 @@ fn class_of_described(method: &str, path: &str) -> ApiClass {
 }
 
 /// Every `(METHOD, normalized path)` the router handles among the candidates of the route
-/// tables, in the legacy form (as `every_route_of_the_router_and_the_admin_api_is_described`
-/// finds them).
+/// tables, in the internal unversioned form (as
+/// `every_route_of_the_router_and_the_admin_api_is_described` finds them); each is probed at the
+/// path that serves it.
 fn handled_routes(fx: &Fixture) -> BTreeSet<(String, String)> {
     let admin_sources = [
         include_str!("admin_api.rs"),
@@ -89,12 +89,12 @@ fn handled_routes(fx: &Fixture) -> BTreeSet<(String, String)> {
         if path == "/mcp" || path.starts_with("/db/") || path == "/" {
             continue;
         }
-        // Found in the source under another form: the scan looks at the legacy form.
+        // Found in the source under another form: the scan looks at the internal form.
         if path.starts_with("/api/ui/") {
             continue;
         }
-        let url = path.replace("{}", "zz-none");
         for method in [Method::Get, Method::Post, Method::Put, Method::Delete] {
+            let url = served_path(&method, path).replace("{}", "zz-none");
             if handles(fx, &method, &url) {
                 handled.insert((method.as_str().to_string(), normalized(path)));
             }
@@ -103,8 +103,20 @@ fn handled_routes(fx: &Fixture) -> BTreeSet<(String, String)> {
     handled
 }
 
+/// The path that serves the internal path `path` for `method`: its versioned form (the
+/// unversioned `/api/<endpoint>` form is gone, but `/api/info`, the discovery endpoint).
+fn served_path(method: &Method, path: &str) -> String {
+    match crate::api_version::ApiPath::parse(path) {
+        Some(api) if api.endpoint != "info" => match class_of(method, api.endpoint) {
+            Some(class) => format!("{}{}", class.prefix(), api.endpoint),
+            None => path.to_string(),
+        },
+        _ => path.to_string(),
+    }
+}
+
 #[test]
-fn every_route_is_described_in_exactly_one_file_under_its_versioned_path_and_its_alias() {
+fn every_route_is_described_in_exactly_one_file_under_its_versioned_path() {
     let fx = fixture("apiv1-routes");
     let files = files();
     // No operation is described in two files; every one sits in the file of its class.
@@ -122,8 +134,8 @@ fn every_route_is_described_in_exactly_one_file_under_its_versioned_path_and_its
             }
         }
     }
-    // Every route the router handles: its versioned path and its alias in the file of its
-    // class, and the versioned path is handled too.
+    // Every route the router handles: its versioned path in the file of its class (and
+    // `/api/info`, the version-neutral discovery endpoint, also unversioned).
     let handled = handled_routes(&fx);
     assert!(
         handled.len() > 50,
@@ -150,7 +162,9 @@ fn every_route_is_described_in_exactly_one_file_under_its_versioned_path_and_its
             "{method} {versioned} is not routed"
         );
         expected.insert((method.clone(), versioned));
-        expected.insert((method.clone(), path.clone()));
+        if api.endpoint == "info" {
+            expected.insert((method.clone(), path.clone()));
+        }
     }
     let described: BTreeSet<(String, String)> = owner.keys().cloned().collect();
     let described_api: BTreeSet<&(String, String)> = described
@@ -178,15 +192,8 @@ fn every_route_is_described_in_exactly_one_file_under_its_versioned_path_and_its
 }
 
 #[test]
-fn every_alias_matches_its_successor() {
-    let ignored = [
-        "operationId",
-        "summary",
-        "description",
-        "deprecated",
-        "x-deprecated-since",
-        "x-replacement",
-    ];
+fn every_operation_sits_in_its_file_and_no_unversioned_alias_is_described() {
+    let ignored = ["operationId", "summary", "description"];
     let strip = |op: &Value| -> Value {
         let mut op = op.clone();
         if let Some(map) = op.as_object_mut() {
@@ -196,7 +203,7 @@ fn every_alias_matches_its_successor() {
         }
         op
     };
-    let mut aliases = 0;
+    let mut operations = 0;
     for (name, (class, spec)) in files() {
         crate::openapi::tests::check_structure(&spec, name);
         let paths = spec["paths"].as_object().expect("paths");
@@ -215,35 +222,26 @@ fn every_alias_matches_its_successor() {
                     "{method} {path}: global security"
                 );
             }
+            assert!(
+                op.get("deprecated").is_none()
+                    && op.get("x-deprecated-since").is_none()
+                    && op.get("x-replacement").is_none(),
+                "{name} {method} {path}: no deprecated alias is left"
+            );
+            // The only unversioned `/api/...` path is `/api/info`, the version-neutral
+            // discovery endpoint: the same operation as `/api/v1/info`.
             let legacy = path.starts_with("/api/")
                 && !path.starts_with("/api/v1/")
                 && !path.starts_with("/api/ui/");
-            // `/api/info` is the version-neutral discovery endpoint: no alias, but the same
-            // operation as `/api/v1/info`.
-            let successor = match op.get("x-replacement").and_then(Value::as_str) {
-                Some(successor) => {
-                    assert!(legacy, "{name} {method} {path}: only an alias is replaced");
-                    assert_eq!(op["deprecated"], true, "{name} {method} {path}");
-                    assert_eq!(op["x-deprecated-since"], DEPRECATED_SINCE, "{path}");
-                    let expected = format!("{}{}", class.prefix(), &path["/api/".len()..]);
-                    assert_eq!(successor, expected, "{name} {method} {path}");
-                    aliases += 1;
-                    successor.to_string()
-                }
-                None if path == "/api/info" => "/api/v1/info".to_string(),
-                None => {
-                    assert!(!legacy, "{name} {method} {path} is no alias");
-                    assert!(op.get("deprecated").is_none(), "{name} {method} {path}");
-                    continue;
-                }
-            };
-            let target = &paths
-                .get(&successor)
-                .unwrap_or_else(|| panic!("{name}: {successor} is not described"))[&method];
-            assert_eq!(strip(&op), strip(target), "{name} {method} {path}");
-            let own = op["description"].as_str().unwrap_or_default();
-            let theirs = target["description"].as_str().unwrap_or_default();
-            assert!(own.ends_with(theirs), "{name} {method} {path}: description");
+            if legacy {
+                assert_eq!(
+                    path, "/api/info",
+                    "{name} {method} {path} is a removed alias"
+                );
+                let target = &paths["/api/v1/info"][&method];
+                assert_eq!(strip(&op), strip(target), "{name} {method} {path}");
+            }
+            operations += 1;
         }
         assert_eq!(
             spec["info"]
@@ -269,34 +267,25 @@ fn every_alias_matches_its_successor() {
             "{name}"
         );
     }
-    assert!(aliases > 50, "{aliases}");
+    assert!(operations > 50, "{operations}");
 }
 
 #[test]
-fn versioned_paths_answer_and_aliases_say_they_are_deprecated() {
+fn versioned_paths_answer_and_the_unversioned_aliases_are_gone() {
     let fx = fixture("apiv1-answers");
     let op = Who::Bearer(OPERATOR);
-    // The public form answers without a deprecation; the alias the same, with one.
+    // The versioned form answers; the removed unversioned alias is the endpoint-moved 404.
     let v1 = expect(get(&fx, op, "/api/v1/admin/databases"), 200);
-    let legacy = get(&fx, op, "/api/admin/databases");
-    assert_eq!(legacy.status(), 200);
-    assert_eq!(json_of(&legacy)["databases"], v1["databases"]);
+    assert!(v1["databases"].is_array(), "{v1}");
     assert!(header(&get(&fx, op, "/api/v1/admin/databases"), "Deprecation").is_none());
-    assert_eq!(header(&legacy, "Deprecation"), Some(DEPRECATION_HEADER));
+    let gone = get(&fx, op, "/api/admin/databases");
+    assert_eq!(gone.status(), 404);
+    assert!(header(&gone, "Deprecation").is_none());
+    let gone = json_of(&gone);
+    assert_eq!(gone["code"], 9, "{gone}");
     assert_eq!(
-        header(&legacy, "Link"),
-        Some(
-            "</api/v1/admin/databases>; rel=\"successor-version\", </openapi.json>; \
-             rel=\"deprecation\"; type=\"application/json\""
-        )
-    );
-    // An error of an alias carries it too; the successor names the request's own segments.
-    let missing = get(&fx, op, "/api/admin/databases/nope");
-    assert_eq!(missing.status(), 404);
-    assert!(
-        header(&missing, "Link").is_some_and(|l| l.starts_with("</api/v1/admin/databases/nope>")),
-        "{:?}",
-        header(&missing, "Link")
+        gone["details"]["served_at"], "/api/v1/admin/databases",
+        "{gone}"
     );
     // `/api/info`: the discovery endpoint, unversioned and not deprecated, also under v1.
     for path in ["/api/info", "/api/v1/info"] {
@@ -317,8 +306,26 @@ fn versioned_paths_answer_and_aliases_say_they_are_deprecated() {
         "{anonymous}"
     );
     assert!(anonymous.get("uploadBytes").is_none(), "{anonymous}");
-    // Misplaced: a public endpoint under /api/ui/, a UI one under /api/v1/.
+    // Misplaced: a public endpoint under /api/ui/, a UI one under /api/v1/, any under the
+    // removed unversioned form.
     for (method, path, home) in [
+        (
+            Method::Get,
+            "/api/admin/databases/w",
+            "/api/v1/admin/databases/w",
+        ),
+        (Method::Get, "/api/databases", "/api/v1/databases"),
+        (Method::Post, "/api/login", "/api/ui/login"),
+        (
+            Method::Get,
+            "/api/admin/databases/w/settings",
+            "/api/ui/admin/databases/w/settings",
+        ),
+        (
+            Method::Put,
+            "/api/admin/databases/w/settings",
+            "/api/v1/admin/databases/w/settings",
+        ),
         (
             Method::Get,
             "/api/ui/admin/databases",
@@ -352,16 +359,8 @@ fn versioned_paths_answer_and_aliases_say_they_are_deprecated() {
             );
         }
     }
-    // The settings: GET is the UI's, PUT public; each alias names its own file.
+    // The settings: GET is the UI's, PUT public.
     let view = expect(get(&fx, op, "/api/ui/admin/databases/w/settings"), 200);
-    let legacy = get(&fx, op, "/api/admin/databases/w/settings");
-    assert_eq!(legacy.status(), 200);
-    assert!(
-        header(&legacy, "Link").is_some_and(|l| l.contains("</api/ui/admin/databases/w/settings>")
-            && l.contains("</openapi-ui.json>")),
-        "{:?}",
-        header(&legacy, "Link")
-    );
     let changed = send(
         &fx,
         op,
@@ -374,20 +373,6 @@ fn versioned_paths_answer_and_aliases_say_they_are_deprecated() {
         )],
     );
     assert_eq!(changed.status(), 200, "{}", json_of(&changed));
-    let legacy = send(
-        &fx,
-        op,
-        Method::Put,
-        "/api/admin/databases/w/settings",
-        Some(json!({"description": "legacy"})),
-        &[],
-    );
-    assert_eq!(legacy.status(), 200, "{}", json_of(&legacy));
-    assert!(
-        header(&legacy, "Link").is_some_and(|l| l.contains("</openapi.json>")),
-        "{:?}",
-        header(&legacy, "Link")
-    );
     // Both descriptions, at both of their paths, without credentials.
     for (path, title) in [
         ("/openapi.json", "graphersal-server HTTP API v1"),
@@ -490,17 +475,8 @@ fn the_browser_login_and_logout_under_ui_run_before_authentication() {
         json_of(&get(&fx, Who::Cookie(&id), "/api/v1/info"))["principal"]["id"],
         "bob"
     );
-    // The deprecated alias logs in the same, with the headers.
-    let legacy = post(&fx, Who::Anonymous, "/api/login", json!({"token": bob}));
-    assert_eq!(legacy.status(), 200);
-    assert!(
-        header(&legacy, "Link")
-            .is_some_and(|l| l.starts_with("</api/ui/login>") && l.contains("</openapi-ui.json>")),
-        "{:?}",
-        header(&legacy, "Link")
-    );
-    // The login body is capped at 4 KiB under every path.
-    for path in ["/api/ui/login", "/api/login"] {
+    // The login body is capped at 4 KiB.
+    for path in ["/api/ui/login"] {
         let token = "x".repeat(crate::router::MAX_LOGIN_BODY);
         let answer = post(&fx, Who::Anonymous, path, json!({ "token": token }));
         assert_eq!(answer.status(), 413, "{path}");
@@ -516,9 +492,9 @@ fn the_browser_login_and_logout_under_ui_run_before_authentication() {
     assert_eq!(out.status(), 200);
     assert_eq!(json_of(&out)["logged_out"], true);
     assert_unauthorized(&get(&fx, Who::Cookie(&id), "/api/v1/info"), "ended");
-    // The body deadline: the login under each of its paths; a request with credentials not.
+    // The body deadline: the login; a request with credentials not.
     let bearer = [("Authorization".to_string(), "Bearer x".to_string())];
-    for path in ["/api/ui/login", "/api/login"] {
+    for path in ["/api/ui/login"] {
         assert!(
             fx.router.may_run_without_credentials(path, &bearer),
             "{path}"
@@ -566,8 +542,7 @@ fn everyone_is_refused_credentials_and_the_server_backup_under_v1() {
             json_of(&answer)
         );
     }
-    // An admin's token: the server backup and the export are downloads under v1, and the
-    // alias's download carries the deprecation.
+    // An admin's token: the server backup and the export are downloads under v1.
     let backup = get(&fx, Who::Bearer(&fx.alice), "/api/v1/admin/server-backup");
     assert_eq!(backup.status(), 200);
     assert!(header(&backup, "X-Graphersal-Server-Backup").is_some());
@@ -582,15 +557,6 @@ fn everyone_is_refused_credentials_and_the_server_backup_under_v1() {
         Some("application/octet-stream")
     );
     assert!(header(&export, "Deprecation").is_none());
-    let legacy = get(&fx, Who::Bearer(OPERATOR), "/api/admin/databases/w/export");
-    assert_eq!(legacy.status(), 200);
-    assert_eq!(header(&legacy, "Deprecation"), Some(DEPRECATION_HEADER));
-    assert!(
-        header(&legacy, "Link")
-            .is_some_and(|l| l.starts_with("</api/v1/admin/databases/w/export>")),
-        "{:?}",
-        header(&legacy, "Link")
-    );
 }
 
 #[test]
@@ -612,12 +578,7 @@ fn a_backup_job_path_is_checked_under_the_versioned_database_path_too() {
 
 #[test]
 fn uploads_are_recognised_under_v1() {
-    for path in [
-        "/api/v1/admin/import",
-        "/api/v1/admin/models",
-        "/api/admin/import",
-        "/api/admin/models",
-    ] {
+    for path in ["/api/v1/admin/import", "/api/v1/admin/models"] {
         assert!(
             crate::admin_api::is_upload(&Method::Post, path, Some("application/octet-stream")),
             "{path}"

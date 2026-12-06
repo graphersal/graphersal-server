@@ -7,18 +7,19 @@
 //! The server's own API is versioned in its path ([`crate::api_version`]): the public endpoints
 //! under `/api/v1/`, the ones only the server's own UI uses under `/api/ui/` (the browser login
 //! and logout, `GET /api/ui/admin/databases/<name>/settings`, `/api/ui/admin/mcp/builtin` and
-//! `/api/ui/admin/mcp/preview`); every former `/api/<endpoint>` path is a deprecated alias (the
-//! same answer plus `Deprecation` and `Link`), `/api/info` the unversioned discovery endpoint
-//! (also `/api/v1/info`), and an endpoint asked in the wrong form (a UI one under `/api/v1/`, a
-//! public one under `/api/ui/`) `404` naming its path, before authentication. Right after the
-//! Host check every path is normalised to its unversioned form, so every check below (and
-//! [`Router::may_run_without_credentials`], [`crate::admin_api::is_upload`]) matches the same
-//! endpoint for the three forms; the list below names them unversioned.
+//! `/api/ui/admin/mcp/preview`); `/api/info` is the unversioned
+//! discovery endpoint (also `/api/v1/info`), and an endpoint asked in the wrong form (a UI one
+//! under `/api/v1/`, a public one under `/api/ui/`, any other in the former unversioned
+//! `/api/<endpoint>` form, removed in 0.5.0) `404` (code 0009, `endpoint_moved`) naming its path,
+//! before authentication. Right after the Host check every path is normalised to its internal
+//! unversioned form, so every check below (and [`Router::may_run_without_credentials`],
+//! [`crate::admin_api::is_upload`]) matches the same endpoint for both served forms; the list
+//! below names them unversioned.
 //!
-//! - `POST /api/login {"token"}`: a browser session for a user token, its id in the
+//! - `POST /api/ui/login {"token"}`: a browser session for a user token, its id in the
 //!   `gs_session` cookie (`Max-Age=<the session lifetime (default 30 days), else 400 days>; HttpOnly;
 //!   SameSite=Strict; Path=/`, plus `Secure` when `[http] public_scheme = "https"`: a browser
-//!   restart keeps the login); `POST /api/logout` ends it and clears the cookie (`Max-Age=0`).
+//!   restart keeps the login); `POST /api/ui/logout` ends it and clears the cookie (`Max-Age=0`).
 //!   Both run before authentication (a stale cookie must not lock a browser out of logging in
 //!   again).
 //! - `/db/<name>/...`: the database `<name>` (or the database an alias names, resolved per
@@ -50,10 +51,10 @@
 //!   paths of each: `api/v1/openapi.json`, the deprecated `api/openapi.json`,
 //!   `api/v1/openapi-admin.json`, `api/ui/openapi.json`): the database's, behind the grant
 //!   check of the mount but also while it is not loaded ([`crate::openapi`]).
-//! - `GET /api/databases`: the databases and aliases the principal may reach, with its level
+//! - `GET /api/v1/databases`: the databases and aliases the principal may reach, with its level
 //!   and the playground path of each ([`crate::user_api`]; anonymous: the ones its anonymous
 //!   grants open, often none), the web UI's "my databases" page.
-//! - `/api/admin/...` (the admin API, Runs included; [`crate::admin_api`]; the server itself,
+//! - `/api/v1/admin/...` (the admin API, Runs included; [`crate::admin_api`]; the server itself,
 //!   `server` and `shutdown`: [`crate::control`]): admins only;
 //!   anonymous gets `401`, a logged-in principal without the admin role `404` as if the API did
 //!   not exist. The admin core records its events with the principal as the actor.
@@ -135,9 +136,9 @@ pub(crate) struct Router {
     ui: Ui,
     /// The modes of `server.toml` the router answers in (access control, cookies).
     modes: Modes,
-    /// The server's own facts for `GET /api/admin/server` ([`crate::control`]).
+    /// The server's own facts for `GET /api/v1/admin/server` ([`crate::control`]).
     facts: Option<crate::control::ServerFacts>,
-    /// What `POST /api/admin/shutdown` calls ([`crate::control`]).
+    /// What `POST /api/v1/admin/shutdown` calls ([`crate::control`]).
     stop_hook: Option<crate::serve::StopHook>,
 }
 
@@ -358,8 +359,7 @@ impl Router {
     }
 
     /// Whether a request to `path` with `headers` may run without credentials, so its body
-    /// gets a deadline (SEC M1, [`crate::serve`]): the login always (under each of its paths:
-    /// `/api/ui/login` and the deprecated `/api/login`); with access control on, a request
+    /// gets a deadline (SEC M1, [`crate::serve`]): the login always (`/api/ui/login`); with access control on, a request
     /// that names no credentials (no `Authorization`, no session cookie). A request with wrong
     /// credentials is refused before its body is read.
     pub(crate) fn may_run_without_credentials(
@@ -448,8 +448,8 @@ impl Router {
             };
             return Answer::Response(answer.unwrap_or_else(error_response));
         }
-        // A public endpoint under `/api/ui/` or a UI endpoint under `/api/v1/`: not served
-        // there (crate::api_version).
+        // A public endpoint under `/api/ui/`, a UI endpoint under `/api/v1/` or an endpoint in
+        // the removed unversioned form (0.5.0): not served there (crate::api_version).
         let api = crate::api_version::ApiPath::parse(shown);
         if let Some(home) = api.and_then(|api| api.misplaced(&method)) {
             return Answer::Response(error_response(
@@ -460,20 +460,10 @@ impl Router {
                 .with_detail_field("served_at", json!(home)),
             ));
         }
-        // Every check below sees the unversioned path, whichever form the request used; an
-        // answer to a deprecated alias carries `Deprecation` and `Link`.
-        let deprecated = api.and_then(|api| api.deprecation(&method));
+        // Every check below sees the internal unversioned path, whichever served form the
+        // request used.
         let path = crate::api_version::canonical(&method, shown);
-        let answer = self.answer_routed(loader, request, (&path, shown, query, &url));
-        match (deprecated, answer) {
-            (None, answer) => answer,
-            (Some(deprecated), Answer::Response(response)) => {
-                Answer::Response(deprecated.apply(response))
-            }
-            (Some(deprecated), Answer::Download(download)) => {
-                Answer::Download(download.with_headers(&deprecated.headers()))
-            }
-        }
+        self.answer_routed(loader, request, (&path, shown, query, &url))
     }
 
     /// [`Self::answer_uncached`] after the API descriptions, the misplaced paths and the
@@ -1013,7 +1003,7 @@ fn admin_refused(principal: &Principal, path: &str) -> Response {
     }
 }
 
-/// The largest body of `POST /api/login` (SEC M1): it carries one token; larger is `413`, read
+/// The largest body of `POST /api/ui/login` (SEC M1): it carries one token; larger is `413`, read
 /// no further.
 pub(crate) const MAX_LOGIN_BODY: usize = 4 * 1024;
 
@@ -1067,14 +1057,14 @@ fn small_json_body(request: &mut Request<'_>, max: usize) -> Result<serde_json::
     Ok(body)
 }
 
-/// The body of `POST /api/login`.
+/// The body of `POST /api/ui/login`.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LoginBody {
     token: String,
 }
 
-/// `POST /api/login {"token"}`: a browser session for the user token, its id in the
+/// `POST /api/ui/login {"token"}`: a browser session for the user token, its id in the
 /// `gs_session` cookie; `401` for a token no user holds.
 fn login(access: &Access, modes: &Modes, request: &mut Request<'_>) -> Result<Response, Problem> {
     let body = small_json_body(request, MAX_LOGIN_BODY)?;
@@ -1104,7 +1094,7 @@ fn login(access: &Access, modes: &Modes, request: &mut Request<'_>) -> Result<Re
     }
 }
 
-/// `POST /api/logout`: the browser session of the request's cookie ends (if any) and the cookie
+/// `POST /api/ui/logout`: the browser session of the request's cookie ends (if any) and the cookie
 /// is cleared; `{"logged_out": bool}` (`false`: there was no live session).
 fn logout(access: &Access, modes: &Modes, request: &Request<'_>) -> Result<Response, Problem> {
     let ended = match crate::access::cookie(request, SESSION_COOKIE) {

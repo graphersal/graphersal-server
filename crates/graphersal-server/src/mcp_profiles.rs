@@ -461,7 +461,7 @@ fn builtin_tools() -> &'static [BuiltinTool] {
 /// one by one: a name it does not know is left out).
 const OPT_IN_TOOLS: [&str; 1] = ["usage_statistics"];
 
-/// The built-in texts and limits a profile starts from (`GET /api/admin/mcp/builtin`):
+/// The built-in texts and limits a profile starts from (`GET /api/v1/admin/mcp/builtin`):
 /// `instructions` (graphersal-mcp's built-in text), `directory_instructions` (what `/mcp` puts
 /// before it), `tools` (`[{name, title, description, readDescription (null: not offered to a
 /// reader), writes, default}]`), `resources` (`[{name, title, description, uri}]`),

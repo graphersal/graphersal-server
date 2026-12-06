@@ -1,7 +1,7 @@
 //! The server's own admin routes (round 3 B2): what `graphersal-server status` and `stop` ask
 //! a running server.
 //!
-//! - `GET /api/admin/server`: the running server itself (any admin): `version`, `allocator`
+//! - `GET /api/v1/admin/server`: the running server itself (any admin): `version`, `allocator`
 //!   and `libc` (the build's global allocator and C library: [`crate::allocator`]), `pid`,
 //!   `address`, `url`, `directory`, `started_at` (RFC 3339 UTC), `uptime_ms`,
 //!   `databases {total, loaded, loading}` (names), `aliases` (count), `memory` (round 3 B5:
@@ -14,7 +14,7 @@
 //!   every loaded database gets, `[limits] readers` resolved), `directory_format` (the server
 //!   directory's `format`, the `supported` one, `upgraded_at_start` and `last_upgrade`:
 //!   [`crate::dir_format::DirectoryUpgrade`] or `null`).
-//! - `POST /api/admin/shutdown`: the server answers `202 {"stopping": true, "pid"}` and then
+//! - `POST /api/v1/admin/shutdown`: the server answers `202 {"stopping": true, "pid"}` and then
 //!   stops exactly as on Ctrl+C or SIGTERM (the same graceful path in the process that owns
 //!   it: [`crate::serve::StopHook`]). Only the operator (the token of `server.run`) or a user
 //!   with the admin role may ask; the admin principal `everyone` of a server with access
@@ -35,9 +35,9 @@ use crate::registry::DbState;
 use crate::serve::StopHook;
 use crate::usage::{MemoryFigures, MemorySettings, memory_json};
 
-/// The admin endpoint of the server itself (below `/api/admin/`).
+/// The admin endpoint of the server itself (below `/api/v1/admin/`).
 pub(crate) const SERVER: &str = "server";
-/// The admin endpoint that stops the server (below `/api/admin/`).
+/// The admin endpoint that stops the server (below `/api/v1/admin/`).
 pub(crate) const SHUTDOWN: &str = "shutdown";
 
 /// What the router knows about the server it routes for (set at start).
@@ -124,7 +124,7 @@ pub(crate) fn route(
     }
 }
 
-/// `GET /api/admin/server` (module docs).
+/// `GET /api/v1/admin/server` (module docs).
 fn server_json(facts: Option<&ServerFacts>, loader: &Loader) -> Value {
     let registry = loader.registry();
     let entries = registry.list();
@@ -200,7 +200,7 @@ fn server_json(facts: Option<&ServerFacts>, loader: &Loader) -> Value {
     })
 }
 
-/// `POST /api/admin/shutdown` (module docs).
+/// `POST /api/v1/admin/shutdown` (module docs).
 fn shutdown(hook: Option<&StopHook>, access: &Access, principal: &Principal) -> Response {
     if principal.kind == PrincipalKind::Everyone {
         return Problem::new(

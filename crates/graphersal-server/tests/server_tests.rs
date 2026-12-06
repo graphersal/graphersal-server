@@ -666,7 +666,7 @@ fn server_toml_modes_access_off_https_and_allowed_hosts() {
         address,
         "db.example.com:443",
         "GET",
-        "/api/admin/databases",
+        "/api/v1/admin/databases",
         "",
     );
     assert_eq!(status, 200, "{body}");
@@ -676,7 +676,7 @@ fn server_toml_modes_access_off_https_and_allowed_hosts() {
     assert!(body.contains("allowed_hosts"), "{body}");
     // A login (unnecessary, but it works) sets a Secure cookie that outlives the browser.
     let login = serde_json::json!({ "token": admin_token }).to_string();
-    let (status, head, body) = as_host(address, "db.example.com", "POST", "/api/login", &login);
+    let (status, head, body) = as_host(address, "db.example.com", "POST", "/api/ui/login", &login);
     assert_eq!(status, 200, "{body}");
     let cookie = header_of(&head, "Set-Cookie").unwrap();
     assert!(cookie.contains("; Max-Age=7200;"), "{cookie}");
@@ -785,7 +785,7 @@ fn small_upload_server(temp: &TempDir) -> serve::Running {
 
 fn upload_head(address: SocketAddr, extra: &str) -> String {
     format!(
-        "POST /api/admin/import?name=big HTTP/1.1\r\nHost: {address}\r\n{}Content-Type: \
+        "POST /api/v1/admin/import?name=big HTTP/1.1\r\nHost: {address}\r\n{}Content-Type: \
          application/octet-stream\r\n{extra}\r\n",
         admin_header(address)
     )
@@ -1203,7 +1203,7 @@ fn databases_are_served_under_their_names_and_aliases() {
     assert_eq!(call(address, "GET", "/api/nothing", &[], "").0, 404);
 
     // The admin listing follows the registry.
-    let (status, _, body) = call(address, "GET", "/api/admin/databases", &[], "");
+    let (status, _, body) = call(address, "GET", "/api/v1/admin/databases", &[], "");
     assert_eq!(status, 200, "{body}");
     let listing = json(&body);
     let state_of = |name: &str| {
@@ -1225,13 +1225,17 @@ fn databases_are_served_under_their_names_and_aliases() {
     assert_eq!(state_of("a"), Some("loaded".into()));
     assert_eq!(state_of("c"), Some("unloaded".into()));
     assert_eq!(listing["aliases"]["current"], "b");
-    let one = json(&call(address, "GET", "/api/admin/databases/current", &[], "").2);
+    let one = json(&call(address, "GET", "/api/v1/admin/databases/current", &[], "").2);
     assert_eq!(one["alias_of"], "b");
     assert_eq!(one["state"], "loaded");
 
     // A foreign Origin is refused on a database page and on the admin API.
     let evil = [("Origin", "http://evil.example")];
-    for path in ["/db/a/api/info", "/api/admin/databases", "/db/c/api/info"] {
+    for path in [
+        "/db/a/api/info",
+        "/api/v1/admin/databases",
+        "/db/c/api/info",
+    ] {
         let (status, _, body) = call(address, "GET", path, &evil, "");
         assert_eq!(status, 403, "{path}: {body}");
     }
@@ -1656,7 +1660,7 @@ fn import_offline_and_through_a_server() {
         )),
         "{err}"
     );
-    assert!(!err.contains("/api/admin"), "{err}");
+    assert!(!err.contains("/api/v1/admin"), "{err}");
     // The source is shown (and sent) absolute, without `.`/`..` segments.
     let dotted = dir.root().join("..").join(".").join("modern.json");
     let (code, out, err) = import(&[&root, dotted.to_str().unwrap(), "--name", "gs-dots"]);
@@ -1795,7 +1799,7 @@ fn import_on_a_taken_name_shows_the_console_help_offline_and_through_a_server() 
     let (code, _, err) = import(&[&root, source, "--name", "gs"]);
     assert_eq!(code, 1);
     assert!(err.contains(&help), "{err}");
-    assert!(!err.contains("/api/admin"), "{err}");
+    assert!(!err.contains("/api/v1/admin"), "{err}");
 
     // Through a running server (the path form of the route).
     let mut server = ServerProcess::spawn(
@@ -1808,7 +1812,7 @@ fn import_on_a_taken_name_shows_the_console_help_offline_and_through_a_server() 
     let (code, _, err) = import(&[&root, source, "--name", "gs"]);
     assert_eq!(code, 1);
     assert!(err.contains(&help), "{err}");
-    assert!(!err.contains("/api/admin"), "{err}");
+    assert!(!err.contains("/api/v1/admin"), "{err}");
     stop_and_wait(&mut server);
 }
 
@@ -2390,7 +2394,7 @@ fn admin_json(
     let (status, _, answer) = call(
         address,
         method,
-        &format!("/api/admin/{path}"),
+        &format!("/api/v1/admin/{path}"),
         &[("Content-Type", "application/json")],
         &body.to_string(),
     );
@@ -2474,7 +2478,7 @@ fn mcp_sessions_follow_their_alias_name() {
     assert!(!counted(5).starts_with("note:"));
 
     // 2. A removed alias: an error naming the flow while no graph has the name.
-    let (status, _, body) = call(address, "DELETE", "/api/admin/aliases/cur", &[], "");
+    let (status, _, body) = call(address, "DELETE", "/api/v1/admin/aliases/cur", &[], "");
     assert_eq!(status, 200, "{body}");
     let (text, is_error) = mcp_tool(address, "/mcp", &session, "gql", count.clone());
     assert!(is_error, "{text}");
@@ -2768,7 +2772,7 @@ fn access_is_enforced_over_the_listener_with_the_first_admin_token() {
     assert_eq!(info["principal"]["kind"], "anonymous", "{info}");
     assert_eq!(info["login"], "/");
     for path in [
-        "/api/admin/databases",
+        "/api/v1/admin/databases",
         "/db/acme/api/info",
         "/db/nope/api/info",
     ] {
@@ -2783,7 +2787,7 @@ fn access_is_enforced_over_the_listener_with_the_first_admin_token() {
     // The first admin logs in; the cookie loads and reaches the database.
     let (status, head, body) = anonymous(
         "POST",
-        "/api/login",
+        "/api/ui/login",
         &serde_json::json!({ "token": admin_token }).to_string(),
     );
     assert_eq!(status, 200, "{body}");
@@ -2795,7 +2799,7 @@ fn access_is_enforced_over_the_listener_with_the_first_admin_token() {
     let session = cookie.split(';').next().unwrap().to_string();
     let as_browser =
         |method: &str, path: &str| send(address, method, path, &[("Cookie", &session)], "", "");
-    let (status, _, body) = as_browser("POST", "/api/admin/databases/acme/load");
+    let (status, _, body) = as_browser("POST", "/api/v1/admin/databases/acme/load");
     assert!(status == 200 || status == 202, "{body}");
     let deadline = Instant::now() + Duration::from_secs(60);
     while as_browser("GET", "/db/acme/api/info").0 != 200 {
@@ -2837,18 +2841,18 @@ fn access_is_enforced_over_the_listener_with_the_first_admin_token() {
     let (status, _, body) = as_reader("POST", "/db/acme/api/execute", &write);
     assert_eq!(status, 200);
     assert!(body.to_lowercase().contains("denied"), "{body}");
-    assert_eq!(as_reader("GET", "/api/admin/databases", "").0, 404);
+    assert_eq!(as_reader("GET", "/api/v1/admin/databases", "").0, 404);
     let count = execute(address, "acme", "g.v().has_label(\"person\").count()");
     assert_eq!(count, serde_json::json!(4), "nothing written: {count}");
     // Logout ends the browser session.
-    let (status, head, _) = as_browser("POST", "/api/logout");
+    let (status, head, _) = as_browser("POST", "/api/ui/logout");
     assert_eq!(status, 200);
     assert!(
         header_of(&head, "Set-Cookie")
             .unwrap()
             .contains("Max-Age=0")
     );
-    assert_eq!(as_browser("GET", "/api/admin/databases").0, 401);
+    assert_eq!(as_browser("GET", "/api/v1/admin/databases").0, 401);
     running.stop().unwrap();
 }
 
@@ -2974,7 +2978,7 @@ fn browser_login(address: SocketAddr, token: &str) -> String {
     let (status, head, body) = send(
         address,
         "POST",
-        "/api/login",
+        "/api/ui/login",
         &[("Content-Type", "application/json")],
         "",
         &serde_json::json!({ "token": token }).to_string(),
@@ -3131,7 +3135,7 @@ fn browser_and_mcp_sessions_survive_a_restart_until_their_token_changes() {
     );
 
     // 2. Bob's token revoked, then reissued (online): his sessions end at once, on disk too.
-    let (status, _, body) = call(address, "DELETE", "/api/admin/users/bob/token", &[], "");
+    let (status, _, body) = call(address, "DELETE", "/api/v1/admin/users/bob/token", &[], "");
     assert_eq!(status, 200, "{body}");
     assert_eq!(json(&body)["mcp_sessions_ended"], 1, "{body}");
     let (status, answer) = admin_json(address, "POST", "users/bob/token", serde_json::json!({}));
@@ -4119,17 +4123,24 @@ fn the_shutdown_route_is_for_the_operator_and_admins_only() {
     let address = running.address();
     let bob_auth = format!("Authorization: Bearer {bob}\r\n");
     // A user without the admin role: the admin API does not exist for it.
-    let (status, _, body) = send(address, "POST", "/api/admin/shutdown", &[], &bob_auth, "");
+    let (status, _, body) = send(
+        address,
+        "POST",
+        "/api/v1/admin/shutdown",
+        &[],
+        &bob_auth,
+        "",
+    );
     assert_eq!(status, 404, "{body}");
-    let (status, _, _) = send(address, "GET", "/api/admin/server", &[], &bob_auth, "");
+    let (status, _, _) = send(address, "GET", "/api/v1/admin/server", &[], &bob_auth, "");
     assert_eq!(status, 404);
     // Anonymous: log in first.
-    let (status, _, _) = send(address, "POST", "/api/admin/shutdown", &[], "", "");
+    let (status, _, _) = send(address, "POST", "/api/v1/admin/shutdown", &[], "", "");
     assert_eq!(status, 401);
     assert!(stop_rx.try_recv().is_err(), "nobody asked for a stop yet");
 
     // The operator: the server facts, then the stop request reaches the hook.
-    let (status, _, body) = call(address, "GET", "/api/admin/server", &[], "");
+    let (status, _, body) = call(address, "GET", "/api/v1/admin/server", &[], "");
     assert_eq!(status, 200, "{body}");
     let facts = json(&body);
     assert_eq!(facts["pid"], std::process::id());
@@ -4141,9 +4152,9 @@ fn the_shutdown_route_is_for_the_operator_and_admins_only() {
     assert!(started.len() == 24 && started.ends_with('Z'), "{body}");
     assert!(facts["uptime_ms"].is_u64(), "{body}");
     assert!(facts["memory"].is_object(), "{body}");
-    let (status, _, _) = call(address, "GET", "/api/admin/shutdown", &[], "");
+    let (status, _, _) = call(address, "GET", "/api/v1/admin/shutdown", &[], "");
     assert_eq!(status, 405);
-    let (status, _, body) = call(address, "POST", "/api/admin/shutdown", &[], "");
+    let (status, _, body) = call(address, "POST", "/api/v1/admin/shutdown", &[], "");
     assert_eq!(status, 202, "{body}");
     assert_eq!(json(&body)["stopping"], true);
     stop_rx
@@ -4170,14 +4181,14 @@ fn the_shutdown_route_needs_real_credentials_with_access_off_and_a_hook() {
     .unwrap();
     let address = running.address();
     // Everyone is an admin with access off, but may not stop the server.
-    let (status, _, body) = send(address, "POST", "/api/admin/shutdown", &[], "", "");
+    let (status, _, body) = send(address, "POST", "/api/v1/admin/shutdown", &[], "", "");
     assert_eq!(status, 403, "{body}");
-    let (status, _, _) = send(address, "GET", "/api/admin/server", &[], "", "");
+    let (status, _, _) = send(address, "GET", "/api/v1/admin/server", &[], "", "");
     assert_eq!(
         status, 200,
         "reading the facts is an ordinary admin request"
     );
-    let (status, _, body) = call(address, "POST", "/api/admin/shutdown", &[], "");
+    let (status, _, body) = call(address, "POST", "/api/v1/admin/shutdown", &[], "");
     assert_eq!(status, 409, "{body}");
     assert!(body.contains("no stop hook"), "{body}");
     running.stop().unwrap();
@@ -4349,7 +4360,7 @@ fn a_grant_on_an_alias_follows_its_flip_through_the_console_and_http() {
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("prod → prod-2026-11 (alias) read"), "{out}");
     // "My databases" lists the alias only, marked.
-    let (status, _, body) = send(address, "GET", "/api/databases", &[], &bearer, "");
+    let (status, _, body) = send(address, "GET", "/api/v1/databases", &[], &bearer, "");
     assert_eq!(status, 200, "{body}");
     let rows = json(&body)["databases"].clone();
     assert_eq!(rows.as_array().unwrap().len(), 1, "{rows}");
@@ -4463,7 +4474,7 @@ fn database_rows_and_the_server_report_disk_and_memory() {
         "g.add_v(\"own\").property(\"text\", \"x\").iterate()",
     );
 
-    let (status, _, body) = call(address, "GET", "/api/admin/databases", &[], "");
+    let (status, _, body) = call(address, "GET", "/api/v1/admin/databases", &[], "");
     assert_eq!(status, 200, "{body}");
     let list = json(&body);
     let row = |name: &str| {
@@ -4489,11 +4500,11 @@ fn database_rows_and_the_server_report_disk_and_memory() {
     assert!(delta > 0 && base > 0, "{body}");
     // The base itself is not loaded for reading: its row has no memory, the pool holds it.
     assert!(row("prod")["memory_bytes"].is_null(), "{body}");
-    let (status, _, one) = call(address, "GET", "/api/admin/databases/acme", &[], "");
+    let (status, _, one) = call(address, "GET", "/api/v1/admin/databases/acme", &[], "");
     assert_eq!(status, 200, "{one}");
     assert_eq!(json(&one)["memory_bytes"], acme);
 
-    let (status, _, body) = call(address, "GET", "/api/admin/server", &[], "");
+    let (status, _, body) = call(address, "GET", "/api/v1/admin/server", &[], "");
     assert_eq!(status, 200, "{body}");
     let memory = json(&body)["memory"].clone();
     // Every graph once: acme, the layer's delta and the pooled base.
@@ -5007,13 +5018,13 @@ fn wait_ready(address: SocketAddr) {
     }
 }
 
-/// The last unclean shutdown's report once its checks ended (`GET /api/admin/recovery`, 120 s
+/// The last unclean shutdown's report once its checks ended (`GET /api/v1/admin/recovery`, 120 s
 /// at most).
 #[cfg(unix)]
 fn recovery_done(address: SocketAddr) -> serde_json::Value {
     let deadline = Instant::now() + Duration::from_secs(120);
     loop {
-        let (status, _, body) = call(address, "GET", "/api/admin/recovery", &[], "");
+        let (status, _, body) = call(address, "GET", "/api/v1/admin/recovery", &[], "");
         assert_eq!(status, 200, "{body}");
         let report = json(&body)["unclean_shutdown"].clone();
         if report["done"] == serde_json::Value::Bool(true) {
@@ -5160,7 +5171,7 @@ fn a_server_killed_mid_writes_is_checked_at_the_next_start() {
     );
     assert!(max.as_u64().unwrap() + 1 >= acked as u64, "{max}");
     // status, the server facts and a verify by hand say the same.
-    let (status, _, body) = call(info.address, "GET", "/api/admin/server", &[], "");
+    let (status, _, body) = call(info.address, "GET", "/api/v1/admin/server", &[], "");
     assert_eq!(status, 200);
     assert_eq!(
         json(&body)["unclean_shutdown"]["databases"][0]["outcome"],
@@ -5248,7 +5259,7 @@ fn a_damaged_database_is_in_maintenance_and_is_repaired_and_swapped() {
     let (_, out, _) = db(&root, &["list"]);
     assert!(out.contains("maintenance"), "{out}");
     assert!(out.contains("db repair acme"), "{out}");
-    let (status, _, body) = call(info.address, "GET", "/api/admin/databases/acme", &[], "");
+    let (status, _, body) = call(info.address, "GET", "/api/v1/admin/databases/acme", &[], "");
     assert_eq!(status, 200);
     let entry = json(&body);
     assert_eq!(entry["state"], "maintenance", "{entry}");
@@ -5259,7 +5270,7 @@ fn a_damaged_database_is_in_maintenance_and_is_repaired_and_swapped() {
     let (status, _, body) = call(
         info.address,
         "GET",
-        "/api/admin/databases/acme/settings",
+        "/api/ui/admin/databases/acme/settings",
         &[],
         "",
     );
@@ -5290,7 +5301,7 @@ fn a_damaged_database_is_in_maintenance_and_is_repaired_and_swapped() {
     );
     assert!(answer.contains("\"ok\":false"), "{answer}");
     // Every database verified through the API: acme damaged, fine ok.
-    let (status, _, body) = call(info.address, "POST", "/api/admin/verify", &[], "");
+    let (status, _, body) = call(info.address, "POST", "/api/v1/admin/verify", &[], "");
     assert_eq!(status, 200);
     let all = json(&body);
     assert_eq!(all["ok"], false, "{all}");
@@ -5305,7 +5316,7 @@ fn a_damaged_database_is_in_maintenance_and_is_repaired_and_swapped() {
     let (status, _, body) = call(
         info.address,
         "POST",
-        "/api/admin/databases/acme/swap",
+        "/api/v1/admin/databases/acme/swap",
         &[("Content-Type", "application/json")],
         r#"{"with": "fine"}"#,
     );
@@ -5324,7 +5335,7 @@ fn a_damaged_database_is_in_maintenance_and_is_repaired_and_swapped() {
     let (status, _, body) = call(
         info.address,
         "POST",
-        "/api/admin/databases/acme/repair",
+        "/api/v1/admin/databases/acme/repair",
         &[("Content-Type", "application/json")],
         r#"{"name": "acme-copy"}"#,
     );
@@ -5343,7 +5354,7 @@ fn a_damaged_database_is_in_maintenance_and_is_repaired_and_swapped() {
     assert!(out.contains("took the name 'acme'"), "{out}");
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
-        let (_, _, body) = call(info.address, "GET", "/api/admin/databases/acme", &[], "");
+        let (_, _, body) = call(info.address, "GET", "/api/v1/admin/databases/acme", &[], "");
         if json(&body)["state"] == "loaded" {
             break;
         }
@@ -5414,7 +5425,13 @@ fn a_server_backup_restores_on_a_new_directory_and_serves_the_same_users_and_dat
     // Through the running server (it copies its files under its locks), with the databases.
     let full = temp.path().join("full.zip");
     let (mut server, address) = serve_dir(&root);
-    let (status, _, body) = call(address, "POST", "/api/admin/databases/acme/load", &[], "");
+    let (status, _, body) = call(
+        address,
+        "POST",
+        "/api/v1/admin/databases/acme/load",
+        &[],
+        "",
+    );
     assert!(status == 200 || status == 202, "{body}");
     let (code, out, err) = console(
         &[
@@ -5486,20 +5503,26 @@ fn a_server_backup_restores_on_a_new_directory_and_serves_the_same_users_and_dat
     let (status, _, body) = send(
         address,
         "POST",
-        "/api/login",
+        "/api/ui/login",
         &[("Content-Type", "application/json")],
         "",
         &login,
     );
     assert_eq!(status, 200, "{body}");
     let bearer = format!("Authorization: Bearer {bob}\r\n");
-    let (status, _, body) = send(address, "GET", "/api/databases", &[], &bearer, "");
+    let (status, _, body) = send(address, "GET", "/api/v1/databases", &[], &bearer, "");
     assert_eq!(status, 200, "{body}");
     assert!(body.contains("\"acme\""), "{body}");
-    let (status, _, body) = call(address, "GET", "/api/admin/aliases", &[], "");
+    let (status, _, body) = call(address, "GET", "/api/v1/admin/aliases", &[], "");
     assert_eq!(status, 200);
     assert_eq!(json(&body)["aliases"]["current"], "acme", "{body}");
-    let (status, _, body) = call(address, "POST", "/api/admin/databases/acme/load", &[], "");
+    let (status, _, body) = call(
+        address,
+        "POST",
+        "/api/v1/admin/databases/acme/load",
+        &[],
+        "",
+    );
     assert!(status == 200 || status == 202, "{body}");
     let deadline = Instant::now() + Duration::from_secs(60);
     while send(address, "GET", "/db/acme/api/info", &[], &bearer, "").0 != 200 {
@@ -5526,7 +5549,7 @@ fn a_server_backup_restores_on_a_new_directory_and_serves_the_same_users_and_dat
     let (status, _, body) = call(
         address,
         "GET",
-        "/api/admin/databases/acme/settings",
+        "/api/ui/admin/databases/acme/settings",
         &[],
         "",
     );
@@ -5971,7 +5994,7 @@ fn stop_quiet_server(mut server: ServerProcess) {
     }
 }
 
-/// The row of the key `key` in a `GET /api/admin/config` answer.
+/// The row of the key `key` in a `GET /api/v1/admin/config` answer.
 fn config_row(view: &serde_json::Value, key: &str) -> serde_json::Value {
     view["keys"]
         .as_array()
@@ -5987,7 +6010,7 @@ fn login_cookie_header(address: SocketAddr, token: &str) -> String {
     let (status, head, body) = send(
         address,
         "POST",
-        "/api/login",
+        "/api/ui/login",
         &[("Content-Type", "application/json")],
         "",
         &serde_json::json!({ "token": token }).to_string(),
@@ -6005,7 +6028,7 @@ fn server_settings_apply_at_once_or_after_a_restart_over_http() {
     let (server, address) = spawn_quiet_server(&root, None);
     let pid = server.0.id();
 
-    let (status, head, body) = call(address, "GET", "/api/admin/config", &[], "");
+    let (status, head, body) = call(address, "GET", "/api/v1/admin/config", &[], "");
     assert_eq!(status, 200, "{body}");
     let view = json(&body);
     let revision = view["revision"].as_str().unwrap().to_string();
@@ -6038,7 +6061,7 @@ fn server_settings_apply_at_once_or_after_a_restart_over_http() {
     let (status, _, changed) = call(
         address,
         "PUT",
-        "/api/admin/config",
+        "/api/v1/admin/config",
         &[
             ("Content-Type", "application/json"),
             ("If-Match", &format!("\"{revision}\"")),
@@ -6084,13 +6107,13 @@ fn server_settings_apply_at_once_or_after_a_restart_over_http() {
     let (status, _, refused) = call(
         address,
         "POST",
-        "/api/admin/import?name=big",
+        "/api/v1/admin/import?name=big",
         &[("Content-Type", "application/octet-stream")],
         &"x".repeat(2048),
     );
     assert_eq!(status, 413, "{refused}");
     // The memory ceiling.
-    let (_, _, facts) = call(address, "GET", "/api/admin/server", &[], "");
+    let (_, _, facts) = call(address, "GET", "/api/v1/admin/server", &[], "");
     let facts = json(&facts);
     assert_eq!(
         facts["memory"]["configured_limit"], 1_099_511_627_776u64,
@@ -6123,7 +6146,7 @@ fn server_settings_apply_at_once_or_after_a_restart_over_http() {
     let (status, _, body) = call(
         address,
         "PUT",
-        "/api/admin/config",
+        "/api/v1/admin/config",
         &[
             ("Content-Type", "application/json"),
             ("If-Match", &format!("\"{revision}\"")),
@@ -6174,7 +6197,7 @@ fn server_settings_apply_at_once_or_after_a_restart_over_http() {
         config_row(&changed, "http.allowed_hosts")["running"],
         json!([])
     );
-    let (_, _, facts) = call(address, "GET", "/api/admin/server", &[], "");
+    let (_, _, facts) = call(address, "GET", "/api/v1/admin/server", &[], "");
     let facts = json(&facts);
     assert_eq!(
         facts["restart_pending"],
@@ -6195,7 +6218,7 @@ fn server_settings_apply_at_once_or_after_a_restart_over_http() {
     let (server, address) = spawn_quiet_server(&root, Some(pid));
     let (status, _, body) = as_host(address, "db.example.com", "GET", "/api/info", "");
     assert_eq!(status, 200, "{body}");
-    let (_, body) = get(address, "/api/admin/config");
+    let (_, body) = get(address, "/api/v1/admin/config");
     let view = json(&body);
     assert_eq!(view["restart_pending"], json!([]), "{view}");
     // Kept after the restart: the upload limit read from the file at start.
@@ -6204,14 +6227,14 @@ fn server_settings_apply_at_once_or_after_a_restart_over_http() {
     stop_quiet_server(server);
 }
 
-/// Polls `GET /api/admin/databases/<name>` until its state is `loaded`.
+/// Polls `GET /api/v1/admin/databases/<name>` until its state is `loaded`.
 fn wait_loaded(address: SocketAddr, name: &str) {
     let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         let (_, _, body) = call(
             address,
             "GET",
-            &format!("/api/admin/databases/{name}"),
+            &format!("/api/v1/admin/databases/{name}"),
             &[],
             "",
         );
@@ -6236,7 +6259,7 @@ fn server_defaults_are_inherited_by_databases_key_by_key_and_new_databases_start
         let (status, _, body) = call(
             address,
             "GET",
-            &format!("/api/admin/databases/{name}/settings"),
+            &format!("/api/ui/admin/databases/{name}/settings"),
             &[],
             "",
         );
@@ -6342,7 +6365,7 @@ fn server_defaults_are_inherited_by_databases_key_by_key_and_new_databases_start
         json!({"set": {"defaults.auto_load": true, "defaults.read_only": true, "defaults.chunk_bytes": 65536}}),
     );
     assert_eq!(status, 200, "{changed}");
-    let (_, _, list) = call(address, "GET", "/api/admin/databases", &[], "");
+    let (_, _, list) = call(address, "GET", "/api/v1/admin/databases", &[], "");
     assert_eq!(
         json(&list)["new_databases"],
         json!({"auto_load": true, "read_only": true, "durability": "every-commit", "mcp": false})
@@ -6859,11 +6882,11 @@ fn mcp_profiles_by_console_offline_through_a_server_and_in_a_server_backup() {
     // Through the server: the profile applies to /db/kb/mcp, a default to /mcp.
     mcp_command(&root, &["on"]);
     let (mut server, address) = serve_dir(&root);
-    let (status, _, body) = call(address, "POST", "/api/admin/databases/kb/load", &[], "");
+    let (status, _, body) = call(address, "POST", "/api/v1/admin/databases/kb/load", &[], "");
     assert!(status == 200 || status == 202, "{body}");
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
-        let (_, _, body) = call(address, "GET", "/api/admin/databases/kb", &[], "");
+        let (_, _, body) = call(address, "GET", "/api/v1/admin/databases/kb", &[], "");
         if json(&body)["state"] == "loaded" {
             break;
         }

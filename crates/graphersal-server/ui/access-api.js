@@ -1,6 +1,6 @@
 // Access in the `server` profile (pure, tested under Node by ui/tests/access.test.mjs): the
 // browser login and logout, the return path `next` of the login page, the principal of the root
-// `GET /api/info`, the "my databases" listing (`GET /api/databases`) and what the profile does
+// `GET /api/v1/info`, the "my databases" listing (`GET /api/v1/databases`) and what the profile does
 // with a refused admin request (401: the login page; 404: the principal may have lost the admin
 // role, so the root is read again). The views are ./login-tab.js, ./mine-tab.js and ./header.js;
 // the contract is book/src/reference/admin_api.md ("Login" and "My databases").

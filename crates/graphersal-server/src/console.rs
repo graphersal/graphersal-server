@@ -14,11 +14,11 @@
 //! in the graphersal CLI's layout (the crate-private `text` module); the `serve` start block
 //! is [`start_block`].
 //!
-//! `import` sends the source's absolute path (`POST /api/admin/import {"path", ...}`, made by
+//! `import` sends the source's absolute path (`POST /api/v1/admin/import {"path", ...}`, made by
 //! [`source_path`]: no `.`/`..` segments): a running server reads the file itself, on this
 //! machine; no upload.
 //!
-//! `user ...` edits `access.toml` (`/api/admin/users...`, `/api/admin/grants...`): offline the
+//! `user ...` edits `access.toml` (`/api/v1/admin/users...`, `/api/v1/admin/grants...`): offline the
 //! console acts as the operator on the file (it holds the server lock); through a server with
 //! the run's operator token, so the server's sessions of a changed token end at once.
 //!
@@ -28,7 +28,7 @@
 //! [`run_with_token`] (`--token`) goes through the running server with a user's admin token
 //! instead, touching no file of the directory.
 //!
-//! `models add` sends an absolute path too (`POST /api/admin/models {"path"}`).
+//! `models add` sends an absolute path too (`POST /api/v1/admin/models {"path"}`).
 //!
 //! `db export` is a download: offline the admin core writes the file itself
 //! ([`Admin::export_to_file`]); through a server the client streams the API's answer into
@@ -484,7 +484,7 @@ impl DbSetting {
 }
 
 impl DbCommand {
-    /// The admin API request of the command: method, path below `/api/admin/`, JSON body.
+    /// The admin API request of the command: method, path below `/api/v1/admin/`, JSON body.
     pub fn request(&self) -> (Method, String, Option<Value>) {
         match self {
             DbCommand::List => (Method::Get, "databases".into(), None),

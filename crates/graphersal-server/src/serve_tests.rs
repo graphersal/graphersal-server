@@ -185,7 +185,7 @@ fn a_running_request_is_not_cut_by_the_idle_or_header_timeout() {
     let mut stream = TcpStream::connect(running.address()).unwrap();
     write!(
         stream,
-        "POST /api/admin/databases HTTP/1.1\r\nHost: {}\r\n{}Content-Type: application/json\r\n\
+        "POST /api/v1/admin/databases HTTP/1.1\r\nHost: {}\r\n{}Content-Type: application/json\r\n\
          Content-Length: {}\r\nConnection: close\r\n\r\n",
         running.address(),
         crate::test_support::admin_header(running.address()),
@@ -252,7 +252,7 @@ fn h2c_with_prior_knowledge_is_served() {
     let (status, _, entry) = h2_request(
         &running,
         "POST",
-        "/api/admin/databases",
+        "/api/v1/admin/databases",
         br#"{"name": "over-h2"}"#,
     );
     assert_eq!(status, 201, "{entry}");
@@ -337,7 +337,7 @@ fn a_trickled_login_body_is_cut_at_the_deadline() {
     let (answer, took) = trickle(
         &running,
         &format!(
-            "POST /api/login HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\n\
+            "POST /api/ui/login HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\n\
              Content-Length: 1000\r\n\r\n{{",
             running.address()
         ),
@@ -360,7 +360,7 @@ fn a_trickled_body_without_credentials_is_cut_and_its_drain_too() {
     let (answer, _) = trickle(
         &running,
         &format!(
-            "POST /api/admin/databases HTTP/1.1\r\nHost: {}\r\n\
+            "POST /api/v1/admin/databases HTTP/1.1\r\nHost: {}\r\n\
              Content-Type: application/json\r\nContent-Length: 1000\r\n\r\n{{",
             running.address()
         ),
@@ -370,7 +370,7 @@ fn a_trickled_body_without_credentials_is_cut_and_its_drain_too() {
     let (answer, _) = trickle(
         &running,
         &format!(
-            "POST /api/admin/databases HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer nope\r\n\
+            "POST /api/v1/admin/databases HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer nope\r\n\
              Content-Type: application/json\r\nContent-Length: 1000\r\n\r\n{{",
             running.address()
         ),
@@ -381,7 +381,7 @@ fn a_trickled_body_without_credentials_is_cut_and_its_drain_too() {
     let mut stream = TcpStream::connect(running.address()).unwrap();
     write!(
         stream,
-        "POST /api/admin/databases HTTP/1.1\r\nHost: {}\r\n{}Content-Type: application/json\r\n\
+        "POST /api/v1/admin/databases HTTP/1.1\r\nHost: {}\r\n{}Content-Type: application/json\r\n\
          Content-Length: {}\r\nConnection: close\r\n\r\n",
         running.address(),
         crate::test_support::admin_header(running.address()),
@@ -407,7 +407,7 @@ fn a_login_body_over_4_kib_is_refused_unread() {
     let mut stream = TcpStream::connect(running.address()).unwrap();
     write!(
         stream,
-        "POST /api/login HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\n\
+        "POST /api/ui/login HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\n\
          Content-Length: {}\r\nConnection: close\r\n\r\n",
         running.address(),
         body.len()
@@ -419,7 +419,7 @@ fn a_login_body_over_4_kib_is_refused_unread() {
     let mut stream = TcpStream::connect(running.address()).unwrap();
     write!(
         stream,
-        "POST /api/login HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\n\
+        "POST /api/ui/login HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\n\
          Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n",
         running.address(),
         body.len()

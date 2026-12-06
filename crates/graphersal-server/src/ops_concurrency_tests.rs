@@ -121,7 +121,7 @@ fn start(dir: &ServerDir) -> Running {
 fn create(client: &Client, name: &str) {
     let answer = client.send(
         "POST",
-        "/api/admin/databases",
+        "/api/v1/admin/databases",
         Some(&json!({"name": name})),
         None,
     );
@@ -170,90 +170,95 @@ fn stale_revisions_are_refused_and_change_nothing() {
     create(&client, "beta");
 
     // Users and grants: one revision of access.toml.
-    let users = client.get("/api/admin/users");
+    let users = client.get("/api/v1/admin/users");
     let r1 = revision_of(&users);
     assert_eq!(users.header("ETag"), Some(format!("\"{r1}\"").as_str()));
     let added = client.send(
         "POST",
-        "/api/admin/users",
+        "/api/v1/admin/users",
         Some(&json!({"name": "bob"})),
         None,
     );
     assert_eq!(added.status, 201, "{}", added.body);
-    let r2 = revision_of(&client.get("/api/admin/users"));
+    let r2 = revision_of(&client.get("/api/v1/admin/users"));
     assert_ne!(r1, r2);
-    assert_eq!(revision_of(&client.get("/api/admin/grants")), r2);
+    assert_eq!(revision_of(&client.get("/api/v1/admin/grants")), r2);
     let grant = json!({"subject": "bob", "database": "acme", "level": "read"});
     let mut stale = grant.clone();
     stale["revision"] = json!(r1);
-    assert_unknown_revision_field(&client.send("POST", "/api/admin/grants", Some(&stale), None));
+    assert_unknown_revision_field(&client.send("POST", "/api/v1/admin/grants", Some(&stale), None));
     assert_conflict(
-        &client.send("POST", "/api/admin/grants", Some(&grant), Some(&r1)),
+        &client.send("POST", "/api/v1/admin/grants", Some(&grant), Some(&r1)),
         &r2,
     );
     assert!(running.access().unwrap().file().grants().is_empty());
-    let set = client.send("POST", "/api/admin/grants", Some(&grant), Some(&r2));
+    let set = client.send("POST", "/api/v1/admin/grants", Some(&grant), Some(&r2));
     assert_eq!(set.status, 200, "{}", set.body);
-    let r3 = revision_of(&client.get("/api/admin/users"));
+    let r3 = revision_of(&client.get("/api/v1/admin/users"));
     for (method, path) in [
-        ("DELETE", "/api/admin/grants/user:bob/acme"),
-        ("POST", "/api/admin/users/bob/token"),
-        ("DELETE", "/api/admin/users/bob/token"),
-        ("DELETE", "/api/admin/users/bob"),
+        ("DELETE", "/api/v1/admin/grants/user:bob/acme"),
+        ("POST", "/api/v1/admin/users/bob/token"),
+        ("DELETE", "/api/v1/admin/users/bob/token"),
+        ("DELETE", "/api/v1/admin/users/bob"),
     ] {
         assert_conflict(&client.send(method, path, None, Some(&r2)), &r3);
     }
     let roles = client.send(
         "PUT",
-        "/api/admin/users/bob/admin",
+        "/api/v1/admin/users/bob/admin",
         Some(&json!({"admin": true})),
         Some(&r2),
     );
     assert_conflict(&roles, &r3);
     assert_eq!(
-        revision_of(&client.get("/api/admin/users")),
+        revision_of(&client.get("/api/v1/admin/users")),
         r3,
         "nothing changed"
     );
     // `*` and no revision at all: no check (the console, scripts).
-    let any = client.send("DELETE", "/api/admin/grants/user:bob/acme", None, Some("*"));
+    let any = client.send(
+        "DELETE",
+        "/api/v1/admin/grants/user:bob/acme",
+        None,
+        Some("*"),
+    );
     assert_eq!(any.status, 200, "{}", any.body);
     assert_eq!(any.body["revoked"], true);
-    let free = client.send("POST", "/api/admin/grants", Some(&grant), None);
+    let free = client.send("POST", "/api/v1/admin/grants", Some(&grant), None);
     assert_eq!(free.status, 200, "{}", free.body);
 
     // Aliases: one revision of aliases.toml.
-    let a1 = revision_of(&client.get("/api/admin/aliases"));
+    let a1 = revision_of(&client.get("/api/v1/admin/aliases"));
     let set = client.send(
         "PUT",
-        "/api/admin/aliases/live",
+        "/api/v1/admin/aliases/live",
         Some(&json!({"target": "acme"})),
         Some(&a1),
     );
     assert_eq!(set.status, 200, "{}", set.body);
-    let aliases = client.get("/api/admin/aliases");
+    let aliases = client.get("/api/v1/admin/aliases");
     let a2 = revision_of(&aliases);
     assert_eq!(aliases.header("ETag"), Some(format!("\"{a2}\"").as_str()));
     assert_eq!(
-        client.get("/api/admin/databases").body["aliases_revision"],
+        client.get("/api/v1/admin/databases").body["aliases_revision"],
         a2
     );
     let flip = client.send(
         "PUT",
-        "/api/admin/aliases/live",
+        "/api/v1/admin/aliases/live",
         Some(&json!({"target": "beta"})),
         Some(&a1),
     );
     assert_conflict(&flip, &a2);
     let rename = client.send(
         "POST",
-        "/api/admin/aliases/live/rename",
+        "/api/v1/admin/aliases/live/rename",
         Some(&json!({"name": "next"})),
         Some(&a1),
     );
     assert_conflict(&rename, &a2);
     assert_conflict(
-        &client.send("DELETE", "/api/admin/aliases/live", None, Some(&a1)),
+        &client.send("DELETE", "/api/v1/admin/aliases/live", None, Some(&a1)),
         &a2,
     );
     assert_eq!(
@@ -263,17 +268,17 @@ fn stale_revisions_are_refused_and_change_nothing() {
     );
     let rename = client.send(
         "POST",
-        "/api/admin/aliases/live/rename",
+        "/api/v1/admin/aliases/live/rename",
         Some(&json!({"name": "next"})),
         Some(&a2),
     );
     assert_eq!(rename.status, 200, "{}", rename.body);
 
     // A database's settings: one revision of its database.toml.
-    let entry = client.get("/api/admin/databases/acme");
+    let entry = client.get("/api/v1/admin/databases/acme");
     let d1 = revision_of(&entry);
     assert_eq!(entry.header("ETag"), Some(format!("\"{d1}\"").as_str()));
-    let listed = client.get("/api/admin/databases").body;
+    let listed = client.get("/api/v1/admin/databases").body;
     let row = listed["databases"]
         .as_array()
         .unwrap()
@@ -284,7 +289,7 @@ fn stale_revisions_are_refused_and_change_nothing() {
     assert_eq!(row["revision"], d1);
     let on = client.send(
         "PUT",
-        "/api/admin/databases/acme/read-only",
+        "/api/v1/admin/databases/acme/read-only",
         Some(&json!({"read_only": true})),
         Some(&d1),
     );
@@ -293,14 +298,14 @@ fn stale_revisions_are_refused_and_change_nothing() {
     assert_ne!(d1, d2, "the answer carries the new revision");
     let auto = client.send(
         "PUT",
-        "/api/admin/databases/acme/auto-load",
+        "/api/v1/admin/databases/acme/auto-load",
         Some(&json!({"auto_load": true})),
         Some(&d1),
     );
     assert_conflict(&auto, &d2);
     let off = client.send(
         "PUT",
-        "/api/admin/databases/acme/read-only",
+        "/api/v1/admin/databases/acme/read-only",
         Some(&json!({"read_only": false})),
         Some(&d1),
     );
@@ -311,10 +316,10 @@ fn stale_revisions_are_refused_and_change_nothing() {
         "nothing changed on disk"
     );
     // Another database's revision is its own: beta is unaffected by acme's changes.
-    let beta = revision_of(&client.get("/api/admin/databases/beta"));
+    let beta = revision_of(&client.get("/api/v1/admin/databases/beta"));
     let auto = client.send(
         "PUT",
-        "/api/admin/databases/beta/auto-load",
+        "/api/v1/admin/databases/beta/auto-load",
         Some(&json!({"auto_load": true})),
         Some(&beta),
     );
@@ -402,9 +407,9 @@ fn client_run(client: &Client, me: usize) -> Model {
             (1, Some(user), _) => {
                 let answer = send(
                     "DELETE",
-                    &format!("/api/admin/users/{user}"),
+                    &format!("/api/v1/admin/users/{user}"),
                     None,
-                    "/api/admin/users",
+                    "/api/v1/admin/users",
                 );
                 assert_eq!(answer.status, 200, "{}", answer.body);
                 model.users.remove(&user);
@@ -414,9 +419,9 @@ fn client_run(client: &Client, me: usize) -> Model {
             (2, Some(user), _) => {
                 let answer = send(
                     "POST",
-                    &format!("/api/admin/users/{user}/token"),
+                    &format!("/api/v1/admin/users/{user}/token"),
                     None,
-                    "/api/admin/users",
+                    "/api/v1/admin/users",
                 );
                 assert_eq!(answer.status, 200, "{}", answer.body);
                 let last4 = answer.body["token_last4"].as_str().map(str::to_string);
@@ -426,9 +431,9 @@ fn client_run(client: &Client, me: usize) -> Model {
             (3, Some(user), _) => {
                 let answer = send(
                     "DELETE",
-                    &format!("/api/admin/users/{user}/token"),
+                    &format!("/api/v1/admin/users/{user}/token"),
                     None,
-                    "/api/admin/users",
+                    "/api/v1/admin/users",
                 );
                 assert_eq!(answer.status, 200, "{}", answer.body);
                 model.users.insert(user, None);
@@ -441,7 +446,12 @@ fn client_run(client: &Client, me: usize) -> Model {
                 let database = targets[rng.below(targets.len())].clone();
                 let level = if rng.below(2) == 0 { "read" } else { "write" };
                 let body = json!({"subject": format!("user:{user}"), "database": database, "level": level});
-                let answer = send("POST", "/api/admin/grants", Some(body), "/api/admin/grants");
+                let answer = send(
+                    "POST",
+                    "/api/v1/admin/grants",
+                    Some(body),
+                    "/api/v1/admin/grants",
+                );
                 assert_eq!(answer.status, 200, "{}", answer.body);
                 model
                     .grants
@@ -452,9 +462,9 @@ fn client_run(client: &Client, me: usize) -> Model {
                 let (subject, database) = keys[rng.below(keys.len())].clone();
                 let answer = send(
                     "DELETE",
-                    &format!("/api/admin/grants/{subject}/{database}"),
+                    &format!("/api/v1/admin/grants/{subject}/{database}"),
                     None,
-                    "/api/admin/grants",
+                    "/api/v1/admin/grants",
                 );
                 assert_eq!(answer.status, 200, "{}", answer.body);
                 assert_eq!(answer.body["revoked"], true, "{}", answer.body);
@@ -466,9 +476,9 @@ fn client_run(client: &Client, me: usize) -> Model {
                 let body = json!({"target": target});
                 let answer = send(
                     "PUT",
-                    &format!("/api/admin/aliases/{alias}"),
+                    &format!("/api/v1/admin/aliases/{alias}"),
                     Some(body),
-                    "/api/admin/aliases",
+                    "/api/v1/admin/aliases",
                 );
                 assert_eq!(answer.status, 200, "{}", answer.body);
                 model.aliases.insert(alias, target);
@@ -478,9 +488,9 @@ fn client_run(client: &Client, me: usize) -> Model {
                 let body = json!({"name": new});
                 let answer = send(
                     "POST",
-                    &format!("/api/admin/aliases/{alias}/rename"),
+                    &format!("/api/v1/admin/aliases/{alias}/rename"),
                     Some(body),
-                    "/api/admin/aliases",
+                    "/api/v1/admin/aliases",
                 );
                 assert_eq!(answer.status, 200, "{}", answer.body);
                 let target = model.aliases.remove(&alias).unwrap();
@@ -499,9 +509,9 @@ fn client_run(client: &Client, me: usize) -> Model {
             (9, _, Some(alias)) => {
                 let answer = send(
                     "DELETE",
-                    &format!("/api/admin/aliases/{alias}"),
+                    &format!("/api/v1/admin/aliases/{alias}"),
                     None,
-                    "/api/admin/aliases",
+                    "/api/v1/admin/aliases",
                 );
                 assert_eq!(answer.status, 200, "{}", answer.body);
                 model.aliases.remove(&alias);
@@ -511,9 +521,9 @@ fn client_run(client: &Client, me: usize) -> Model {
                 let value = !model.read_only;
                 let answer = send(
                     "PUT",
-                    &format!("/api/admin/databases/{own_db}/read-only"),
+                    &format!("/api/v1/admin/databases/{own_db}/read-only"),
                     Some(json!({"read_only": value})),
-                    &format!("/api/admin/databases/{own_db}"),
+                    &format!("/api/v1/admin/databases/{own_db}"),
                 );
                 assert_eq!(answer.status, 200, "{}", answer.body);
                 model.read_only = value;
@@ -522,9 +532,9 @@ fn client_run(client: &Client, me: usize) -> Model {
                 let value = !model.auto_load;
                 let answer = send(
                     "PUT",
-                    &format!("/api/admin/databases/{own_db}/auto-load"),
+                    &format!("/api/v1/admin/databases/{own_db}/auto-load"),
                     Some(json!({"auto_load": value})),
-                    &format!("/api/admin/databases/{own_db}"),
+                    &format!("/api/v1/admin/databases/{own_db}"),
                 );
                 assert_eq!(answer.status, 200, "{}", answer.body);
                 model.auto_load = value;
@@ -534,9 +544,9 @@ fn client_run(client: &Client, me: usize) -> Model {
                 let value = rng.below(2) == 0;
                 let answer = send(
                     "PUT",
-                    "/api/admin/databases/shared/auto-load",
+                    "/api/v1/admin/databases/shared/auto-load",
                     Some(json!({"auto_load": value})),
-                    "/api/admin/databases/shared",
+                    "/api/v1/admin/databases/shared",
                 );
                 assert_eq!(answer.status, 200, "{}", answer.body);
                 model.shared.push(value);
@@ -545,7 +555,7 @@ fn client_run(client: &Client, me: usize) -> Model {
                 let name = created[rng.below(created.len())].clone();
                 let answer = client.send(
                     "DELETE",
-                    &format!("/api/admin/databases/{name}"),
+                    &format!("/api/v1/admin/databases/{name}"),
                     None,
                     None,
                 );
@@ -562,9 +572,9 @@ fn client_run(client: &Client, me: usize) -> Model {
                 let user = fresh("u");
                 let answer = send(
                     "POST",
-                    "/api/admin/users",
+                    "/api/v1/admin/users",
                     Some(json!({"name": user})),
-                    "/api/admin/users",
+                    "/api/v1/admin/users",
                 );
                 assert_eq!(answer.status, 201, "{}", answer.body);
                 let last4 = answer.body["token_last4"].as_str().map(str::to_string);
@@ -575,9 +585,9 @@ fn client_run(client: &Client, me: usize) -> Model {
                 let target = fixed(rng.below(CLIENTS));
                 let answer = send(
                     "PUT",
-                    &format!("/api/admin/aliases/{alias}"),
+                    &format!("/api/v1/admin/aliases/{alias}"),
                     Some(json!({"target": target})),
-                    "/api/admin/aliases",
+                    "/api/v1/admin/aliases",
                 );
                 assert_eq!(answer.status, 200, "{}", answer.body);
                 model.aliases.insert(alias, target);
@@ -622,13 +632,15 @@ fn many_clients_changing_everything_at_once_lose_nothing() {
             let mut reads = 0usize;
             while !stop.load(std::sync::atomic::Ordering::Relaxed) {
                 for path in [
-                    "/api/admin/databases",
-                    "/api/admin/users",
-                    "/api/admin/aliases",
+                    "/api/v1/admin/databases",
+                    "/api/v1/admin/users",
+                    "/api/v1/admin/aliases",
                 ] {
                     let answer = client.get(path);
                     assert_eq!(answer.status, 200, "{path}: {}", answer.body);
-                    assert!(answer.body["revision"].is_string() || path == "/api/admin/databases");
+                    assert!(
+                        answer.body["revision"].is_string() || path == "/api/v1/admin/databases"
+                    );
                     reads += 1;
                 }
             }
@@ -674,7 +686,7 @@ fn many_clients_changing_everything_at_once_lose_nothing() {
     );
     assert!(!users.is_empty() && !grants.is_empty() && !aliases.is_empty());
     assert!(databases.len() > CLIENTS + 1, "databases were created");
-    let listed = client.get("/api/admin/users").body;
+    let listed = client.get("/api/v1/admin/users").body;
     let mut seen_users: BTreeMap<String, Option<String>> = BTreeMap::new();
     for user in listed["users"].as_array().unwrap() {
         let name = user["name"].as_str().unwrap().to_string();
@@ -702,9 +714,10 @@ fn many_clients_changing_everything_at_once_lose_nothing() {
         .collect();
     assert_eq!(seen_grants, grants, "grants");
     let seen_aliases: BTreeMap<String, String> =
-        serde_json::from_value(client.get("/api/admin/aliases").body["aliases"].clone()).unwrap();
+        serde_json::from_value(client.get("/api/v1/admin/aliases").body["aliases"].clone())
+            .unwrap();
     assert_eq!(seen_aliases, aliases, "aliases");
-    let listing = client.get("/api/admin/databases").body;
+    let listing = client.get("/api/v1/admin/databases").body;
     let rows: Vec<&Value> = listing["databases"]
         .as_array()
         .unwrap()

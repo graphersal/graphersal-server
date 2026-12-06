@@ -191,15 +191,15 @@ test('a round against a mock admin API: verify, repair, swap, recovery', async (
     req.on('end', () => {
       seen.push([req.method, req.url, body ? JSON.parse(body) : null]);
       const send = (status, json) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(json)); };
-      if (req.url === '/api/admin/databases/acme/verify') return send(200, { database: 'acme', ok: false, state: 'maintenance', problems: [{ path: 'p', offset: 1, reason: 'r' }], help: 'repair it' });
-      if (req.url === '/api/admin/verify') return send(200, { results: [{ database: 'acme', ok: true, state: 'loaded', problems: [] }], ok: true });
-      if (req.url === '/api/admin/databases/acme/repair') return send(201, { name: 'acme-repaired', state: 'unloaded', repairedFrom: 'acme', repair: { commitSeq: 1, lossless: true } });
-      if (req.url === '/api/admin/databases/acme/swap') {
+      if (req.url === '/api/v1/admin/databases/acme/verify') return send(200, { database: 'acme', ok: false, state: 'maintenance', problems: [{ path: 'p', offset: 1, reason: 'r' }], help: 'repair it' });
+      if (req.url === '/api/v1/admin/verify') return send(200, { results: [{ database: 'acme', ok: true, state: 'loaded', problems: [] }], ok: true });
+      if (req.url === '/api/v1/admin/databases/acme/repair') return send(201, { name: 'acme-repaired', state: 'unloaded', repairedFrom: 'acme', repair: { commitSeq: 1, lossless: true } });
+      if (req.url === '/api/v1/admin/databases/acme/swap') {
         const parsed = JSON.parse(body);
         if (!parsed.confirm) return send(400, { error: 'confirm it' });
         return send(200, { name: 'acme', swappedWith: parsed.with, trash: 'trash/acme-x', reloaded: false });
       }
-      if (req.url === '/api/admin/recovery') return send(200, { uncleanShutdown: REPORT });
+      if (req.url === '/api/v1/admin/recovery') return send(200, { uncleanShutdown: REPORT });
       return send(404, { error: 'unknown' });
     });
   });
@@ -217,9 +217,9 @@ test('a round against a mock admin API: verify, repair, swap, recovery', async (
     const recovery = await admin.recovery();
     assert.equal(uncleanRows(recovery.uncleanShutdown).rows.length, 3);
     assert.deepEqual(seen.map((s) => [s[0], s[1]]), [
-      ['POST', '/api/admin/databases/acme/verify'], ['POST', '/api/admin/verify'],
-      ['POST', '/api/admin/databases/acme/repair'], ['POST', '/api/admin/databases/acme/swap'],
-      ['GET', '/api/admin/recovery'],
+      ['POST', '/api/v1/admin/databases/acme/verify'], ['POST', '/api/v1/admin/verify'],
+      ['POST', '/api/v1/admin/databases/acme/repair'], ['POST', '/api/v1/admin/databases/acme/swap'],
+      ['GET', '/api/v1/admin/recovery'],
     ]);
     assert.deepEqual(seen[2][2], { name: 'acme-repaired' });
     assert.deepEqual(seen[3][2], { with: 'acme-repaired', confirm: true });

@@ -62,7 +62,7 @@ async function mockServer() {
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(body));
     };
-    if (req.url === '/api/admin/databases') {
+    if (req.url === '/api/v1/admin/databases') {
       if (req.headers.authorization !== 'Bearer t') return send(401, { error: 'a token is required', help: 'send it' });
       return send(200, DATABASES);
     }

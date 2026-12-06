@@ -19,7 +19,7 @@
 //! durability = "every-commit" # its first journal durability (crate::durability; changeable)
 //!
 //! [limits]
-//! upload_bytes = 4294967296   # the largest import upload (POST /api/admin/import), 4 GiB
+//! upload_bytes = 4294967296   # the largest import upload (POST /api/v1/admin/import), 4 GiB
 //! max_connections = 256       # open connections served at once (more: 503 + Retry-After)
 //! header_timeout_secs = 30    # a request's head must arrive within this (slow clients)
 //! idle_timeout_secs = 60      # a connection without a running request is closed after this
@@ -298,7 +298,7 @@ pub const DEFAULT_IDLE_TIMEOUT_SECS: u64 = 60;
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct Limits {
-    /// The largest body of an import upload (`POST /api/admin/import` with the file as the
+    /// The largest body of an import upload (`POST /api/v1/admin/import` with the file as the
     /// body), in bytes (default [`DEFAULT_UPLOAD_BYTES`], 4 GiB); at least 1. The body is
     /// streamed into `tmp/`, never held in memory; a larger one is refused with `413`.
     #[serde(default = "default_upload_bytes")]
@@ -755,7 +755,7 @@ pub fn default_config_text() -> String {
          # durability = \"every-commit\"\n\
          \n\
          [limits]\n\
-         # The largest import upload (POST /api/admin/import, the file as the body) in bytes;\n\
+         # The largest import upload (POST /api/v1/admin/import, the file as the body) in bytes;\n\
          # it is streamed into tmp/, never held in memory.\n\
          upload_bytes = {}\n\
          # Open connections served at once; one more is answered 503 with Retry-After.\n\

@@ -434,7 +434,7 @@ fn wait_loaded(address: SocketAddr, name: &str) -> Value {
         let (status, entry) = call(
             address,
             "GET",
-            &format!("/api/admin/databases/{name}"),
+            &format!("/api/v1/admin/databases/{name}"),
             None,
         );
         assert_eq!(status, 200, "{entry}");
@@ -446,7 +446,7 @@ fn wait_loaded(address: SocketAddr, name: &str) -> Value {
 }
 
 fn post_create(address: SocketAddr, body: Value) -> (u16, Value) {
-    call(address, "POST", "/api/admin/databases", Some(body))
+    call(address, "POST", "/api/v1/admin/databases", Some(body))
 }
 
 #[test]
@@ -489,7 +489,7 @@ fn every_admin_action_over_http() {
     assert!(!dir.databases().join("x").exists());
 
     // The listing.
-    let (_, listing) = call(address, "GET", "/api/admin/databases", None);
+    let (_, listing) = call(address, "GET", "/api/v1/admin/databases", None);
     let names: Vec<&str> = listing["databases"]
         .as_array()
         .unwrap()
@@ -499,10 +499,10 @@ fn every_admin_action_over_http() {
     assert_eq!(names, ["acme", "base", "l1"]);
 
     // Load (answered at once), then read-only refuses a write on the database's API.
-    let (status, entry) = call(address, "POST", "/api/admin/databases/acme/load", None);
+    let (status, entry) = call(address, "POST", "/api/v1/admin/databases/acme/load", None);
     assert!(status == 202 || status == 200, "{status} {entry}");
     assert_eq!(wait_loaded(address, "acme")["state"], "loaded");
-    let (status, entry) = call(address, "POST", "/api/admin/databases/acme/load", None);
+    let (status, entry) = call(address, "POST", "/api/v1/admin/databases/acme/load", None);
     assert_eq!(status, 200, "{entry}");
     assert_eq!(entry["load"], "already-loaded");
     let write = json!({"script": WRITE});
@@ -512,7 +512,7 @@ fn every_admin_action_over_http() {
     let (status, entry) = call(
         address,
         "PUT",
-        "/api/admin/databases/acme/read-only",
+        "/api/v1/admin/databases/acme/read-only",
         Some(json!({"read_only": true})),
     );
     assert_eq!(status, 200, "{entry}");
@@ -524,7 +524,7 @@ fn every_admin_action_over_http() {
     let (status, _) = call(
         address,
         "PUT",
-        "/api/admin/databases/acme/read-only",
+        "/api/v1/admin/databases/acme/read-only",
         Some(json!({"read_only": false})),
     );
     assert_eq!(status, 200);
@@ -533,14 +533,14 @@ fn every_admin_action_over_http() {
     let (status, answer) = call(
         address,
         "PUT",
-        "/api/admin/databases/base/read-only",
+        "/api/v1/admin/databases/base/read-only",
         Some(json!({"read_only": false})),
     );
     assert_eq!(status, 409, "{answer}");
     let (status, _) = call(
         address,
         "PUT",
-        "/api/admin/databases/acme/read-only",
+        "/api/v1/admin/databases/acme/read-only",
         Some(json!({"read_only": "yes"})),
     );
     assert_eq!(status, 400);
@@ -549,12 +549,12 @@ fn every_admin_action_over_http() {
     let (status, entry) = call(
         address,
         "POST",
-        "/api/admin/databases/acme/clone",
+        "/api/v1/admin/databases/acme/clone",
         Some(json!({"name": "acme-copy"})),
     );
     assert_eq!(status, 201, "{entry}");
     assert_eq!(entry["description"], "Acme");
-    let (status, answer) = call(address, "DELETE", "/api/admin/databases/acme", None);
+    let (status, answer) = call(address, "DELETE", "/api/v1/admin/databases/acme", None);
     assert_eq!(status, 409, "{answer}");
     let help = answer["help"].as_str().unwrap_or_default();
     assert!(
@@ -566,7 +566,7 @@ fn every_admin_action_over_http() {
     let (status, entry) = call(
         address,
         "PUT",
-        "/api/admin/databases/acme-copy/auto-load",
+        "/api/v1/admin/databases/acme-copy/auto-load",
         Some(json!({"auto_load": true})),
     );
     assert_eq!(status, 200, "{entry}");
@@ -574,7 +574,7 @@ fn every_admin_action_over_http() {
     let (status, answer) = call(
         address,
         "PUT",
-        "/api/admin/aliases/current",
+        "/api/v1/admin/aliases/current",
         Some(json!({"target": "acme-copy"})),
     );
     assert_eq!(status, 200, "{answer}");
@@ -582,34 +582,34 @@ fn every_admin_action_over_http() {
         answer,
         json!({"alias": "current", "target": "acme-copy", "mcp_exposed": false})
     );
-    let (_, aliases) = call(address, "GET", "/api/admin/aliases", None);
+    let (_, aliases) = call(address, "GET", "/api/v1/admin/aliases", None);
     assert_eq!(aliases["aliases"], json!({"current": "acme-copy"}));
     assert!(aliases["revision"].is_string(), "{aliases}");
-    let (status, answer) = call(address, "DELETE", "/api/admin/databases/acme-copy", None);
+    let (status, answer) = call(address, "DELETE", "/api/v1/admin/databases/acme-copy", None);
     assert_eq!(status, 409, "{answer}");
     let help = answer["help"].as_str().unwrap_or_default();
     assert!(help.contains("aliases/current"), "{answer}");
     let (status, answer) = call(
         address,
         "PUT",
-        "/api/admin/aliases/x",
+        "/api/v1/admin/aliases/x",
         Some(json!({"target": "nope"})),
     );
     assert_eq!(status, 404, "{answer}");
-    let (status, _) = call(address, "DELETE", "/api/admin/aliases/current", None);
+    let (status, _) = call(address, "DELETE", "/api/v1/admin/aliases/current", None);
     assert_eq!(status, 200);
-    let (status, _) = call(address, "DELETE", "/api/admin/aliases/current", None);
+    let (status, _) = call(address, "DELETE", "/api/v1/admin/aliases/current", None);
     assert_eq!(status, 404);
 
     // Unload, then delete into the trash.
-    let (status, entry) = call(address, "POST", "/api/admin/databases/acme/unload", None);
+    let (status, entry) = call(address, "POST", "/api/v1/admin/databases/acme/unload", None);
     assert_eq!(status, 200, "{entry}");
     assert_eq!(entry["unloaded"], true);
     assert_eq!(entry["state"], "unloaded");
-    let (status, entry) = call(address, "POST", "/api/admin/databases/acme/unload", None);
+    let (status, entry) = call(address, "POST", "/api/v1/admin/databases/acme/unload", None);
     assert_eq!(status, 200);
     assert_eq!(entry["unloaded"], false);
-    let (status, answer) = call(address, "DELETE", "/api/admin/databases/acme", None);
+    let (status, answer) = call(address, "DELETE", "/api/v1/admin/databases/acme", None);
     assert_eq!(status, 200, "{answer}");
     assert_eq!(answer["name"], "acme");
     let trash = answer["trash"].as_str().unwrap_or_default();
@@ -619,12 +619,12 @@ fn every_admin_action_over_http() {
 
     // Unknown names, endpoints and methods.
     for (method, path, expected) in [
-        ("POST", "/api/admin/databases/nope/load", 404),
-        ("DELETE", "/api/admin/databases/nope", 404),
-        ("POST", "/api/admin/databases/acme-copy/explode", 404),
-        ("GET", "/api/admin/databases/acme-copy/load", 405),
-        ("PUT", "/api/admin/databases", 405),
-        ("POST", "/api/admin/aliases", 405),
+        ("POST", "/api/v1/admin/databases/nope/load", 404),
+        ("DELETE", "/api/v1/admin/databases/nope", 404),
+        ("POST", "/api/v1/admin/databases/acme-copy/explode", 404),
+        ("GET", "/api/v1/admin/databases/acme-copy/load", 405),
+        ("PUT", "/api/v1/admin/databases", 405),
+        ("POST", "/api/v1/admin/aliases", 405),
     ] {
         let (status, answer) = call(address, method, path, None);
         assert_eq!(status, expected, "{method} {path}: {answer}");
@@ -633,7 +633,7 @@ fn every_admin_action_over_http() {
     let (status, _) = call(
         address,
         "PUT",
-        "/api/admin/databases/acme-copy/auto-load",
+        "/api/v1/admin/databases/acme-copy/auto-load",
         None,
     );
     assert_eq!(status, 415);
@@ -653,7 +653,7 @@ fn an_alias_is_renamed_over_http() {
     let (status, _) = call(
         address,
         "PUT",
-        "/api/admin/aliases/current",
+        "/api/v1/admin/aliases/current",
         Some(json!({"target": "acme"})),
     );
     assert_eq!(status, 200);
@@ -661,7 +661,7 @@ fn an_alias_is_renamed_over_http() {
         call(
             address,
             "POST",
-            &format!("/api/admin/aliases/{alias}/rename"),
+            &format!("/api/v1/admin/aliases/{alias}/rename"),
             Some(body),
         )
     };
@@ -673,7 +673,7 @@ fn an_alias_is_renamed_over_http() {
         json!({"alias": "live", "renamed_from": "current", "target": "acme", "mcp_sessions_moved": 0,
                "grants_moved": 0})
     );
-    let (_, aliases) = call(address, "GET", "/api/admin/aliases", None);
+    let (_, aliases) = call(address, "GET", "/api/v1/admin/aliases", None);
     assert_eq!(aliases["aliases"], json!({"live": "acme"}));
     assert!(aliases["revision"].is_string(), "{aliases}");
     let (status, _) = call(address, "GET", "/db/current/api/info", None);
@@ -701,9 +701,9 @@ fn an_alias_is_renamed_over_http() {
     assert_eq!(status, 400, "{answer}");
     let (status, answer) = rename("live", json!({"target": "x"}));
     assert_eq!(status, 400, "{answer}");
-    let (status, _) = call(address, "GET", "/api/admin/aliases/live/rename", None);
+    let (status, _) = call(address, "GET", "/api/v1/admin/aliases/live/rename", None);
     assert_eq!(status, 405);
-    let (_, aliases) = call(address, "GET", "/api/admin/aliases", None);
+    let (_, aliases) = call(address, "GET", "/api/v1/admin/aliases", None);
     assert_eq!(aliases["aliases"], json!({"live": "acme"}));
     assert!(aliases["revision"].is_string(), "{aliases}");
     running.stop().unwrap();
@@ -720,7 +720,7 @@ fn admin_requests_keep_the_host_check() {
     let body = r#"{"name":"evil"}"#;
     write!(
         stream,
-        "POST /api/admin/databases HTTP/1.1\r\nHost: {address}\r\nOrigin: http://evil.example\r\n\
+        "POST /api/v1/admin/databases HTTP/1.1\r\nHost: {address}\r\nOrigin: http://evil.example\r\n\
          Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
@@ -753,35 +753,35 @@ fn the_run_administration_lists_and_cancels_a_databases_runs_over_http() {
     assert_eq!(status, 201);
 
     // Unloaded: an empty list, `loaded: false`; an unknown database 404; a cancel `false`.
-    let (status, answer) = call(address, "GET", "/api/admin/databases/acme/runs", None);
+    let (status, answer) = call(address, "GET", "/api/v1/admin/databases/acme/runs", None);
     assert_eq!(status, 200, "{answer}");
     assert_eq!(answer["database"], "acme");
     assert_eq!(answer["loaded"], false);
     assert_eq!(answer["runs"], json!([]));
     assert_eq!(answer["text_head_chars"], 200);
-    let (status, answer) = call(address, "GET", "/api/admin/databases/none/runs", None);
+    let (status, answer) = call(address, "GET", "/api/v1/admin/databases/none/runs", None);
     assert_eq!(status, 404, "{answer}");
     let (status, answer) = call(
         address,
         "POST",
-        "/api/admin/databases/acme/runs/cancel",
+        "/api/v1/admin/databases/acme/runs/cancel",
         Some(json!({"id": 1})),
     );
     assert_eq!(status, 200, "{answer}");
     assert_eq!(answer["cancelled"], false);
     for (method, path, body, expected) in [
-        ("POST", "/api/admin/runs", None, 405),
-        ("DELETE", "/api/admin/databases/acme/runs", None, 405),
-        ("GET", "/api/admin/databases/acme/runs/cancel", None, 405),
+        ("POST", "/api/v1/admin/runs", None, 405),
+        ("DELETE", "/api/v1/admin/databases/acme/runs", None, 405),
+        ("GET", "/api/v1/admin/databases/acme/runs/cancel", None, 405),
         (
             "POST",
-            "/api/admin/databases/acme/runs/cancel",
+            "/api/v1/admin/databases/acme/runs/cancel",
             Some(json!({"id": "x"})),
             400,
         ),
         (
             "POST",
-            "/api/admin/databases/acme/runs/cancel",
+            "/api/v1/admin/databases/acme/runs/cancel",
             Some(json!({"id": 1, "all": true})),
             400,
         ),
@@ -794,13 +794,13 @@ fn the_run_administration_lists_and_cancels_a_databases_runs_over_http() {
         call(
             address,
             "POST",
-            &format!("/api/admin/databases/{name}/load"),
+            &format!("/api/v1/admin/databases/{name}/load"),
             None,
         );
         assert_eq!(wait_loaded(address, name)["state"], "loaded");
     }
     // The database's own mount keeps graphersal-serve's run administration off.
-    let (status, _) = call(address, "GET", "/db/acme/api/admin/runs", None);
+    let (status, _) = call(address, "GET", "/db/acme/api/v1/admin/runs", None);
     assert_eq!(status, 404);
 
     // A page's endless query: listed (per database and server-wide), then cancelled.
@@ -815,7 +815,7 @@ fn the_run_administration_lists_and_cancels_a_databases_runs_over_http() {
     });
     let deadline = std::time::Instant::now() + WAIT;
     let run = loop {
-        let (status, answer) = call(address, "GET", "/api/admin/databases/acme/runs", None);
+        let (status, answer) = call(address, "GET", "/api/v1/admin/databases/acme/runs", None);
         assert_eq!(status, 200, "{answer}");
         assert_eq!(answer["loaded"], true);
         let running = answer["runs"]
@@ -845,7 +845,7 @@ fn the_run_administration_lists_and_cancels_a_databases_runs_over_http() {
         "{run}"
     );
     assert!(run["duration_ms"].is_u64(), "{run}");
-    let (_, all) = call(address, "GET", "/api/admin/runs", None);
+    let (_, all) = call(address, "GET", "/api/v1/admin/runs", None);
     let rows = all["runs"].as_array().unwrap();
     assert!(
         rows.iter()
@@ -853,7 +853,7 @@ fn the_run_administration_lists_and_cancels_a_databases_runs_over_http() {
         "{all}"
     );
     assert!(rows.iter().all(|r| r["database"] == "acme"), "{all}");
-    let (_, idle) = call(address, "GET", "/api/admin/databases/idle/runs", None);
+    let (_, idle) = call(address, "GET", "/api/v1/admin/databases/idle/runs", None);
     assert_eq!(
         idle["runs"],
         json!([]),
@@ -864,7 +864,7 @@ fn the_run_administration_lists_and_cancels_a_databases_runs_over_http() {
     let (status, answer) = call(
         address,
         "POST",
-        "/api/admin/databases/idle/runs/cancel",
+        "/api/v1/admin/databases/idle/runs/cancel",
         Some(kill.clone()),
     );
     assert_eq!(status, 200, "{answer}");
@@ -872,7 +872,7 @@ fn the_run_administration_lists_and_cancels_a_databases_runs_over_http() {
     let (status, answer) = call(
         address,
         "POST",
-        "/api/admin/databases/acme/runs/cancel",
+        "/api/v1/admin/databases/acme/runs/cancel",
         Some(kill.clone()),
     );
     assert_eq!(status, 200, "{answer}");
@@ -884,7 +884,7 @@ fn the_run_administration_lists_and_cancels_a_databases_runs_over_http() {
     // Ended: no longer listed, a second cancel is `false`.
     let deadline = std::time::Instant::now() + WAIT;
     loop {
-        let (_, answer) = call(address, "GET", "/api/admin/databases/acme/runs", None);
+        let (_, answer) = call(address, "GET", "/api/v1/admin/databases/acme/runs", None);
         if answer["runs"] == json!([]) {
             break;
         }
@@ -894,7 +894,7 @@ fn the_run_administration_lists_and_cancels_a_databases_runs_over_http() {
     let (_, answer) = call(
         address,
         "POST",
-        "/api/admin/databases/acme/runs/cancel",
+        "/api/v1/admin/databases/acme/runs/cancel",
         Some(kill),
     );
     assert_eq!(answer["cancelled"], false);

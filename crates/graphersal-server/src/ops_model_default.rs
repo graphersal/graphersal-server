@@ -1,5 +1,5 @@
 //! The default embedding model of a database (`models default NAME MODEL|--none`, `PUT
-//! /api/admin/databases/<name>/default-model`, the Databases tab's "Default model…"): which of
+//! /api/v1/admin/databases/<name>/default-model`, the Databases tab's "Default model…"): which of
 //! the models its Store holds `embed()` and text queries use without a model name. Part of
 //! [`Admin`] (module docs of [`crate::ops`]).
 //!

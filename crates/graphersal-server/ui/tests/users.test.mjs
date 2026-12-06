@@ -1,6 +1,6 @@
 // Node tests of the Users tab's model (ui/admin-api.js "Users and grants", B4): the requests,
 // the rows (token as `…last4`), the last-admin rule of the row actions, the forms, the texts
-// and a whole round against a stateful mock of `/api/admin/users` and `/api/admin/grants`
+// and a whole round against a stateful mock of `/api/v1/admin/users` and `/api/v1/admin/grants`
 // (node:http on port 0, shaped after book/src/reference/admin_api.md "Users and grants").
 // Run: node --test crates/graphersal-server/ui/tests/*.test.mjs
 import { test } from 'node:test';
@@ -48,7 +48,7 @@ async function mockServer() {
       res.end(JSON.stringify(body));
     };
     const body = raw ? JSON.parse(raw) : null;
-    const parts = url.pathname.replace(/^\/api\/admin\//, '').split('/').map(decodeURIComponent);
+    const parts = url.pathname.replace(/^\/api\/v1\/admin\//, '').split('/').map(decodeURIComponent);
     const lastAdmin = (name) => send(409, { error: `'${name}' is the last admin`, help: LAST_ADMIN_HELP });
     const isLast = (name) => users[name].roles.includes('admin') && users[name].token && usable() <= 1;
     if (parts[0] === 'users') {
@@ -61,7 +61,7 @@ async function mockServer() {
         users[body.name] = { roles: body.admin ? ['admin'] : [], token: newToken() };
         return send(201, { ...userJson(body.name), token: users[body.name].token });
       }
-      if (!users[name]) return send(404, { error: `no user '${name}'`, help: 'GET /api/admin/users lists the users' });
+      if (!users[name]) return send(404, { error: `no user '${name}'`, help: 'GET /api/v1/admin/users lists the users' });
       if (parts.length === 2 && req.method === 'DELETE') {
         if (isLast(name)) return lastAdmin(name);
         const before = grants.length;
@@ -236,7 +236,7 @@ test('a round against the mock: add (token once), grant, new token, revoke, the 
     assert.equal(userOutcomeText('removeUser', 'carol', removed), 'Removed the user "carol"; 1 MCP session ended.');
     await assert.rejects(admin.removeUser('carol'), (err) => err.status === 404 && /lists the users/.test(err.help));
     const paths = srv.log.map((e) => `${e.method} ${e.path}`);
-    assert.ok(paths.includes('DELETE /api/admin/grants/anonymous/demo'), paths.join('\n'));
+    assert.ok(paths.includes('DELETE /api/v1/admin/grants/anonymous/demo'), paths.join('\n'));
   } finally {
     await srv.close();
   }

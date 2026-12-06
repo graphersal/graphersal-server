@@ -188,7 +188,7 @@ impl Admin {
         self.loader.as_ref().and_then(|loader| loader.live_config())
     }
 
-    /// The server settings view (`GET /api/admin/config`, [`crate::server_settings`]): every
+    /// The server settings view (`GET /api/v1/admin/config`, [`crate::server_settings`]): every
     /// key of `server.toml` with its value, default, class and restart-pending mark.
     ///
     /// `Err`: [`ServerError::Io`] / [`ServerError::Config`] for a file that cannot be read.
@@ -204,7 +204,7 @@ impl Admin {
         ))
     }
 
-    /// Changes keys of `server.toml` (`PUT /api/admin/config`, `config set`): `changes` (key,
+    /// Changes keys of `server.toml` (`PUT /api/v1/admin/config`, `config set`): `changes` (key,
     /// new TOML value or `None` = its default) as ONE write based on the file's revision
     /// ([`Admin::expecting`]), under the file's writer lock (online; offline the server lock
     /// the console holds); then the running server applies the `now` keys

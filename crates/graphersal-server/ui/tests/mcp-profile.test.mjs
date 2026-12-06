@@ -208,9 +208,9 @@ async function mockServer() {
       const send = (status, value) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value)); };
       const url = new URL(req.url, 'http://x');
       log.push({ method: req.method, path: url.pathname, ifMatch: req.headers['if-match'] || '', body });
-      if (url.pathname === '/api/admin/mcp/builtin') return send(200, { instructions: 'built-in', tools: [], resources: [] });
-      if (url.pathname === '/api/admin/mcp/preview') return send(200, { instructions: 'Only kb.', tools: [{ name: 'gql', description: 'd' }], endpoint: '/db/kb/mcp' });
-      if (url.pathname !== '/api/admin/mcp/databases/kb/profile') return send(404, { error: 'unknown' });
+      if (url.pathname === '/api/ui/admin/mcp/builtin') return send(200, { instructions: 'built-in', tools: [], resources: [] });
+      if (url.pathname === '/api/ui/admin/mcp/preview') return send(200, { instructions: 'Only kb.', tools: [{ name: 'gql', description: 'd' }], endpoint: '/db/kb/mcp' });
+      if (url.pathname !== '/api/v1/admin/mcp/databases/kb/profile') return send(404, { error: 'unknown' });
       if (req.method === 'GET') return send(200, view());
       const expected = (req.headers['if-match'] || '').replace(/"/g, '');
       if (expected && expected !== revision()) return send(409, { error: 'the MCP settings changed', help: 'changed by someone else: reload', revision: revision() });

@@ -1,4 +1,4 @@
-//! The admin API's settings route of one database (`/api/admin/databases/<name>/settings`,
+//! The admin API's settings route of one database (`/api/v1/admin/databases/<name>/settings`,
 //! round 3 B7; [`crate::settings`]): everything about a database in one answer, and the change
 //! of its runtime-editable settings; the web UI's Settings tab and the console's `db info` /
 //! `db set` use it.

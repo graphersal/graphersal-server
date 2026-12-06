@@ -1,5 +1,5 @@
 //! Give a database an embedding model the server holds in `models/` (`models attach NAME REPO
-//! [--default]`, `POST /api/admin/databases/<name>/models`, the Databases tab's "Add model…",
+//! [--default]`, `POST /api/v1/admin/databases/<name>/models`, the Databases tab's "Add model…",
 //! and `db create ... --model REPO --default-model REPO` / the create body's `models` and
 //! `default_model`). Part of [`Admin`] (module docs of [`crate::ops`]).
 //!

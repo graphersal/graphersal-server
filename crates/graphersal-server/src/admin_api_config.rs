@@ -1,4 +1,4 @@
-//! The admin API's server settings route (`/api/admin/config`, round 4 B-SETTINGS;
+//! The admin API's server settings route (`/api/v1/admin/config`, round 4 B-SETTINGS;
 //! [`crate::server_settings`]): every key of `server.toml`, and its change at runtime; the web
 //! UI's Settings tab ("Server" and "Server defaults") and the console's `config get|set|unset`
 //! use it.
