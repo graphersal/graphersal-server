@@ -68,7 +68,7 @@ use std::time::{Duration, Instant};
 
 use graphersal::persist::{ModelInfo, ModelState, Store, StoreOptions};
 use graphersal::prelude::{Graph, GraphStorage};
-use graphersal::storage::{AnyGraph, LayerBase, LayeredGraph};
+use graphersal::storage::{LayerBase, LayeredGraph};
 use graphersal_mcp::{Mcp, Profile};
 use graphersal_serve::{
     Context, HostCheck, JobTicker, NoteLevel, OpenNote, OpenStore, ServeError, ServedSource,
@@ -360,20 +360,25 @@ pub(crate) struct ModelMemory {
     pub(crate) exact: bool,
 }
 
-/// The embedding models loaded in the process, read through any loaded graph (the engine's
-/// `process_memory_components`: process-wide, no lock waited for, no element read).
-fn loaded_models(graph: &dyn AnyGraph) -> Vec<ModelMemory> {
-    graph
-        .process_memory_components()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|part| part.name == "embedding_model")
-        .map(|part| ModelMemory {
-            identity: part.detail.unwrap_or_default(),
-            bytes: part.bytes,
-            exact: part.exact,
-        })
-        .collect()
+/// The embedding models loaded in the process (the engine's `loaded_model_memory`: the
+/// process-wide model cache only; no graph is looked at, no graph lock is taken or waited for,
+/// so it answers at once while another database is held by a writer). A failure (none today)
+/// is a warning and no models.
+fn loaded_models() -> Vec<ModelMemory> {
+    match graphersal::storage::loaded_model_memory() {
+        Ok(models) => models
+            .into_iter()
+            .map(|model| ModelMemory {
+                identity: model.identity,
+                bytes: model.bytes,
+                exact: model.exact,
+            })
+            .collect(),
+        Err(err) => {
+            tracing::warn!(target: "graphersal_server", "cannot read the loaded models' memory: {err}");
+            Vec::new()
+        }
+    }
 }
 
 /// One loaded database's memory ([`LoadedMemory`]).
@@ -702,14 +707,13 @@ impl Loader {
     /// models loaded in the process. Never waits for a graph: the handles are cloned under the
     /// loader's lock, then each graph is asked with a `try_read`; a graph a writer holds answers
     /// its last measured figure (`None` before the first). A frozen base is never written, so it
-    /// always answers. The models are read through the engine's process components, which walk
-    /// every other loaded Store's graph: use [`Loader::database_memory`] when only the
-    /// databases' figures are needed.
+    /// always answers. The models come from the engine's process-wide model cache
+    /// (`loaded_model_memory`), which looks at no graph.
     pub(crate) fn memory(&self) -> LoadedMemory {
         self.measure_memory(None, true)
     }
 
-    /// [`Loader::memory`] without the models and without their walk of the graphs
+    /// [`Loader::memory`] without the models
     /// ([`LoadedMemory::models`] stays empty, [`LoadedMemory::total_bytes`] is the sum of what
     /// was measured): the figures of the listing rows (`only` `None`: every loaded database) or
     /// of the one database `only` and, for a layer, its base (the settings of a database never
@@ -728,21 +732,8 @@ impl Loader {
         }
         let (dbs, bases, any) = {
             let state = self.lock();
-            // Any loaded graph reads the process's loaded models (a model is held by the graphs
-            // using it: none loaded, none in memory).
-            let any: Option<Arc<dyn AnyGraph>> = with_models
-                .then(|| {
-                    state.loaded.values().find_map(|db| {
-                        if let Some(store) = &db.store {
-                            Some(store.graph().clone() as Arc<dyn AnyGraph>)
-                        } else if let Some(store) = &db.layer_store {
-                            Some(store.graph().clone() as Arc<dyn AnyGraph>)
-                        } else {
-                            db.served_layer.clone().map(|g| g as Arc<dyn AnyGraph>)
-                        }
-                    })
-                })
-                .flatten();
+            // A model is held by the graphs using it: none loaded, none in memory.
+            let any = with_models && !state.loaded.is_empty();
             let dbs: Vec<(String, Handle, Option<String>)> = state
                 .loaded
                 .values()
@@ -777,8 +768,8 @@ impl Loader {
             })
             .collect();
         let mut memory = LoadedMemory::default();
-        if let Some(graph) = any {
-            memory.models = loaded_models(graph.as_ref());
+        if any {
+            memory.models = loaded_models();
         }
         for (name, handle, base) in dbs {
             let shared = base
