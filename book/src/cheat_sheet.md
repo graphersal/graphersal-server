@@ -38,6 +38,7 @@ graphersal-server config get --dir ./srv                               # every k
 graphersal-server config get limits.upload_bytes --dir ./srv           # one key
 graphersal-server config set limits.upload_bytes 1073741824 --dir ./srv  # through a running server: applied at once
 graphersal-server config set limits.query.timeout_ms 30000 --dir ./srv # every database without its own value, at once
+graphersal-server config set limits.query_cache_capacity 1024 --dir ./srv  # compiled query texts kept per thread, at once
 graphersal-server config set defaults.auto_load true --dir ./srv       # what new databases start with
 graphersal-server config set http.allowed_hosts db.example.com --dir ./srv   # after a restart (restart pending)
 graphersal-server config unset sessions.lifetime_secs --dir ./srv      # back to the default

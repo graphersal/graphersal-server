@@ -212,6 +212,11 @@ impl DatabaseConfig {
                     "; the process memory ceiling is one setting of the whole server: set it in \
                      server.toml's [limits]",
                 );
+            } else if message.contains("query_cache_capacity") {
+                message.push_str(
+                    "; the query-text cache is one setting of the whole server: set it in \
+                     server.toml's [limits]",
+                );
             }
             ServerError::Config {
                 path: path.to_path_buf(),
@@ -308,6 +313,20 @@ pub(crate) fn utc_text_ms(ms: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn database_toml_refuses_the_query_cache_capacity_and_names_server_toml() {
+        let err = DatabaseConfig::parse(
+            "[limits]\nquery_cache_capacity = 1",
+            Path::new("database.toml"),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("the query-text cache is one setting of the whole server"),
+            "{err}"
+        );
+    }
 
     #[test]
     fn utc_text_matches_known_instants() {

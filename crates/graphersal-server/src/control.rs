@@ -11,7 +11,9 @@
 //!   each is measured: [`crate::usage`]; a figure the process does not know is `null`),
 //!   `restart_pending` (round 4 B-SETTINGS: the `server.toml` keys whose change waits for a
 //!   restart, [`crate::server_settings::LiveConfig::pending`]), `readers` (the reader threads
-//!   every loaded database gets, `[limits] readers` resolved), `directory_format` (the server
+//!   every loaded database gets, `[limits] readers` resolved), `query_cache_capacity` (the
+//!   query texts each thread keeps compiled per cache, as the engine applies it now:
+//!   `[limits] query_cache_capacity`, else the engine's default 256), `directory_format` (the server
 //!   directory's `format`, the `supported` one, `upgraded_at_start` and `last_upgrade`:
 //!   [`crate::dir_format::DirectoryUpgrade`] or `null`).
 //! - `POST /api/v1/admin/shutdown`: the server answers `202 {"stopping": true, "pid"}` and then
@@ -186,6 +188,7 @@ fn server_json(facts: Option<&ServerFacts>, loader: &Loader) -> Value {
         "memory": memory_json(memory.as_ref(), &figures),
         "restart_pending": restart_pending,
         "readers": loader.readers(),
+        "query_cache_capacity": crate::limits::query_cache_in_effect(),
         "directory_format": {
             "format": crate::dir_format::format_of(registry.dir()).ok(),
             "supported": crate::dir_format::supported_format(),

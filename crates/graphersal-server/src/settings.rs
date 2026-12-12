@@ -119,6 +119,8 @@ pub(crate) fn check_limit_key(key: &str) -> Result<(), String> {
     }
     let hint = if key == "memory_limit" || key == "memory_headroom" {
         "; the process memory ceiling is one setting of the whole server: server.toml's [limits]"
+    } else if key == "query_cache_capacity" {
+        "; the query-text cache is one setting of the whole server: server.toml's [limits]"
     } else {
         ""
     };
@@ -172,6 +174,17 @@ pub(crate) fn limit_value_of_text(key: &str, text: &str) -> Result<u64, String> 
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_query_cache_capacity_is_no_database_limit_and_names_server_toml() {
+        let err = check_limit_key("query_cache_capacity").unwrap_err();
+        assert!(
+            err.contains(
+                "query-text cache is one setting of the whole server: server.toml's [limits]"
+            ),
+            "{err}"
+        );
+    }
 
     #[test]
     fn a_change_is_checked_on_its_own() {

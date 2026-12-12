@@ -26,6 +26,7 @@
 //! memory_limit = "auto"       # the process memory ceiling: bytes, "auto" or "none" (at start)
 //! memory_headroom = 67108864  # what "auto" keeps free below a cgroup limit, in bytes
 //! readers = "auto"            # reader threads per loaded database: "auto" or 0..=64 (at start)
+//! query_cache_capacity = 256  # compiled query texts kept per thread and cache; 0 = off (live)
 //!
 //! [limits.query]              # query limits of every database (crate::limits); none by default
 //! timeout_ms = 30000          # a database.toml's [limits.query] overrides single keys
@@ -340,6 +341,14 @@ pub struct Limits {
     /// overrides it.
     #[serde(default, deserialize_with = "crate::limits::readers")]
     pub readers: crate::limits::Readers,
+    /// How many query texts each thread keeps compiled, per cache (the engine's compiled-script
+    /// and prepared-GQL caches, `graphersal::exec::set_query_cache_capacity`): one setting for
+    /// the whole process (the caches are per thread, not per database). `0` turns the caches
+    /// off; at most [`crate::limits::MAX_QUERY_CACHE_CAPACITY`] (1 048 576); missing: the
+    /// engine's default ([`crate::limits::DEFAULT_QUERY_CACHE_CAPACITY`], 256). Set at start and
+    /// changeable at runtime through the admin API (a thread applies it at its next cache miss).
+    #[serde(default)]
+    pub query_cache_capacity: Option<usize>,
     /// The query limits of every database (`[limits.query]`, [`crate::limits`]); a database's
     /// `database.toml` overrides single keys. Read at every load; default: no limit.
     #[serde(default)]
@@ -356,6 +365,7 @@ impl Default for Limits {
             memory_limit: None,
             memory_headroom: None,
             readers: crate::limits::Readers::Auto,
+            query_cache_capacity: None,
             query: QueryLimits::default(),
         }
     }
@@ -572,6 +582,16 @@ impl ServerConfig {
                 )));
             }
         }
+        if let Some(entries) = config.limits.query_cache_capacity
+            && entries > crate::limits::MAX_QUERY_CACHE_CAPACITY
+        {
+            return Err(invalid(format!(
+                "limits.query_cache_capacity: must be at most {} entries, not {entries} (0 turns \
+                 the caches off; leave it out for the default, {})",
+                crate::limits::MAX_QUERY_CACHE_CAPACITY,
+                crate::limits::DEFAULT_QUERY_CACHE_CAPACITY
+            )));
+        }
         if config.limits.memory_headroom == Some(0) {
             return Err(invalid(
                 "limits.memory_headroom: must be at least 1 byte (leave it out for the default, \
@@ -777,6 +797,11 @@ pub fn default_config_text() -> String {
          # the CPUs, at most 8) or 0 to 64; 0 runs every call on the one thread. Read when the\n\
          # server starts.\n\
          # readers = \"auto\"\n\
+         # Query texts each thread keeps compiled, per cache (the compiled scripts and the\n\
+         # prepared GQL queries; least recently used evicted first): one setting for every\n\
+         # database. 0 turns the caches off; at most 1048576; default 256. Applies at once\n\
+         # when changed through the admin API.\n\
+         # query_cache_capacity = 256\n\
          \n\
          [limits.query]\n\
          # Query limits of every database; none when left out. A database's database.toml\n\
@@ -1121,6 +1146,46 @@ mod tests {
             ("[limits.query]\nmax_traversers = \"x\"", "max_traversers"),
             ("[limits.query]\nmemory_limit = 1", "unknown field"),
             ("[limits.query]\ntimeout = 1", "unknown field"),
+        ] {
+            let err = parse(text).unwrap_err().to_string();
+            assert!(err.contains(needle), "{text:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn the_query_cache_capacity_defaults_to_none_and_is_checked() {
+        assert_eq!(parse("").unwrap().limits.query_cache_capacity, None);
+        assert_eq!(
+            parse(&default_config_text())
+                .unwrap()
+                .limits
+                .query_cache_capacity,
+            None
+        );
+        assert!(default_config_text().contains("# query_cache_capacity = 256\n"));
+        for entries in [0, 1, 256, crate::limits::MAX_QUERY_CACHE_CAPACITY] {
+            assert_eq!(
+                parse(&format!("[limits]\nquery_cache_capacity = {entries}"))
+                    .unwrap()
+                    .limits
+                    .query_cache_capacity,
+                Some(entries)
+            );
+        }
+        for (text, needle) in [
+            (
+                "[limits]\nquery_cache_capacity = 1048577",
+                "limits.query_cache_capacity: must be at most 1048576",
+            ),
+            (
+                "[limits]\nquery_cache_capacity = -1",
+                "query_cache_capacity",
+            ),
+            (
+                "[limits]\nquery_cache_capacity = \"lots\"",
+                "query_cache_capacity",
+            ),
+            ("[limits.query]\nquery_cache_capacity = 1", "unknown field"),
         ] {
             let err = parse(text).unwrap_err().to_string();
             assert!(err.contains(needle), "{text:?}: {err}");

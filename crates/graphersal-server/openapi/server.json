@@ -6548,6 +6548,13 @@
             "type": "integer",
             "description": "The reader threads every loaded database gets for its client calls that only read (`[limits] readers` resolved, or `serve --readers`; 0: every call on the database's one session thread)."
           },
+          "query_cache_capacity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The query texts each thread keeps compiled, per cache (the compiled scripts and the prepared GQL queries), as the engine applies it now: `[limits] query_cache_capacity`, else the engine's default 256; 0: the caches are off."
+          },
           "directory_format": {
             "type": "object",
             "properties": {

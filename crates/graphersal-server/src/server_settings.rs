@@ -7,6 +7,7 @@
 //! `defaults.damage_policy`, `defaults.auto_load`, `defaults.read_only`, `defaults.durability`,
 //! `limits.upload_bytes`, `limits.max_connections`, `limits.header_timeout_secs`,
 //! `limits.idle_timeout_secs`, `limits.memory_limit`, `limits.memory_headroom`, `limits.readers`,
+//! `limits.query_cache_capacity`,
 //! `limits.query.<key>` (the eight query limits), `sessions.lifetime_secs`,
 //! `sessions.idle_timeout_secs`, `access.enabled`, `http.public_scheme`,
 //! `http.allowed_hosts`, `http.show_version_to_anonymous`, `jobs.backup_root`. Each has an
@@ -15,6 +16,7 @@
 //! - `now`: applied by the running server when the change is made through the admin API (the
 //!   web UI's Settings, `graphersal-server config set`): the upload limit, the process memory
 //!   ceiling and its headroom (`graphersal::exec::set_memory_limit` is a runtime setter), the
+//!   query-text cache capacity (`graphersal::exec::set_query_cache_capacity`, process-wide), the
 //!   browser session lifetimes (the access state's limits and the login cookie's `Max-Age`) and
 //!   the public scheme (the login cookie's `Secure`, the API descriptions' URLs), whether
 //!   anonymous callers see the versions in `GET /api/v1/info`, and the query
@@ -247,6 +249,12 @@ pub const KEYS: &[Key] = &[
         "Reader threads of every loaded database for the client calls that only read: auto (the CPUs, at most 8) or 0 to 64 (0: every call on the database's one session thread).",
     ),
     key(
+        "limits.query_cache_capacity",
+        Kind::Count,
+        Applies::Now,
+        "Query texts each thread keeps compiled, per cache (compiled scripts, prepared GQL queries), for every database: 0 turns the caches off, at most 1048576 (unset: 256).",
+    ),
+    key(
         "limits.query.timeout_ms",
         Kind::Count,
         Applies::Now,
@@ -385,6 +393,7 @@ pub fn value_of(config: &ServerConfig, name: &str) -> Option<Value> {
         "limits.memory_limit" => crate::usage::configured_limit(limits.memory_limit),
         "limits.memory_headroom" => json!(limits.memory_headroom),
         "limits.readers" => limits.readers.to_json(),
+        "limits.query_cache_capacity" => json!(limits.query_cache_capacity),
         "sessions.lifetime_secs" => json!(config.sessions.lifetime_secs),
         "sessions.idle_timeout_secs" => json!(config.sessions.idle_timeout_secs),
         "access.enabled" => json!(config.access.enabled),
@@ -801,9 +810,9 @@ impl LiveConfig {
     }
 
     /// Applies the `now` keys of `file` (the configuration just written): the memory ceiling,
-    /// the browser session limits, the upload limit and the public scheme. Answers the keys
-    /// whose applied value changed. A memory setter that refuses is logged and leaves that
-    /// key pending.
+    /// the query-text cache capacity, the browser session limits, the upload limit and the
+    /// public scheme. Answers the keys whose applied value changed. A memory or cache setter
+    /// that refuses is logged and leaves that key pending.
     pub(crate) fn apply(&self, file: &ServerConfig) -> Vec<&'static str> {
         let mut applied = self
             .applied
@@ -829,6 +838,13 @@ impl LiveConfig {
                     applied.limits.memory_limit = memory.0;
                     applied.limits.memory_headroom = memory.1;
                 }
+                Err(message) => tracing::warn!(target: "graphersal_server", "{message}"),
+            }
+        }
+        let cache = file.limits.query_cache_capacity;
+        if applied.limits.query_cache_capacity != cache {
+            match crate::limits::apply_query_cache_live(cache) {
+                Ok(()) => applied.limits.query_cache_capacity = cache,
                 Err(message) => tracing::warn!(target: "graphersal_server", "{message}"),
             }
         }
@@ -1241,6 +1257,68 @@ mod tests {
         assert_eq!(row("defaults.read_only")["applies"], json!("create"));
         assert_eq!(row("limits.upload_bytes")["running"], json!(99));
         assert_eq!(row("listen")["running_source"], Value::Null);
+    }
+
+    #[test]
+    fn the_query_cache_capacity_applies_live_and_is_refused_above_the_maximum() {
+        let live = LiveConfig::new(ServerConfig::default());
+        let text = default_config_text();
+        let edited = edit(
+            &text,
+            path(),
+            &[set("limits.query_cache_capacity", json!(512))],
+        )
+        .unwrap();
+        // The commented example of the default file is taken over.
+        assert!(
+            edited.text.contains("\nquery_cache_capacity = 512\n") && !edited.rewritten,
+            "{}",
+            edited.text
+        );
+        assert_eq!(edited.config.limits.query_cache_capacity, Some(512));
+        assert_eq!(
+            live.pending(&edited.config),
+            ["limits.query_cache_capacity"]
+        );
+        assert_eq!(live.apply(&edited.config), ["limits.query_cache_capacity"]);
+        assert_eq!(graphersal::exec::query_cache_capacity().unwrap(), 512);
+        assert!(live.pending(&edited.config).is_empty());
+        let view = view_json(path(), &edited.text, &edited.config, Some(&live));
+        let row = view["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["key"] == "limits.query_cache_capacity")
+            .unwrap()
+            .clone();
+        assert_eq!(row["running"], json!(512), "{row}");
+        assert_eq!(row["applies"], json!("now"), "{row}");
+        assert_eq!(row["kind"], json!("count"), "{row}");
+        // Above the engine's maximum: refused by the parser.
+        let err = edit(
+            &edited.text,
+            path(),
+            &[set("limits.query_cache_capacity", json!(1_048_577))],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("limits.query_cache_capacity: must be at most 1048576"),
+            "{err}"
+        );
+        // Reset: the engine's default again.
+        let reset = edit(
+            &edited.text,
+            path(),
+            &[set("limits.query_cache_capacity", Value::Null)],
+        )
+        .unwrap();
+        assert_eq!(reset.config.limits.query_cache_capacity, None);
+        assert_eq!(live.apply(&reset.config), ["limits.query_cache_capacity"]);
+        assert_eq!(
+            graphersal::exec::query_cache_capacity().unwrap(),
+            crate::limits::DEFAULT_QUERY_CACHE_CAPACITY
+        );
     }
 
     #[test]

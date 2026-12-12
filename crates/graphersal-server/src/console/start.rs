@@ -448,7 +448,22 @@ fn limit_rows(config: &ServerConfig) -> Vec<(&'static str, String)> {
             format!("{effective} for the whole process ([limits] {setting})"),
         ));
     }
+    if let Some(entries) = limits.query_cache_capacity {
+        rows.push(("query cache", query_cache_text(entries)));
+    }
     rows
+}
+
+/// The start-block row of `[limits] query_cache_capacity` (only when it is set).
+fn query_cache_text(entries: usize) -> String {
+    match entries {
+        0 => "off: every query text is compiled afresh ([limits] query_cache_capacity = 0)"
+            .to_string(),
+        n => format!(
+            "{n} compiled query texts per thread and cache, for the whole process ([limits] \
+             query_cache_capacity)"
+        ),
+    }
 }
 
 /// How many blobs `models/blobs/<2 hex>/` holds (0 when it cannot be read).
@@ -666,6 +681,29 @@ mod tests {
         for (key, value) in rows {
             section.row(key, value);
         }
+        assert_fits(&text::render(&[section]));
+    }
+
+    #[test]
+    fn the_query_cache_row_only_when_server_toml_sets_it() {
+        let rows = limit_rows(&config(
+            "[limits]
+query_cache_capacity = 1024",
+        ));
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].0, "query cache");
+        assert!(
+            rows[0].1.starts_with("1024 compiled query texts"),
+            "{rows:?}"
+        );
+        let rows = limit_rows(&config(
+            "[limits]
+query_cache_capacity = 0",
+        ));
+        assert!(rows[0].1.starts_with("off: every query text"), "{rows:?}");
+        let mut section = Section::new("Server");
+        section.row(rows[0].0, rows[0].1.clone());
+        section.row("query cache", query_cache_text(1_048_576));
         assert_fits(&text::render(&[section]));
     }
 }

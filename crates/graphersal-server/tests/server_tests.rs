@@ -7015,3 +7015,97 @@ fn the_start_block_and_the_server_facts_name_the_allocator() {
     }
     running.stop().unwrap();
 }
+
+/// `[limits] query_cache_capacity` (process-wide, like the memory ceiling): set at start from
+/// server.toml, changed at once through the admin API (no restart), refused above the engine's
+/// maximum, `null` back to the engine's default; `GET /api/v1/admin/server` shows the value the
+/// engine applies.
+#[test]
+fn the_query_cache_capacity_is_set_at_start_and_changed_at_once_over_http() {
+    use serde_json::json;
+    let temp = TempDir::new("config-query-cache");
+    let root = temp.path().join("srv");
+    let dir = ServerDir::init(&root).unwrap().dir;
+    let text = std::fs::read_to_string(dir.config_path()).unwrap();
+    assert!(text.contains("# query_cache_capacity = 256\n"), "{text}");
+    std::fs::write(
+        dir.config_path(),
+        text.replace(
+            "# query_cache_capacity = 256\n",
+            "query_cache_capacity = 64\n",
+        ),
+    )
+    .unwrap();
+    let (_server, address) = spawn_quiet_server(&root, None);
+    let in_effect = || {
+        let (_, _, facts) = call(address, "GET", "/api/v1/admin/server", &[], "");
+        json(&facts)["query_cache_capacity"].clone()
+    };
+    assert_eq!(in_effect(), 64);
+    let (status, _, body) = call(address, "GET", "/api/v1/admin/config", &[], "");
+    assert_eq!(status, 200, "{body}");
+    let row = config_row(&json(&body), "limits.query_cache_capacity");
+    assert_eq!(row["applies"], "now", "{row}");
+    assert_eq!(row["running"], 64, "{row}");
+
+    // A change applies at once and is kept in server.toml.
+    let (status, changed) = admin_json(
+        address,
+        "PUT",
+        "config",
+        json!({"set": {"limits.query_cache_capacity": 1024}}),
+    );
+    assert_eq!(status, 200, "{changed}");
+    assert_eq!(
+        changed["applied"],
+        json!(["limits.query_cache_capacity"]),
+        "{changed}"
+    );
+    assert_eq!(changed["restart_pending"], json!([]), "{changed}");
+    assert_eq!(
+        config_row(&changed, "limits.query_cache_capacity")["running"],
+        1024
+    );
+    assert_eq!(in_effect(), 1024);
+    let file = std::fs::read_to_string(dir.config_path()).unwrap();
+    assert!(file.contains("\nquery_cache_capacity = 1024\n"), "{file}");
+
+    // Above the engine's maximum: refused with the parser's words, nothing changes.
+    let (status, refused) = admin_json(
+        address,
+        "PUT",
+        "config",
+        json!({"set": {"limits.query_cache_capacity": 1_048_577}}),
+    );
+    assert_eq!(status, 400, "{refused}");
+    assert!(
+        refused["detail"]
+            .as_str()
+            .unwrap()
+            .contains("limits.query_cache_capacity: must be at most 1048576"),
+        "{refused}"
+    );
+    assert_eq!(in_effect(), 1024);
+
+    // 0 turns the caches off; null goes back to the engine's default.
+    let (status, changed) = admin_json(
+        address,
+        "PUT",
+        "config",
+        json!({"set": {"limits.query_cache_capacity": 0}}),
+    );
+    assert_eq!(status, 200, "{changed}");
+    assert_eq!(in_effect(), 0);
+    let (status, changed) = admin_json(
+        address,
+        "PUT",
+        "config",
+        json!({"set": {"limits.query_cache_capacity": null}}),
+    );
+    assert_eq!(status, 200, "{changed}");
+    assert_eq!(
+        config_row(&changed, "limits.query_cache_capacity")["running"],
+        serde_json::Value::Null
+    );
+    assert_eq!(in_effect(), 256);
+}

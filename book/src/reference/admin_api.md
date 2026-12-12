@@ -257,7 +257,7 @@ A `failed` database whose `database.toml` cannot be read has only `name`, `state
 | GET | `/api/v1/admin/recovery` | | `200 {"unclean_shutdown": report \| null}` (the last unclean shutdown, see Server) |
 | GET | `/api/v1/admin/config` | | `200` the server settings: every key of `server.toml` (see Server settings; `ETag`: the file's revision) |
 | PUT | `/api/v1/admin/config` | `{"set": {key: value \| null}}` | `200` the server settings + `"changed"`, `"applied"`, `"rewritten"` |
-| GET | `/api/v1/admin/server` | | `200 {"server", "version", "allocator", "libc", "pid", "address", "url", "directory", "started_at", "uptime_ms", "databases": {"total", "loaded": [name...], "loading": [name...], "maintenance": [name...]}, "aliases", "unclean_shutdown": report \| null, "restart_pending": [key...], "readers", "memory": {"process_bytes", "live_bytes", "databases_bytes", "models_bytes", "models": [{"model", "bytes", "exact"}...], "machine_total_bytes", "machine_available_bytes", "limit_bytes", "limit_source", "configured_limit", "headroom_bytes", "available_bytes", "free_bytes", "free_basis"}}` (see Server) |
+| GET | `/api/v1/admin/server` | | `200 {"server", "version", "allocator", "libc", "pid", "address", "url", "directory", "started_at", "uptime_ms", "databases": {"total", "loaded": [name...], "loading": [name...], "maintenance": [name...]}, "aliases", "unclean_shutdown": report \| null, "restart_pending": [key...], "readers", "query_cache_capacity", "memory": {"process_bytes", "live_bytes", "databases_bytes", "models_bytes", "models": [{"model", "bytes", "exact"}...], "machine_total_bytes", "machine_available_bytes", "limit_bytes", "limit_source", "configured_limit", "headroom_bytes", "available_bytes", "free_bytes", "free_basis"}}` (see Server) |
 | POST | `/api/v1/admin/shutdown` | | `202 {"stopping": true, "pid"}`, then the server stops (see Server) |
 | GET | `/api/v1/admin/server-backup?with_databases=1` | | `200` the server backup (a ZIP) as a download; the operator and admin users only (`everyone` `403`); see Server backup |
 
@@ -1022,7 +1022,10 @@ library `libc` (`musl`, `glibc`, `macos`, `windows` or `other`; [Allocator
 variants](../guide/docker.md#allocator-variants)), process id, the bound address and its URL, the server directory, the start time
 `started_at` (RFC 3339 UTC) and the uptime `uptime_ms` (milliseconds), the number of databases with the names of the
 loaded and loading ones, the number of aliases, the reader threads every loaded database gets
-(`readers`: `server.toml [limits] readers` resolved, or `serve --readers`; `0`: none), and the
+(`readers`: `server.toml [limits] readers` resolved, or `serve --readers`; `0`: none), the
+query texts each thread keeps compiled per cache as the engine applies it now
+(`query_cache_capacity`: `server.toml [limits] query_cache_capacity`, else the engine's default
+`256`; `0`: the caches are off; a settings change applies at once), and the
 memory summary `memory` (the web UI's
 Databases tab shows it above the table; `status` prints it). A figure the server cannot know is
 `null`, never `0`:

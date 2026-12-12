@@ -437,6 +437,13 @@ pub fn start(
             path: dir.config_path(),
             message,
         })?;
+    // The query-text cache capacity: one setting of the whole process too, only when set.
+    crate::limits::apply_query_cache_capacity(config.limits.query_cache_capacity).map_err(
+        |message| ServerError::Config {
+            path: dir.config_path(),
+            message,
+        },
+    )?;
     // The backup root of backup jobs (`[jobs] backup_root`): created now, resolved, every
     // database context's file root.
     let backup_root = dir.ensure_backup_root(&dir.backup_root(&config))?;
