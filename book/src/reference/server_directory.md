@@ -184,7 +184,7 @@ checks those databases.
 `recovery.json` is the last unclean shutdown and its check, written by the server (JSON, the
 shape of `unclean_shutdown` in [Admin API](admin_api.md#server)): when it was found, the
 pid of the server that did not stop, whether its open set was known, and per database the
-outcome (`pending`, `checking`, `ok`, `damaged`, `failed`, `needs-model`, `missing`), the state
+outcome (`pending`, `checking`, `verifying`, `ok`, `damaged`, `failed`, `needs-model`, `missing`, `cancelled`), the state
 afterwards, what the open of its Store did (clean close, journal commits replayed, the position,
 a torn tail cut, ...), what the verify found and the damage report. It stays until the next
 unclean shutdown replaces it; deleting it while the server is stopped only forgets the report.

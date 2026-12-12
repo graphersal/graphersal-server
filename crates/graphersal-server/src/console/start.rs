@@ -53,8 +53,9 @@ pub fn start_block(running: &Running) -> String {
     }
     if let Some(unclean) = running.unclean_shutdown() {
         out.push(warning_row(format!(
-            "UNCLEAN SHUTDOWN: {}; the databases it had open are loaded again and checked \
-             (WAL replay, verify) in the background: see the section below and `status`",
+            "UNCLEAN SHUTDOWN: {}; the databases it had open are loaded again (WAL replay) and \
+             served as soon as their Store opened; their full verify runs in the background: \
+             see the section below and `status`",
             unclean.headline()
         )));
     }
@@ -320,9 +321,11 @@ fn sections(running: &Running, config: Option<&ServerConfig>) -> Vec<Section> {
                 "nothing: no database was open".to_string()
             } else {
                 format!(
-                    "{} (loaded again, its Store's recovery report kept, then verified; a \
-                     damaged one is served read-only: state maintenance)",
-                    names.join(", ")
+                    "{} (loaded again and served at once, its Store's recovery report kept; \
+                     verified in the background, {} at a time; a damaged one is then served \
+                     read-only: state maintenance)",
+                    names.join(", "),
+                    crate::recovery::VERIFY_WORKERS
                 )
             },
         );

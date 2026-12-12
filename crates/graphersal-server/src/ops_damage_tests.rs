@@ -242,3 +242,276 @@ fn the_loader_records_its_open_set_in_server_open() {
     assert_eq!(store.graph().read().vertex_count(), 6);
     store.close().unwrap();
 }
+
+// ---- the background check after an unclean shutdown (crate::recovery) ----
+
+use crate::recovery::{
+    CheckOutcome, Previous, Recovery, UncleanShutdown, read_report, start_check,
+};
+use graphersal_session::RunOptions;
+use serde_json::Value;
+
+/// What the last server left: it had `names` open.
+fn previous_with(names: &[&str]) -> Previous {
+    Previous {
+        pid: Some(4242),
+        started_at_ms: None,
+        url: None,
+        databases: Some(names.iter().map(|n| n.to_string()).collect()),
+        run_file_left: true,
+    }
+}
+
+/// Runs `script` on the database `name` (`ok` of the answer).
+fn run_script(loader: &Loader, name: &str, script: &'static str) -> bool {
+    let context = loader.context(name).expect("the database is served");
+    let text = context
+        .call(move |session| session.execute(script, &RunOptions::default()))
+        .expect("the session answers");
+    let answer: Value = serde_json::from_str(&text).expect("a JSON answer");
+    answer["ok"] == Value::Bool(true)
+}
+
+/// The report once `done` (120 s at most).
+fn report_done(recovery: &Recovery) -> UncleanShutdown {
+    let deadline = std::time::Instant::now() + WAIT;
+    loop {
+        let report = recovery.current().expect("a report");
+        if report.done {
+            return report;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the checks did not end: {report:?}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_database_is_served_while_its_verify_runs_in_the_background() {
+    let temp = TempDir::new("damage-serve-first");
+    let dir = server(&temp);
+    plain_db(&dir, "acme");
+    let loader = loader_of(&dir);
+    let recovery = Arc::new(Recovery::open(&dir));
+    // The verify is held in the middle (before the engine's verify starts).
+    let gate = loader.hold_verifies();
+    start_check(
+        &loader,
+        &recovery,
+        &previous_with(&["acme"]),
+        vec!["acme".to_string()],
+        Admin::online(loader.clone()),
+    );
+    assert!(
+        gate.wait_for(1, Duration::from_secs(60)),
+        "the background verify starts"
+    );
+    // It is served, reads and writes, while the verify has not ended.
+    assert_eq!(
+        loader.registry().get("acme").unwrap().state,
+        DbState::Loaded
+    );
+    assert!(run_script(&loader, "acme", "g.v().count()"));
+    assert!(run_script(
+        &loader,
+        "acme",
+        r#"g.add_v("person").iterate()"#
+    ));
+    // The report says `verifying`, with the open report already in it, in memory and in the file.
+    let check = recovery.current().unwrap().databases[0].clone();
+    assert_eq!(check.outcome, CheckOutcome::Verifying, "{check:?}");
+    assert_eq!(check.state.as_deref(), Some("loaded"));
+    assert!(
+        check.recovery.is_some(),
+        "the open report is published early"
+    );
+    assert!(check.verify.is_none());
+    assert!(!recovery.current().unwrap().done);
+    let file = read_report(&dir).expect("recovery.json");
+    assert_eq!(file.databases[0].outcome, CheckOutcome::Verifying);
+    assert_eq!(
+        serde_json::to_value(file.databases[0].outcome).unwrap(),
+        "verifying"
+    );
+    // The admin's own verify of the same database does not run beside it.
+    let err = Admin::online(loader.clone()).verify("acme").unwrap_err();
+    assert!(
+        matches!(err, crate::error::ServerError::Busy { .. }),
+        "{err}"
+    );
+    // Released: the verify ends and the result is the check's.
+    gate.release();
+    let report = report_done(&recovery);
+    let check = &report.databases[0];
+    assert_eq!(check.outcome, CheckOutcome::Ok, "{check:?}");
+    assert_eq!(check.verify.as_ref().unwrap().how, "open store");
+    assert_eq!(
+        read_report(&dir).unwrap().databases[0].outcome,
+        CheckOutcome::Ok
+    );
+    // The right to verify is free again.
+    assert!(
+        Admin::online(loader.clone())
+            .verify("acme")
+            .unwrap()
+            .facts
+            .ok
+    );
+    loader.shutdown().unwrap();
+}
+
+#[test]
+fn damage_found_by_the_background_verify_makes_the_served_database_read_only() {
+    let temp = TempDir::new("damage-background");
+    let dir = server(&temp);
+    plain_db(&dir, "acme");
+    let loader = loader_of(&dir);
+    // Served and healthy; the damage happens on disk afterwards.
+    assert_eq!(load(&loader, "acme"), DbState::Loaded);
+    damage_snapshot(&store_path(&dir, "acme"));
+    assert!(run_script(
+        &loader,
+        "acme",
+        r#"g.add_v("person").iterate()"#
+    ));
+    let recovery = Arc::new(Recovery::open(&dir));
+    start_check(
+        &loader,
+        &recovery,
+        &previous_with(&["acme"]),
+        vec!["acme".to_string()],
+        Admin::online(loader.clone()),
+    );
+    let report = report_done(&recovery);
+    let check = &report.databases[0];
+    assert_eq!(check.outcome, CheckOutcome::Damaged, "{check:?}");
+    assert_eq!(check.state.as_deref(), Some("maintenance"), "{check:?}");
+    assert!(
+        check
+            .damage
+            .as_deref()
+            .unwrap_or_default()
+            .contains("verify found")
+    );
+    assert!(
+        check
+            .message
+            .as_deref()
+            .unwrap_or_default()
+            .contains("read-only from now on"),
+        "{check:?}"
+    );
+    // The database was up all along and is now in maintenance: reads work, writes are refused.
+    assert!(matches!(
+        loader.registry().get("acme").unwrap().state,
+        DbState::Maintenance { .. }
+    ));
+    assert!(run_script(&loader, "acme", "g.v().count()"));
+    assert!(!run_script(
+        &loader,
+        "acme",
+        r#"g.add_v("person").iterate()"#
+    ));
+    assert!(!read_report(&dir).unwrap().databases[0].damage.is_none());
+    let _ = loader.shutdown();
+}
+
+#[test]
+fn a_stop_during_a_background_verify_does_not_wait_for_it() {
+    let temp = TempDir::new("damage-stop-verify");
+    let dir = server(&temp);
+    plain_db(&dir, "acme");
+    plain_db(&dir, "beta");
+    let loader = loader_of(&dir);
+    let recovery = Arc::new(Recovery::open(&dir));
+    loader.set_recovery(recovery.clone());
+    let gate = loader.hold_verifies();
+    start_check(
+        &loader,
+        &recovery,
+        &previous_with(&["acme", "beta"]),
+        vec!["acme".to_string(), "beta".to_string()],
+        Admin::online(loader.clone()),
+    );
+    // Both verifies are under way (two at a time), neither ends.
+    assert!(gate.wait_for(2, Duration::from_secs(60)));
+    let begun = std::time::Instant::now();
+    loader.shutdown().unwrap();
+    assert!(
+        begun.elapsed() < Duration::from_secs(5),
+        "the stop took {:?}",
+        begun.elapsed()
+    );
+    // The report is done: every unfinished check cancelled, written to the file.
+    let file = read_report(&dir).unwrap();
+    assert!(file.done);
+    for check in &file.databases {
+        assert_eq!(check.outcome, CheckOutcome::Cancelled, "{check:?}");
+        assert!(
+            check
+                .message
+                .as_deref()
+                .unwrap()
+                .contains(&format!("db verify {}", check.name))
+        );
+    }
+    // The verifies that outlive the stop write nothing.
+    let before = std::fs::read_to_string(dir.recovery_path()).unwrap();
+    gate.release();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(
+        std::fs::read_to_string(dir.recovery_path()).unwrap(),
+        before
+    );
+    assert!(
+        !dir.databases().join("acme").join("verify.json").exists(),
+        "no result kept after the stop"
+    );
+    // The Stores closed cleanly: the next start would not find them open.
+    let store = Store::open(store_path(&dir, "acme"), StoreOptions::new()).unwrap();
+    store.close().unwrap();
+}
+
+#[test]
+fn at_most_the_worker_bound_verifies_run_at_once() {
+    let temp = TempDir::new("damage-bound");
+    let dir = server(&temp);
+    for name in ["a", "b", "c"] {
+        plain_db(&dir, name);
+    }
+    let loader = loader_of(&dir);
+    let recovery = Arc::new(Recovery::open(&dir));
+    let gate = loader.hold_verifies();
+    start_check(
+        &loader,
+        &recovery,
+        &previous_with(&["a", "b", "c"]),
+        vec!["a".into(), "b".into(), "c".into()],
+        Admin::online(loader.clone()),
+    );
+    assert!(gate.wait_for(crate::recovery::VERIFY_WORKERS, Duration::from_secs(60)));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        !gate.wait_for(
+            crate::recovery::VERIFY_WORKERS + 1,
+            Duration::from_millis(300)
+        ),
+        "a third verify started beside the first two"
+    );
+    // All three are served meanwhile.
+    for name in ["a", "b", "c"] {
+        assert!(run_script(&loader, name, "g.v().count()"), "{name}");
+    }
+    gate.release();
+    let report = report_done(&recovery);
+    assert!(
+        report
+            .databases
+            .iter()
+            .all(|c| c.outcome == CheckOutcome::Ok),
+        "{report:?}"
+    );
+    loader.shutdown().unwrap();
+}

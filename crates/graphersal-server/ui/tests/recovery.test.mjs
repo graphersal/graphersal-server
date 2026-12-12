@@ -168,6 +168,21 @@ test('the last unclean shutdown as rows', () => {
   assert.equal(uncleanRows({ databases_known: false, databases: [], done: false }).known, false);
 });
 
+test('a database being verified in the background is served: outcome verifying, its open report already shown', () => {
+  const u = uncleanRows({
+    detected_at: '2026-11-26T10:00:00Z', previous_pid: 4242, databases_known: true, done: false,
+    databases: [
+      { name: 'big', outcome: 'verifying', state: 'loaded', recovery: { clean_close: false, commits_replayed: 3, commit_seq: 12, torn_tail: null }, verify: null },
+      { name: 'late', outcome: 'cancelled', state: 'loaded', message: 'the server stopped before the verify ended' },
+    ],
+  });
+  assert.equal(u.done, false);
+  assert.deepEqual(u.rows.map((r) => [r.name, r.outcome, r.tone, r.damaged]), [
+    ['big', 'verifying', 'accent', false], ['late', 'cancelled', 'warn', false],
+  ]);
+  assert.equal(u.rows[0].text, 'not closed cleanly; 3 journal commits replayed, at commit 12');
+});
+
 test('the settings view: damage and this database\'s unclean-shutdown check', () => {
   const view = recoveryView({
     recovery: {

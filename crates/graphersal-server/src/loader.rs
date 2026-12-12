@@ -127,6 +127,68 @@ pub(crate) enum OpenStoreRef {
     Layer(Arc<Store<LayeredGraph>>),
 }
 
+impl OpenStoreRef {
+    /// Whether `other` is the same open Store (not one opened by a later load of the database).
+    pub(crate) fn is_same(&self, other: &OpenStoreRef) -> bool {
+        match (self, other) {
+            (OpenStoreRef::Plain(a), OpenStoreRef::Plain(b)) => Arc::ptr_eq(a, b),
+            (OpenStoreRef::Layer(a), OpenStoreRef::Layer(b)) => Arc::ptr_eq(a, b),
+            (OpenStoreRef::Plain(_), OpenStoreRef::Layer(_))
+            | (OpenStoreRef::Layer(_), OpenStoreRef::Plain(_)) => false,
+        }
+    }
+}
+
+/// The right to verify the Store of one database ([`Loader::begin_verify`]); released on drop.
+pub(crate) struct VerifyGuard<'a> {
+    loader: &'a Loader,
+    key: String,
+}
+
+impl Drop for VerifyGuard<'_> {
+    fn drop(&mut self) {
+        self.loader
+            .verifying
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&self.key);
+    }
+}
+
+/// A latch of the tests ([`Loader::hold_verifies`]).
+#[cfg(test)]
+pub(crate) struct VerifyGate {
+    state: Mutex<(bool, usize)>,
+    changed: Condvar,
+}
+
+#[cfg(test)]
+impl VerifyGate {
+    /// Waits (at most `timeout`) until `count` background verifies are at the latch.
+    pub(crate) fn wait_for(&self, count: usize, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        while state.1 < count {
+            let now = Instant::now();
+            if now >= deadline {
+                return false;
+            }
+            state = self
+                .changed
+                .wait_timeout(state, deadline - now)
+                .map(|(guard, _)| guard)
+                .unwrap_or_else(|p| p.into_inner().0);
+        }
+        true
+    }
+
+    /// Lets the verifies at the latch (and later ones) go on.
+    pub(crate) fn release(&self) {
+        self.state.lock().unwrap_or_else(|p| p.into_inner()).0 = true;
+        self.changed.notify_all();
+    }
+}
+
 /// What a loaded database is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -254,6 +316,13 @@ pub struct Loader {
     recovery: std::sync::OnceLock<Arc<crate::recovery::Recovery>>,
     /// The server-side model download (S1, [`crate::model_download`]): one at a time.
     downloads: crate::model_download::Downloads,
+    /// The databases whose Store is being verified now (folded names): one verify at a time per
+    /// database ([`Loader::begin_verify`]).
+    verifying: Mutex<BTreeSet<String>>,
+    /// Tests: a latch the background verify of the check after an unclean shutdown waits at
+    /// (before the engine's verify), so a test can hold it in the middle.
+    #[cfg(test)]
+    verify_gate: Mutex<Option<Arc<VerifyGate>>>,
     /// The databases in the order their closes ended (tests: the stop's order).
     #[cfg(test)]
     closed: Mutex<Vec<String>>,
@@ -372,6 +441,9 @@ impl Loader {
             open_record: std::sync::OnceLock::new(),
             recovery: std::sync::OnceLock::new(),
             downloads: crate::model_download::Downloads::default(),
+            verifying: Mutex::new(BTreeSet::new()),
+            #[cfg(test)]
+            verify_gate: Mutex::new(None),
             #[cfg(test)]
             closed: Mutex::new(Vec::new()),
         })
@@ -437,6 +509,64 @@ impl Loader {
             }
         }
         cancelled
+    }
+
+    /// Whether the server is stopping ([`Loader::shutdown`] began): background work ends.
+    pub(crate) fn is_stopping(&self) -> bool {
+        self.stopping.load(Ordering::SeqCst)
+    }
+
+    /// Whether the database `name` is being loaded now.
+    pub(crate) fn is_loading(&self, name: &str) -> bool {
+        self.lock().loading.contains(&fold(name))
+    }
+
+    /// Takes the right to verify the Store of the database `key` (its real name): one verify
+    /// per database at a time, whoever starts it (an admin's `verify`, the background check
+    /// after an unclean shutdown).
+    ///
+    /// `Err`: [`ServerError::Busy`] while another verify of it runs.
+    pub(crate) fn begin_verify(&self, key: &str) -> Result<VerifyGuard<'_>, ServerError> {
+        let key = fold(key);
+        let mut running = self.verifying.lock().unwrap_or_else(|p| p.into_inner());
+        if !running.insert(key.clone()) {
+            return Err(ServerError::busy(
+                &key,
+                "a verify of it is running already (an admin's verify, or the check after an \
+                 unclean shutdown); try again when it ends",
+            ));
+        }
+        Ok(VerifyGuard { loader: self, key })
+    }
+
+    /// Tests: makes every background verify wait at a latch until it is released.
+    #[cfg(test)]
+    pub(crate) fn hold_verifies(&self) -> Arc<VerifyGate> {
+        let gate = Arc::new(VerifyGate {
+            state: Mutex::new((false, 0)),
+            changed: Condvar::new(),
+        });
+        *self.verify_gate.lock().unwrap_or_else(|p| p.into_inner()) = Some(gate.clone());
+        gate
+    }
+
+    /// Tests: a background verify reaches its latch (waits there while one is held).
+    #[cfg(test)]
+    pub(crate) fn pause_verify(&self) {
+        let gate = self
+            .verify_gate
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        let Some(gate) = gate else {
+            return;
+        };
+        let mut state = gate.state.lock().unwrap_or_else(|p| p.into_inner());
+        state.1 += 1;
+        gate.changed.notify_all();
+        while !state.0 {
+            state = gate.changed.wait(state).unwrap_or_else(|p| p.into_inner());
+        }
     }
 
     /// Whether this loader keeps `server.open` (a writer is set).
@@ -1136,6 +1266,11 @@ impl Loader {
     /// layers before the bases. Every failure is logged; the first (by name) is answered.
     pub fn shutdown(&self) -> Result<(), ServerError> {
         self.stopping.store(true, Ordering::SeqCst);
+        // The background checks of an unclean shutdown end now (a verify under way cannot be
+        // interrupted: its result is discarded, nothing is written after the stop).
+        if let Some(recovery) = self.recovery.get() {
+            recovery.stop();
+        }
         // The running queries end at their next cancel check instead of being awaited.
         let cancelled = self.cancel_runs();
         if cancelled > 0 {

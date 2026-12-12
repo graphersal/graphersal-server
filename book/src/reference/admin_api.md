@@ -1051,7 +1051,7 @@ check ended) and `databases`, one check per database it had open:
 | Field | Meaning |
 |---|---|
 | `name` | the database |
-| `outcome` | `pending`, `checking`, `ok`, `damaged` (served read-only in `maintenance`, or under the damage policy `continue` still writable with the problems), `failed` (it could not be loaded; its files were verified), `needs-model`, `missing` (deleted meanwhile) |
+| `outcome` | `pending`, `checking` (its Store is opening), `verifying` (loaded and SERVED; its full verify runs in the background; `recovery` is already filled in), `ok`, `damaged` (served read-only in `maintenance`, or under the damage policy `continue` still writable with the problems), `failed` (it could not be loaded; its files were verified), `needs-model`, `missing` (deleted meanwhile), `cancelled` (the server stopped, or the database was unloaded, before its verify ended: `message` says so; verify it by hand) |
 | `state` | its state after the check |
 | `recovery` | what the open of its Store did (the engine's open report): `clean_close` (`false` after a kill), `commits_replayed` (WAL commits replayed onto the snapshot), `snapshot_commit_seq`, `commit_seq` (the position after the replay: the last commit acknowledged before the kill, or a commit in flight), `torn_tail` (an interrupted last WAL write that was cut off, in words, or `null`), `intent_completed`, `tmp_removed`, `graph_file_repaired`, `marks_rebuilt`, `refused_cut`, `warnings`, `maintenance` (opened in maintenance mode); `null` for a base (no Store opened) or a database that did not load |
 | `verify` | a verify result's facts (see Verify, repair and swap) |

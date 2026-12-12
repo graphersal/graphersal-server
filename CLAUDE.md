@@ -525,12 +525,22 @@ cited from tracked files). When this file disagrees with the code, the code wins
   databases are checked, `names_to_check`), run_file_left}`. `start_check` (in `serve::start`
   after `auto_load`): `Recovery::begin` (`recovery.json` = `UncleanShutdown {detectedAtMs,
   previousPid, ..., databasesKnown, databases: [DatabaseCheck {name, outcome: CheckOutcome
-  (pending|checking|ok|damaged|failed|needs-model|missing), state, recovery: RecoveryFacts (the
+  (pending|checking|verifying|ok|damaged|failed|needs-model|missing|cancelled), state, recovery: RecoveryFacts (the
   engine's `OpenReport`), verify: VerifyFacts, damage, message, checkedAtMs}], done}`, camelCase
   JSON on disk; the answers carry its snake_case wire form, `wire::snake_keys`), log warn, audit `UncleanShutdown`, `loader.load` of every name (whether or not
-  auto-load), then ONE thread `graphersal-server-recovery`: per name `loader.wait` (1 h),
-  `Loader::open_report_of`, `Admin::verify`, log + audit `DatabaseChecked` + `Recovery::update`;
-  `finish`. `Recovery` (leaf mutex) lives on the loader (`set_recovery`/`recovery()`;
+  auto-load; each name `checking`), then `VERIFY_WORKERS` (2) threads `graphersal-server-recovery-N`
+  pulling names off one queue (`check_worker`: a name whose load is still running waits, holds no
+  thread): `loader.wait`, `Loader::open_report_of` published at once with outcome `verifying` (the
+  database is `loaded` and SERVED; it always was while its verify ran), then
+  `Admin::verify_background` (no context held, so an unload and the stop never wait for it; one
+  verify per database: `Loader::begin_verify`/`VerifyGuard`, an admin's `verify` meanwhile is
+  `Busy`; result discarded when `cancelled()` or when the open Store is no longer the verified
+  one: `VerifyEnd::Cancelled`), a damage found flips the live database to `maintenance` (the
+  engine froze the Store; `Admin::verify_run`), log + audit `DatabaseChecked` + `Recovery::update`;
+  the last worker `finish`es. `Loader::shutdown` calls `Recovery::stop` (unfinished checks
+  `cancelled`, `done`, nothing written afterwards: a verify cannot be interrupted, its thread is
+  abandoned). Tests (`ops_damage_tests.rs`): a `#[cfg(test)]` latch `Loader::hold_verifies` /
+  `pause_verify` holds a background verify before the engine's verify. `Recovery` (leaf mutex) lives on the loader (`set_recovery`/`recovery()`;
   `Admin::recovery()`), offline `read_report(dir)`. Shown by: start block (`console/start.rs`
   warning row `UNCLEAN SHUTDOWN` + section "Unclean shutdown", `Running::unclean_shutdown()`),
   `status` ("Last unclean shutdown": `console/service.rs` `unclean_section`; stopped = `detect`
