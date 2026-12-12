@@ -1185,7 +1185,10 @@ fn a_live_unload_returns_the_graphs_memory() {
             unloaded.saturating_sub(baseline),
             loaded.saturating_sub(baseline)
         );
-        figures.push((loaded.saturating_sub(baseline), unloaded.saturating_sub(baseline)));
+        figures.push((
+            loaded.saturating_sub(baseline),
+            unloaded.saturating_sub(baseline),
+        ));
     }
     for (loaded, kept) in figures {
         assert!(loaded > (8 << 20), "the database held something: {loaded}");
@@ -1194,4 +1197,102 @@ fn a_live_unload_returns_the_graphs_memory() {
             "an unload keeps {kept} of the {loaded} bytes the database held"
         );
     }
+}
+
+#[test]
+fn the_memory_of_one_database_reads_only_that_database_and_no_models() {
+    let temp = TempDir::new("loader-memory-scope");
+    let dir = server(&temp);
+    base_db(&dir, "base");
+    layer_db(&dir, "layer", "base");
+    store_db(&dir, "plain", "", TraversalGraph::tinkerpop_modern());
+    store_db(&dir, "other", "", TraversalGraph::tinkerpop_modern());
+    let loader = loader_of(&dir);
+    for name in ["layer", "plain", "other"] {
+        assert_eq!(load(&loader, name), DbState::Loaded);
+    }
+
+    let one = loader.database_memory(Some("Plain"));
+    assert_eq!(
+        one.databases.keys().collect::<Vec<_>>(),
+        ["plain"],
+        "{one:?}"
+    );
+    assert!(
+        one.databases["plain"].bytes.is_some_and(|b| b > 0),
+        "{one:?}"
+    );
+    assert!(one.models.is_empty());
+
+    // A layer: its own figure and its base's, no other database.
+    let layer = loader.database_memory(Some("layer"));
+    assert_eq!(
+        layer.databases.keys().collect::<Vec<_>>(),
+        ["layer"],
+        "{layer:?}"
+    );
+    assert!(
+        layer.databases["layer"].shared_bytes.is_some_and(|b| b > 0),
+        "{layer:?}"
+    );
+
+    // Every database (the listing), still without the models' walk.
+    let all = loader.database_memory(None);
+    assert!(all.databases.contains_key("plain") && all.databases.contains_key("other"));
+    assert_eq!(all.databases["plain"], one.databases["plain"]);
+    assert!(loader.database_memory(Some("nope")).databases.is_empty());
+    loader.shutdown().unwrap();
+}
+
+#[test]
+fn a_memory_figure_is_reused_for_the_ttl_and_forgotten_with_its_graph() {
+    let temp = TempDir::new("loader-memory-ttl");
+    let dir = server(&temp);
+    store_db(&dir, "kb", "", TraversalGraph::tinkerpop_modern());
+    let loader = loader_of(&dir);
+    let calls = std::cell::Cell::new(0u32);
+    let measure = |bytes: Option<u64>| {
+        calls.set(calls.get() + 1);
+        bytes
+    };
+    assert_eq!(loader.figure("kb".into(), || measure(Some(10))), Some(10));
+    // Within the TTL the graph is not asked again.
+    assert_eq!(loader.figure("kb".into(), || measure(Some(99))), Some(10));
+    assert_eq!(calls.get(), 1);
+    // Another key is measured on its own.
+    assert_eq!(loader.figure("other".into(), || measure(None)), None);
+    assert_eq!(calls.get(), 2);
+    // An old figure is measured again; a graph that answers nothing keeps the last figure.
+    loader
+        .memory_seen
+        .lock()
+        .unwrap()
+        .insert("kb".into(), (Instant::now() - MEMORY_TTL * 2, 10));
+    assert_eq!(loader.figure("kb".into(), || measure(None)), Some(10));
+    assert_eq!(calls.get(), 3);
+    assert_eq!(loader.figure("kb".into(), || measure(Some(20))), Some(20));
+    assert_eq!(loader.figure("kb".into(), || measure(Some(30))), Some(20));
+    // The close of the graph forgets its figure: a later graph of that name is measured.
+    loader.forget_memory("kb");
+    assert_eq!(loader.figure("kb".into(), || measure(Some(30))), Some(30));
+    loader.shutdown().unwrap();
+}
+
+#[test]
+fn an_unloaded_database_is_measured_anew_after_a_reload() {
+    let temp = TempDir::new("loader-memory-reload");
+    let dir = server(&temp);
+    store_db(&dir, "kb", "", TraversalGraph::tinkerpop_modern());
+    let loader = loader_of(&dir);
+    assert_eq!(load(&loader, "kb"), DbState::Loaded);
+    assert!(
+        loader.database_memory(Some("kb")).databases["kb"]
+            .bytes
+            .is_some()
+    );
+    assert!(loader.memory_seen.lock().unwrap().contains_key("kb"));
+    assert!(loader.unload("kb").unwrap());
+    assert!(!loader.memory_seen.lock().unwrap().contains_key("kb"));
+    assert!(loader.database_memory(Some("kb")).databases.is_empty());
+    loader.shutdown().unwrap();
 }

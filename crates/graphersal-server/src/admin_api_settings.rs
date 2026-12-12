@@ -44,6 +44,16 @@
 //! (round 4 B-SETTINGS: what a NEW database starts with: `auto_load`, `read_only`, `durability`, `chunk_bytes`,
 //! `damage_policy` (`server.toml [defaults]`), `mcp_expose_new` (`mcp.toml`); or `{"error"}`).
 //!
+//! **Cost.** The answer reads files and takes no lock a job holds. `database` measures only
+//! this database: `size_bytes` (a directory walk, reused for 5 seconds: `usage::DISK_TTL`) and
+//! `memory_bytes` (the engine's footprint of its own graph, and a layer's base; reused for 5
+//! seconds: `loader::MEMORY_TTL`; never another loaded database's graph or the loaded models,
+//! which the server's memory summary reads), and nothing opens an unloaded database's Store
+//! graph (`store` reads its files with `Store::inspect`). Each part is timed: a `tracing` debug
+//! event of the target `graphersal_server::settings_timing` (`part`, `elapsed_ms`; the
+//! `listing.*` parts are inside `database`), the diagnostic for a slow Settings tab (for
+//! example `RUST_LOG=graphersal_server::settings_timing=debug`).
+//!
 //! A change takes the real name (an alias is `404` with a help naming the database). Each
 //! field is optional, at least one is given; `limits` sets a key to a whole number
 //! `0..=9223372036854775807` or clears it with `null` (the server's default applies again);
@@ -118,6 +128,22 @@ pub(super) fn route(
             format!("method {method} is not allowed on /api/v1/admin/databases/{name}/settings"),
         )),
     })
+}
+
+/// Runs `work` and emits its elapsed time as a `tracing` debug event of the target
+/// `graphersal_server::settings_timing` (`part`, `elapsed_ms`): the diagnostic for a slow Settings tab (module
+/// docs).
+pub(super) fn timed<T>(part: &'static str, work: impl FnOnce() -> T) -> T {
+    let begun = std::time::Instant::now();
+    let out = work();
+    let elapsed = begun.elapsed();
+    tracing::debug!(
+        target: "graphersal_server::settings_timing",
+        part,
+        elapsed_ms = elapsed.as_secs_f64() * 1000.0,
+        "settings part"
+    );
+    out
 }
 
 /// `PUT databases/<name>/settings`.
@@ -236,20 +262,20 @@ pub(crate) fn view(admin: &Admin, name: &str) -> Option<Value> {
     let mut out = json!({
         "name": real,
         "revision": entry.revision(),
-        "database": Extras::of(admin).row(&entry, None),
+        "database": timed("database", || Extras::of_database(admin, &real).row(&entry, None)),
         "aliases": aliases,
         "layers": layers_of(registry, &real),
-        "limits": limits_json(admin, &entry),
-        "durability": durability_json(admin, &entry),
-        "mcp": mcp_json(admin, &real, &aliases),
-        "grants": grants_json(admin, &real, &aliases),
-        "admins": admins_json(admin),
-        "backups": backups_json(admin, &real),
+        "limits": timed("limits", || limits_json(admin, &entry)),
+        "durability": timed("durability", || durability_json(admin, &entry)),
+        "mcp": timed("mcp", || mcp_json(admin, &real, &aliases)),
+        "grants": timed("grants", || grants_json(admin, &real, &aliases)),
+        "admins": timed("admins", || admins_json(admin)),
+        "backups": timed("backups", || backups_json(admin, &real)),
     });
     if let Some(requested) = requested {
         out["requested"] = json!(requested);
     }
-    match admin.store_facts(&entry) {
+    match timed("store", || admin.store_facts(&entry)) {
         Ok(facts) => {
             out["store"] = json!({
                 "store_id": facts.store_id,
@@ -271,8 +297,8 @@ pub(crate) fn view(admin: &Admin, name: &str) -> Option<Value> {
         }
         Err(reason) => out["store_error"] = json!(reason),
     }
-    out["recovery"] = recovery_json(admin, &entry);
-    out["server_defaults"] = server_defaults_json(admin);
+    out["recovery"] = timed("recovery", || recovery_json(admin, &entry));
+    out["server_defaults"] = timed("server_defaults", || server_defaults_json(admin));
     Some(out)
 }
 

@@ -144,7 +144,9 @@
 //! graph; a layer: its own changes; a base: the frozen base graph), `null` when it is not
 //! loaded (or was never measurable: a writer held it from the start); a layer adds
 //! `shared_memory_bytes`, its base's memory, shared with the base and the other layers
-//! (`Loader::memory`, never waiting for a graph); `last_verify` (B-VERIFY): `null` (never
+//! (`Loader::database_memory`, never waiting for a graph; a graph is asked at most once per 5
+//! seconds, `loader::MEMORY_TTL`; `GET databases/<name>` and the settings read only that
+//! database's graph, and a layer's base, never another loaded database); `last_verify` (B-VERIFY): `null` (never
 //! verified) or `{"at", "verdict" (ok | needs-model | damaged | failed), "problem_count",
 //! "models_missing"}`.
 //!
@@ -1822,14 +1824,13 @@ fn new_database_defaults(admin: &Admin) -> Value {
 /// `GET /api/v1/admin/databases/<name>`: the database or alias `name`, `None` when unknown.
 fn one(admin: &Admin, name: &str) -> Option<Value> {
     let registry = admin.registry();
-    let extras = Extras::of(admin);
     if let Ok(entry) = registry.get(name) {
-        return Some(extras.row(&entry, None));
+        return Some(Extras::of_database(admin, &entry.name).row(&entry, None));
     }
     let alias = fold(name);
     registry.aliases().get(&alias)?;
     let entry = registry.resolve(&alias).ok()?;
-    Some(extras.row(&entry, Some(&alias)))
+    Some(Extras::of_database(admin, &entry.name).row(&entry, Some(&alias)))
 }
 
 /// The listing's fields beyond the entry (module docs): disk size, pool membership, model
@@ -1842,10 +1843,20 @@ struct Extras {
 
 impl Extras {
     fn of(admin: &Admin) -> Self {
+        Self::measuring(admin, None)
+    }
+
+    /// The extras of the one database `name` (its settings): only its own memory (and its
+    /// base's) is read, never another loaded database's.
+    fn of_database(admin: &Admin, name: &str) -> Self {
+        Self::measuring(admin, Some(name))
+    }
+
+    fn measuring(admin: &Admin, only: Option<&str>) -> Self {
         Self {
-            pooled: admin.pooled_bases(),
+            pooled: settings::timed("listing.pooled", || admin.pooled_bases()),
             models: admin.models(),
-            memory: admin.loaded_memory(),
+            memory: settings::timed("listing.memory", || admin.loaded_memory(only)),
         }
     }
 
@@ -1853,7 +1864,9 @@ impl Extras {
     /// `pooled`/`pooled_by`, `link_warning`.
     fn row(&self, entry: &DatabaseEntry, alias: Option<&str>) -> Value {
         let mut row = entry_json(entry, alias);
-        row["size_bytes"] = json!(crate::usage::disk_bytes(&entry.dir));
+        row["size_bytes"] = json!(settings::timed("listing.disk", || {
+            crate::usage::disk_bytes(&entry.dir)
+        }));
         row["last_verify"] = crate::recovery::LastVerify::read(&entry.dir)
             .map_or(Value::Null, |last| last_verify_brief(&last));
         let memory = self.memory.databases.get(&entry.name);
@@ -1866,7 +1879,9 @@ impl Extras {
             let layers: Vec<&String> = users.iter().filter(|u| **u != entry.name).collect();
             row["pooled_by"] = json!(layers);
         }
-        let copied = self.models.copied_blobs(&entry.store_dir());
+        let copied = settings::timed("listing.copied_blobs", || {
+            self.models.copied_blobs(&entry.store_dir())
+        });
         if !copied.is_empty() {
             row["link_warning"] = Value::String(format!(
                 "{} model blob(s) are copied, not linked to models/ (the file system has no \
@@ -2229,6 +2244,10 @@ mod mcp;
 
 #[path = "admin_api_settings.rs"]
 mod settings;
+
+#[cfg(test)]
+#[path = "admin_api_settings_tests.rs"]
+mod settings_tests;
 
 #[path = "admin_api_config.rs"]
 mod server_config;
