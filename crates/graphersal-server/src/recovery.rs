@@ -9,7 +9,8 @@
 //! - **The open set.** The running server keeps [`OPEN_FILE`] (`server.open`, TOML: `pid`,
 //!   `started_at_ms`, `databases`) up to date: rewritten atomically (`OpenRecord`) on every
 //!   load start, load end and unload with the databases it has loaded or is loading, and
-//!   removed at a clean stop. `graphersal-server stop` on a directory without a server removes
+//!   removed at a clean stop, EXCEPT while a database's background verify has not ended (below).
+//!   `graphersal-server stop` on a directory without a server removes
 //!   a stale `server.run`, never `server.open`.
 //! - **The unclean-shutdown check.** `serve` (and `start`, which runs `serve`) finds, with the
 //!   lock held, a `server.open` or a stale `server.run` ([`detect`]): the last server did not
@@ -48,9 +49,21 @@
 //!     verify. The engine's verify cannot be interrupted: the check does not hold the
 //!     database's context (the Store closes cleanly at once), the verify's result is
 //!     discarded (nothing is written to `recovery.json`, `verify.json` or the state after the
-//!     stop) and the unfinished checks are recorded as `cancelled` with a hint to run `db
-//!     verify` by hand (the Store closed cleanly, so the next start does not check it again);
-//!     an unload of a database during its verify discards the result the same way.
+//!     stop) and the unfinished checks are recorded as `cancelled`. **A database whose verify
+//!     did not finish stays in `server.open`** (the Store closed cleanly, but no verify of it
+//!     ended), marked in the file's `interrupted` list ([`OpenFile::interrupted`]; the loader
+//!     keeps it like a database whose close failed, and `Loader::end_open_record` removes
+//!     `server.open` at the end of the stop only when no database is marked). The next start
+//!     treats it like any database of the open set after an unclean shutdown ([`detect`] ->
+//!     check: load, verify in the background, from the start), and says why: the check's
+//!     message names the stop ([`DatabaseCheck::message`]) and the start block's headline says
+//!     the last server was stopped, not killed ([`UncleanShutdown::headline`]; the mark of the
+//!     report is in memory only, no field of `recovery.json` or the API changed). It leaves the
+//!     set when a verify of it ends (the background check of the next server, which is stopped
+//!     and marks it again while it does not end). A verify that ended before the stop leaves
+//!     the set as always; a stop with no pending verify removes `server.open` as always. An
+//!     unload of a database during its verify discards the result the same way and does not
+//!     keep the database in the set (the admin unloaded it on purpose).
 //!
 //!   When `server.open` is missing (a stale `server.run` of a server older than this version),
 //!   the open set is unknown: the check covers the `auto_load` databases only
@@ -95,6 +108,11 @@ pub struct OpenFile {
     /// The databases it had loaded or was loading (real names).
     #[serde(default)]
     pub databases: Vec<String>,
+    /// The databases of `databases` whose background verify the server's clean stop cut short
+    /// (module docs: the stop does not wait for it; the Store closed cleanly, yet the database
+    /// stays in the open set until a verify of it ends). Absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub interrupted: Vec<String>,
 }
 
 impl OpenFile {
@@ -169,12 +187,18 @@ impl OpenRecord {
         self.lock.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Writes the open set `databases` (a failure is a warning: the server keeps serving).
-    pub(crate) fn write(&self, databases: Vec<String>) -> Result<(), ServerError> {
+    /// Writes the open set `databases`, `interrupted` of them marked as cut short by the stop (a
+    /// failure is a warning: the server keeps serving).
+    pub(crate) fn write(
+        &self,
+        databases: Vec<String>,
+        interrupted: Vec<String>,
+    ) -> Result<(), ServerError> {
         let written = OpenFile {
             pid: self.pid,
             started_at_ms: self.started_at_ms,
             databases,
+            interrupted,
         }
         .write(&self.dir);
         if let Err(err) = &written {
@@ -204,6 +228,9 @@ pub struct Previous {
     pub databases: Option<Vec<String>>,
     /// Whether its `server.run` was left behind.
     pub run_file_left: bool,
+    /// The databases whose background verify its clean stop cut short (`server.open`
+    /// `interrupted`): they are checked again from the start like the rest of the open set.
+    pub interrupted: Vec<String>,
 }
 
 /// Whether the last server on `dir` stopped uncleanly: a `server.open` or a `server.run` is
@@ -234,8 +261,12 @@ pub fn detect(dir: &ServerDir) -> Option<Previous> {
             .filter(|ms| *ms > 0)
             .or(run.as_ref().and_then(|r| r.started_at_ms)),
         url: run.as_ref().map(|r| r.url.clone()),
-        databases: open.map(|o| o.databases),
         run_file_left: dir.run_path().exists(),
+        interrupted: open
+            .as_ref()
+            .map(|o| o.interrupted.clone())
+            .unwrap_or_default(),
+        databases: open.map(|o| o.databases),
     })
 }
 
@@ -889,6 +920,10 @@ pub struct UncleanShutdown {
     pub databases: Vec<DatabaseCheck>,
     /// Whether every check ended.
     pub done: bool,
+    /// The databases whose background verify the last server's clean stop cut short (the
+    /// start block's headline says so). In memory only: not part of `recovery.json` or the API.
+    #[serde(skip)]
+    pub interrupted: Vec<String>,
 }
 
 impl UncleanShutdown {
@@ -899,6 +934,17 @@ impl UncleanShutdown {
 
     /// The headline in words (the start block, the log).
     pub fn headline(&self) -> String {
+        if !self.interrupted.is_empty() && !self.run_file_left {
+            return format!(
+                "the last server{} was stopped before the background verify of {} ended (it \
+                 stopped cleanly, it was not killed; the stop does not wait for a verify); \
+                 each is checked again from the start",
+                self.previous_pid
+                    .map(|pid| format!(" (pid {pid})"))
+                    .unwrap_or_default(),
+                self.interrupted.join(", ")
+            );
+        }
         format!(
             "the last server{} did not stop cleanly (killed, crashed or the machine lost \
              power){}",
@@ -977,6 +1023,14 @@ impl Recovery {
         self.lock().stopped
     }
 
+    /// Whether the last server's stop cut the verify of `name` short ([`Previous::interrupted`]).
+    fn was_interrupted(&self, name: &str) -> bool {
+        self.lock()
+            .report
+            .as_ref()
+            .is_some_and(|report| report.interrupted.iter().any(|n| n == name))
+    }
+
     /// Starts the report of a new unclean shutdown: `previous` with `names` to check.
     pub(crate) fn begin(&self, previous: &Previous, names: &[String]) -> UncleanShutdown {
         let report = UncleanShutdown {
@@ -987,6 +1041,7 @@ impl Recovery {
             databases_known: previous.databases.is_some(),
             databases: names.iter().map(|n| DatabaseCheck::pending(n)).collect(),
             done: names.is_empty(),
+            interrupted: interrupted_of(previous),
         };
         let mut guard = self.lock();
         guard.report = Some(report.clone());
@@ -1025,20 +1080,22 @@ impl Recovery {
     /// The server stops: the checks that have not ended are `cancelled` (a verify under way
     /// cannot be interrupted, its result is discarded), the report is done, and nothing is
     /// written to `recovery.json` afterwards (a check thread that outlives the stop must not
-    /// overwrite the file of the next server). Answers how many checks were cancelled.
-    pub(crate) fn stop(&self) -> usize {
+    /// overwrite the file of the next server). Answers the databases whose check was cancelled:
+    /// their verify did not finish, so they stay in `server.open` and are checked again at the
+    /// next start ([`crate::Loader::shutdown`]).
+    pub(crate) fn stop(&self) -> Vec<String> {
         let mut guard = self.lock();
         if guard.stopped {
-            return 0;
+            return Vec::new();
         }
         guard.stopped = true;
         let Some(report) = guard.report.as_mut() else {
-            return 0;
+            return Vec::new();
         };
         if report.done {
-            return 0;
+            return Vec::new();
         }
-        let mut cancelled = 0;
+        let mut cancelled = Vec::new();
         for check in &mut report.databases {
             if matches!(
                 check.outcome,
@@ -1046,11 +1103,12 @@ impl Recovery {
             ) {
                 check.outcome = CheckOutcome::Cancelled;
                 check.message = Some(format!(
-                    "the server stopped before the verify ended (the Store closed cleanly); \
-                     verify it by hand: graphersal-server db verify {}",
+                    "the server stopped before the verify ended (the Store closed cleanly); the \
+                     database stays in server.open and is checked again from the start at the \
+                     next start; to verify it now: graphersal-server db verify {}",
                     check.name
                 ));
-                cancelled += 1;
+                cancelled.push(check.name.clone());
             }
         }
         report.done = true;
@@ -1058,7 +1116,9 @@ impl Recovery {
         self.save(&report);
         tracing::info!(
             target: "graphersal_server",
-            "stopping: {cancelled} database check(s) of the unclean shutdown cancelled"
+            "stopping: {} database check(s) of the unclean shutdown cancelled; they are checked \
+             again at the next start",
+            cancelled.len()
         );
         cancelled
     }
@@ -1076,6 +1136,17 @@ impl Recovery {
             tracing::warn!(target: "graphersal_server", "{err}");
         }
     }
+}
+
+/// The databases `previous` marks as cut short by its stop (folded names, each once).
+fn interrupted_of(previous: &Previous) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    previous
+        .interrupted
+        .iter()
+        .map(|n| crate::names::fold(n))
+        .filter(|n| seen.insert(n.clone()))
+        .collect()
 }
 
 /// The databases to check after `previous`: its open set, else (unknown) the `auto_load`
@@ -1231,13 +1302,15 @@ fn check_one(
     let mut check = DatabaseCheck::pending(name);
     check.outcome = CheckOutcome::Checking;
     let now = || Some(crate::control::unix_ms(std::time::SystemTime::now()));
+    // The last server's stop cut the verify of this database short: say so (not "killed").
+    let note = recovery.was_interrupted(name).then_some(INTERRUPTED_NOTE);
     let state = match loader.wait(name, LOAD_WAIT) {
         Ok(state) => state,
         Err(err) => {
             check.outcome = CheckOutcome::Missing;
             check.message = Some(err.to_string());
             check.checked_at_ms = now();
-            return Some(check);
+            return Some(with_note(check, note));
         }
     };
     if recovery.is_stopped() {
@@ -1248,6 +1321,7 @@ fn check_one(
     // From here on the database answers requests (when it loaded): say so, and that its full
     // verify is still to come.
     check.outcome = CheckOutcome::Verifying;
+    check = with_note(check, note);
     recovery.update(check.clone());
     if state.is_open() {
         tracing::info!(
@@ -1314,7 +1388,24 @@ fn check_one(
         }
     }
     check.checked_at_ms = now();
-    Some(check)
+    Some(with_note(check, note))
+}
+
+/// Why a database is checked although the last server stopped cleanly (module docs).
+const INTERRUPTED_NOTE: &str = "the last server was stopped before its verify of this database \
+    ended (its Store closed cleanly); checked again from the start";
+
+/// `check` with `note` (when there is one) at the start of its message, once.
+fn with_note(mut check: DatabaseCheck, note: Option<&str>) -> DatabaseCheck {
+    let Some(note) = note else {
+        return check;
+    };
+    check.message = Some(match check.message.take() {
+        Some(message) if message.starts_with(note) => message,
+        Some(message) => format!("{note}; {message}"),
+        None => note.to_string(),
+    });
+    check
 }
 
 /// The check's detail for the audit record.
@@ -1366,9 +1457,17 @@ mod tests {
         let dir = ServerDir::init(temp.path()).unwrap().dir;
         assert_eq!(detect(&dir), None);
         let record = OpenRecord::new(dir.clone(), 42);
-        record.write(vec!["acme".into(), "beta".into()]).unwrap();
+        record
+            .write(vec!["acme".into(), "beta".into()], Vec::new())
+            .unwrap();
         let read = OpenFile::read(&dir).unwrap().unwrap();
         assert_eq!(read.databases, ["acme", "beta"]);
+        assert!(read.interrupted.is_empty());
+        assert!(
+            !std::fs::read_to_string(dir.open_path())
+                .unwrap()
+                .contains("interrupted")
+        );
         assert_eq!(read.started_at_ms, 42);
         let previous = detect(&dir).unwrap();
         assert_eq!(previous.databases, Some(vec!["acme".into(), "beta".into()]));
@@ -1376,6 +1475,38 @@ mod tests {
         assert!(!previous.run_file_left);
         OpenFile::remove(&dir).unwrap();
         assert_eq!(detect(&dir), None);
+    }
+
+    #[test]
+    fn a_database_whose_verify_the_stop_cut_short_is_marked_in_the_open_file() {
+        let temp = TempDir::new("recovery-interrupted");
+        let dir = ServerDir::init(temp.path()).unwrap().dir;
+        OpenRecord::new(dir.clone(), 42)
+            .write(vec!["acme".into(), "beta".into()], vec!["beta".into()])
+            .unwrap();
+        let previous = detect(&dir).unwrap();
+        assert_eq!(previous.interrupted, ["beta"]);
+        assert!(!previous.run_file_left);
+        let recovery = Recovery::open(&dir);
+        let report = recovery.begin(&previous, &["acme".into(), "beta".into()]);
+        assert!(
+            report
+                .headline()
+                .contains("was stopped before the background verify of beta")
+        );
+        assert!(recovery.was_interrupted("beta"));
+        assert!(!recovery.was_interrupted("acme"));
+        // A killed server (its run file left) keeps the plain headline.
+        let mut killed = previous.clone();
+        killed.run_file_left = true;
+        let report = Recovery::open(&dir).begin(&killed, &["beta".into()]);
+        assert!(report.headline().contains("did not stop cleanly"));
+        // The mark is in memory only: recovery.json does not carry it.
+        assert!(
+            !std::fs::read_to_string(dir.recovery_path())
+                .unwrap()
+                .contains("nterrupted")
+        );
     }
 
     #[test]
@@ -1408,6 +1539,7 @@ mod tests {
             url: None,
             databases: Some(vec!["acme".into()]),
             run_file_left: true,
+            interrupted: Vec::new(),
         };
         let report = recovery.begin(&previous, &["acme".to_string()]);
         assert!(!report.done);

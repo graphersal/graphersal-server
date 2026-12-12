@@ -5695,6 +5695,7 @@ fn no_camel_case_key_in_any_public_answer() {
             url: None,
             databases: Some(vec!["w".to_string()]),
             run_file_left: true,
+            interrupted: Vec::new(),
         },
         &["w".to_string()],
     );

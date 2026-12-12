@@ -783,13 +783,13 @@ impl Running {
         }
         // Every database unloaded, its Store closed cleanly, before the lock is released.
         match self.loader.shutdown() {
-            // A clean stop: no database is left to check at the next start.
-            Ok(()) if self.loader.records_open() => {
-                if let Err(err) = crate::recovery::OpenFile::remove(&self.dir) {
+            // A clean stop: no database is left to check at the next start, except one whose
+            // background verify the stop cut short (it stays in `server.open`).
+            Ok(()) => {
+                if let Err(err) = self.loader.end_open_record(&self.dir) {
                     tracing::warn!(target: "graphersal_server", "stopping: {err}");
                 }
             }
-            Ok(()) => {}
             Err(err) => tracing::warn!(target: "graphersal_server", "stopping: {err}"),
         }
         // The connections left (idle ones, lingering closes) end with the runtime.

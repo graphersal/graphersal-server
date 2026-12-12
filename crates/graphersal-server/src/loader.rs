@@ -251,6 +251,10 @@ struct State {
     /// The databases whose Store did not close cleanly at their last unload: they stay in
     /// `server.open` (checked after the next start) until they are loaded again.
     unclean: BTreeSet<String>,
+    /// The databases whose background verify (the check after an unclean shutdown) the stop cut
+    /// short: closed cleanly, yet they stay in `server.open` (marked `interrupted`) and are
+    /// checked again from the start at the next start.
+    interrupted: BTreeSet<String>,
     pool: BTreeMap<String, PoolEntry>,
 }
 
@@ -569,11 +573,6 @@ impl Loader {
         }
     }
 
-    /// Whether this loader keeps `server.open` (a writer is set).
-    pub(crate) fn records_open(&self) -> bool {
-        self.open_record.get().is_some()
-    }
-
     /// Sets the recovery state (once).
     pub(crate) fn set_recovery(&self, recovery: Arc<crate::recovery::Recovery>) {
         let _ = self.recovery.set(recovery);
@@ -591,20 +590,38 @@ impl Loader {
             return;
         };
         let _guard = record.guard();
-        let names: BTreeSet<String> = {
+        let (names, interrupted): (BTreeSet<String>, Vec<String>) = {
             let state = self.lock();
             // A database being closed is still open on disk, and one whose close failed stays
-            // until it is loaded again: both are checked after a kill.
-            state
+            // until it is loaded again: both are checked after a kill. So is one whose
+            // background verify the stop cut short (its Store closed cleanly, but no verify of
+            // it ended).
+            let names = state
                 .loaded
                 .keys()
                 .chain(state.loading.iter())
                 .chain(state.unloading.iter())
                 .chain(state.unclean.iter())
+                .chain(state.interrupted.iter())
                 .cloned()
-                .collect()
+                .collect();
+            (names, state.interrupted.iter().cloned().collect())
         };
-        let _ = record.write(names.into_iter().collect());
+        let _ = record.write(names.into_iter().collect(), interrupted);
+    }
+
+    /// The end of a clean stop ([`Loader::shutdown`] succeeded): removes `server.open`, so the
+    /// next start finds nothing to check, unless a database's background verify did not end
+    /// (the stop cut it short): then the file stays and names it (module docs of
+    /// [`crate::recovery`]). Does nothing without a writer.
+    pub(crate) fn end_open_record(
+        &self,
+        dir: &crate::layout::ServerDir,
+    ) -> Result<(), ServerError> {
+        if self.open_record.get().is_none() || !self.lock().interrupted.is_empty() {
+            return Ok(());
+        }
+        crate::recovery::OpenFile::remove(dir)
     }
 
     /// What the open of the loaded plain or layer database `name`'s Store did (the engine's
@@ -944,6 +961,7 @@ impl Loader {
             state.loading.insert(key.clone());
             // Recorded as loading from now on (its earlier failed close is the open's to find).
             state.unclean.remove(&key);
+            state.interrupted.remove(&key);
             if let Err(err) = self.registry.set_state(&key, DbState::Loading) {
                 // Deleted meanwhile.
                 state.loading.remove(&key);
@@ -1268,8 +1286,18 @@ impl Loader {
         self.stopping.store(true, Ordering::SeqCst);
         // The background checks of an unclean shutdown end now (a verify under way cannot be
         // interrupted: its result is discarded, nothing is written after the stop).
+        // A database whose verify did not finish is not done with its check: it stays in
+        // `server.open` (marked), so the next start checks it again from the start.
         if let Some(recovery) = self.recovery.get() {
-            recovery.stop();
+            let cut_short: Vec<String> = recovery
+                .stop()
+                .into_iter()
+                .filter(|name| self.registry.get(name).is_ok())
+                .collect();
+            if !cut_short.is_empty() {
+                self.lock().interrupted.extend(cut_short);
+                self.record_open();
+            }
         }
         // The running queries end at their next cancel check instead of being awaited.
         let cancelled = self.cancel_runs();
