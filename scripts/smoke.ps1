@@ -24,10 +24,11 @@
 # - The console's `…` before a token's last 4 characters depends on the console's encoding: only
 #   the last 4 are matched.
 #
-#   pwsh scripts/smoke.ps1 -Bin target/dist/graphersal-server.exe [-Version 0.3.0] [-Keep]
+#   pwsh scripts/smoke.ps1 -Bin target/dist/graphersal-server.exe [-Version 0.3.0 [-Allocator mimalloc]] [-Keep]
 param(
     [Parameter(Mandatory = $true)][string]$Bin,
     [string]$Version = "",
+    [string]$Allocator = "system",
     [switch]$Keep
 )
 
@@ -292,7 +293,9 @@ try {
     if ($Version) {
         $versionText = (& $Bin --version) -join "`n"
         Expect ($LASTEXITCODE -eq 0) "--version exited with $LASTEXITCODE"
-        Expect ($versionText -ceq "graphersal-server $Version") "--version prints '$versionText', expected 'graphersal-server $Version'"
+        $expectedVersion = "graphersal-server $Version"
+        if ($Allocator -ne "system") { $expectedVersion = "$expectedVersion (allocator: $Allocator)" }
+        Expect ($versionText -ceq $expectedVersion) "--version prints '$versionText', expected '$expectedVersion'"
     }
     Ok
 

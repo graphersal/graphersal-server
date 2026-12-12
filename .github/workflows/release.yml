@@ -5,15 +5,16 @@ name: Release
 # profile of the root Cargo.toml (release + fat LTO + stripped symbols, panics unwind). Linux is a
 # static musl build (runs on every distribution; `ring`'s and mimalloc's C code is compiled with
 # musl-gcc) with the cargo feature `mimalloc` (musl's own malloc served about a quarter of the
-# concurrent reads; `--version` then ends in ` (allocator: mimalloc)`); macOS and Windows keep
-# the system allocator (each matrix entry's `features` and `allocator`). No
+# concurrent reads; `--version` then ends in ` (allocator: mimalloc)`) and so is the Windows build
+# (the system heap never gives an unloaded database's memory back to the OS); macOS keeps the
+# system allocator (each matrix entry's `features` and `allocator`). No
 # macOS x86_64 build (a decision of 2026-11-26): Intel Macs build from source with
 # `cargo install --locked graphersal-server`. Each build is smoke-tested on its runner:
 # scripts/smoke.sh (the full end-to-end walk) on Linux and macOS, scripts/smoke.ps1 (its
 # PowerShell port) on Windows. Each is packed as `graphersal-server-v<version>-<platform>.tar.gz`
 # (Windows: `.zip`) holding the binary, LICENSE-APACHE, NOTICE, README.md and
 # THIRD-PARTY-LICENSES.html (cargo-about, about.toml, with the feature `mimalloc` of the Linux
-# builds). The `checksums` job writes `SHA256SUMS`
+# and Windows builds). The `checksums` job writes `SHA256SUMS`
 # over the archives and the installers (`install.sh`, `install.ps1`), and `installers-test` runs
 # both installers (Linux: install.sh incl. a refused checksum mismatch; Windows: install.ps1 under
 # PowerShell 7 and, through `iex`, Windows PowerShell 5.1) against these files served like a
@@ -154,7 +155,7 @@ jobs:
         with:
           tool: cargo-about
       # One file for every platform: cargo-about walks the dependencies of all targets
-      # (windows-sys and libc included), with the feature `mimalloc` of the Linux builds (keep in
+      # (windows-sys and libc included), with the feature `mimalloc` of the Linux and Windows builds (keep in
       # step with the build matrix's `features`).
       - name: THIRD-PARTY-LICENSES.html of the graphersal-server dependency tree
         run: |
@@ -178,13 +179,14 @@ jobs:
       matrix:
         # Keep in step with install.sh, install.ps1 and [package.metadata.binstall] of
         # crates/graphersal-server/Cargo.toml. `features`: the cargo features of the build
-        # (mimalloc on Linux: musl's own malloc collapses under concurrent requests);
-        # `allocator`: what its `--version` names (scripts/smoke.sh SMOKE_ALLOCATOR).
+        # (mimalloc on Linux: musl's own malloc collapses under concurrent requests; on Windows: the
+        # system heap keeps an unloaded database's memory); `allocator`: what its `--version`
+        # names (scripts/smoke.sh SMOKE_ALLOCATOR, scripts/smoke.ps1 -Allocator).
         include:
           - { platform: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-musl, features: mimalloc, allocator: mimalloc }
           - { platform: linux-aarch64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, features: mimalloc, allocator: mimalloc }
           - { platform: macos-arm64, os: macos-latest, target: aarch64-apple-darwin, features: "", allocator: system }
-          - { platform: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, features: "", allocator: system }
+          - { platform: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, features: mimalloc, allocator: mimalloc }
     defaults:
       run:
         shell: bash
@@ -206,7 +208,7 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       # ring (token hashes and random tokens) and mimalloc compile C code: musl-gcc for the
-      # static build.
+      # static build (the Windows runner's MSVC compiles them).
       - name: musl-gcc for C code in dependencies (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
@@ -230,7 +232,7 @@ jobs:
       - name: Smoke test (scripts/smoke.ps1)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/smoke.ps1 -Bin "target/$env:TARGET/dist/graphersal-server.exe" -Version "$env:VERSION"
+        run: ./scripts/smoke.ps1 -Bin "target/$env:TARGET/dist/graphersal-server.exe" -Version "$env:VERSION" -Allocator "$env:ALLOCATOR"
       - uses: actions/download-artifact@v4
         with:
           name: third-party-licenses
@@ -342,8 +344,8 @@ jobs:
           done
           cat "$RUNNER_TEMP/http.log"
           exit 1
-      # The Linux binaries are built with mimalloc (the build matrix's `features`), which their
-      # `--version` names.
+      # The Linux and Windows binaries are built with mimalloc (the build matrix's `features`),
+      # which their `--version` names.
       - name: install.sh (latest, a given version, a damaged archive)
         if: runner.os == 'Linux'
         run: |
@@ -376,10 +378,10 @@ jobs:
           $key.SetValue('Path', ($before.TrimEnd(';') + ';' + $marker).TrimStart(';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)
           & ./dist/install.ps1 -BaseUrl http://127.0.0.1:8765 -Dir $dir
           $version = & (Join-Path $dir 'graphersal-server.exe') --version
-          if ($version -ne "graphersal-server $env:VERSION") { throw "unexpected: $version" }
+          if ($version -ne "graphersal-server $env:VERSION (allocator: mimalloc)") { throw "unexpected: $version" }
           # On PATH in this session and in the user's registry, the rest of it unchanged.
           $version = graphersal-server --version
-          if ($version -ne "graphersal-server $env:VERSION") { throw "not on this session's PATH: $version" }
+          if ($version -ne "graphersal-server $env:VERSION (allocator: mimalloc)") { throw "not on this session's PATH: $version" }
           $after = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
           if ($after -notlike "*$marker;$dir") { throw "user PATH: $after" }
           if ($key.GetValueKind('Path') -ne [Microsoft.Win32.RegistryValueKind]::ExpandString) { throw 'the value kind changed' }
@@ -399,7 +401,7 @@ jobs:
           $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
           Get-Content -Raw ./dist/install.ps1 | Invoke-Expression
           $version = & (Join-Path $env:GRAPHERSAL_SERVER_INSTALL_DIR 'graphersal-server.exe') --version
-          if ($version -ne "graphersal-server $env:VERSION") { throw "unexpected: $version" }
+          if ($version -ne "graphersal-server $env:VERSION (allocator: mimalloc)") { throw "unexpected: $version" }
           # GRAPHERSAL_SERVER_NO_PATH_UPDATE: PATH left alone.
           if ([Environment]::GetEnvironmentVariable('Path', 'User') -ne $userPath) { throw 'the user PATH changed' }
           if (($env:Path -split ';') -contains $env:GRAPHERSAL_SERVER_INSTALL_DIR) { throw 'the session PATH changed' }
