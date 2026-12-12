@@ -3,6 +3,12 @@
 What each version changes. The release workflow uses the page of the tagged version
 (`book/src/release_notes/<version>.md`) as the text of the GitHub release.
 
+- [0.5.0](0.5.0.md): on Graphersal 0.12.0; the server's `/api/v1` and each database's API fixed
+  in place once (snake_case names, RFC 3339 instants, `If-Match` revisions, RFC 9457 problem
+  documents with numeric codes) and the unversioned `/api/...` aliases removed; `client.json`
+  for generated clients, checked against each release; a disconnecting client cancels its query;
+  the Windows binary uses mimalloc; the check after an unclean shutdown is a visible, incremental
+  and cancellable background job; `serve --init-in-browser`; `[limits] query_cache_capacity`.
 - [0.4.1](0.4.1.md): on Graphersal 0.11.1 (`POST /db/<name>/api/v1/gremlin`, cheaper client
   calls, faster top-k, degree counts and bulk changes); reads of a database run in parallel on
   reader threads (`[limits] readers`); the Linux release binaries and the default Docker image

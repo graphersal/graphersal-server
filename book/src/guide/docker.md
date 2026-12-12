@@ -61,7 +61,7 @@ docker run --rm --entrypoint graphersal-server graphersal-server --version
 ```
 
 ```text
-graphersal-server 0.4.1 (allocator: mimalloc)
+graphersal-server 0.5.0 (allocator: mimalloc)
 ```
 
 A running server shows the allocator and the C library in its start block (row `allocator`,
