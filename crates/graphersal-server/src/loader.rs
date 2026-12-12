@@ -66,6 +66,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use graphersal::exec::CancelToken;
 use graphersal::persist::{ModelInfo, ModelState, Store, StoreOptions};
 use graphersal::prelude::{Graph, GraphStorage};
 use graphersal::storage::{LayerBase, LayeredGraph};
@@ -154,6 +155,27 @@ impl Drop for VerifyGuard<'_> {
             .remove(&self.key);
     }
 }
+
+/// A background verify registered with its cancel token
+/// ([`Loader::register_background_verify`]); unregistered on drop.
+pub(crate) struct BackgroundVerify<'a> {
+    loader: &'a Loader,
+    key: String,
+}
+
+impl Drop for BackgroundVerify<'_> {
+    fn drop(&mut self) {
+        self.loader
+            .background_verifies
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&self.key);
+    }
+}
+
+/// How long an unload waits for the background verify it cancelled to end (the engine checks
+/// the token between files, chunks, records and blobs, so it ends at once).
+const VERIFY_CANCEL_WAIT: Duration = Duration::from_secs(30);
 
 /// A latch of the tests ([`Loader::hold_verifies`]).
 #[cfg(test)]
@@ -251,9 +273,10 @@ struct State {
     /// The databases whose Store did not close cleanly at their last unload: they stay in
     /// `server.open` (checked after the next start) until they are loaded again.
     unclean: BTreeSet<String>,
-    /// The databases whose background verify (the check after an unclean shutdown) the stop cut
-    /// short: closed cleanly, yet they stay in `server.open` (marked `interrupted`) and are
-    /// checked again from the start at the next start.
+    /// The databases whose background verify (the check after an unclean shutdown) the stop or
+    /// an unload cut short: closed cleanly, yet they stay in `server.open` (marked
+    /// `interrupted`) and are checked again from the start at the next start, until a verify
+    /// of them ends (`Loader::verify_ended`).
     interrupted: BTreeSet<String>,
     pool: BTreeMap<String, PoolEntry>,
 }
@@ -323,6 +346,10 @@ pub struct Loader {
     /// The databases whose Store is being verified now (folded names): one verify at a time per
     /// database ([`Loader::begin_verify`]).
     verifying: Mutex<BTreeSet<String>>,
+    /// The cancel tokens of the background verifies (the check after an unclean shutdown) by
+    /// folded name ([`Loader::register_background_verify`]): the stop and an unload of the
+    /// database cancel them (a leaf lock).
+    background_verifies: Mutex<BTreeMap<String, CancelToken>>,
     /// Tests: a latch the background verify of the check after an unclean shutdown waits at
     /// (before the engine's verify), so a test can hold it in the middle.
     #[cfg(test)]
@@ -451,6 +478,7 @@ impl Loader {
             recovery: std::sync::OnceLock::new(),
             downloads: crate::model_download::Downloads::default(),
             verifying: Mutex::new(BTreeSet::new()),
+            background_verifies: Mutex::new(BTreeMap::new()),
             #[cfg(test)]
             verify_gate: Mutex::new(None),
             #[cfg(test)]
@@ -559,9 +587,10 @@ impl Loader {
         gate
     }
 
-    /// Tests: a background verify reaches its latch (waits there while one is held).
+    /// Tests: a background verify reaches its latch (waits there while one is held, until it
+    /// is released or `token` is cancelled).
     #[cfg(test)]
-    pub(crate) fn pause_verify(&self) {
+    pub(crate) fn pause_verify(&self, token: &CancelToken) {
         let gate = self
             .verify_gate
             .lock()
@@ -573,8 +602,87 @@ impl Loader {
         let mut state = gate.state.lock().unwrap_or_else(|p| p.into_inner());
         state.1 += 1;
         gate.changed.notify_all();
-        while !state.0 {
-            state = gate.changed.wait(state).unwrap_or_else(|p| p.into_inner());
+        while !state.0 && !token.is_cancelled() {
+            state = gate
+                .changed
+                .wait_timeout(state, Duration::from_millis(10))
+                .map(|(guard, _)| guard)
+                .unwrap_or_else(|p| p.into_inner().0);
+        }
+    }
+
+    /// Registers the background verify of the database `key` (its real name) with `token`:
+    /// [`Loader::shutdown`] and [`Loader::unload`] of the database cancel it. Unregistered when
+    /// the answer is dropped.
+    pub(crate) fn register_background_verify(
+        &self,
+        key: &str,
+        token: CancelToken,
+    ) -> BackgroundVerify<'_> {
+        let key = fold(key);
+        self.background_verifies
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(key.clone(), token);
+        BackgroundVerify { loader: self, key }
+    }
+
+    /// Cancels the background verify of the database `key` (folded): whether one was
+    /// registered.
+    fn cancel_background_verify(&self, key: &str) -> bool {
+        let verifies = self
+            .background_verifies
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        match verifies.get(key) {
+            Some(token) => {
+                token.cancel();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Cancels every background verify (the stop).
+    fn cancel_background_verifies(&self) {
+        for token in self
+            .background_verifies
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .values()
+        {
+            token.cancel();
+        }
+    }
+
+    /// Waits (at most `timeout`) until no verify of the database `key` (folded) runs.
+    fn wait_verify_end(&self, key: &str, timeout: Duration) {
+        let deadline = Instant::now() + timeout;
+        while self
+            .verifying
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains(key)
+        {
+            if Instant::now() >= deadline {
+                tracing::warn!(
+                    target: "graphersal_server",
+                    "database '{key}': its cancelled background verify did not end in {} s",
+                    timeout.as_secs()
+                );
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// A verify of the database `key` ended (it read the Store to the end, whatever it found):
+    /// a mark of an earlier verify cut short (the loader's `interrupted` set) is dropped, and
+    /// `server.open` is written again when there was one.
+    pub(crate) fn verify_ended(&self, key: &str) {
+        let removed = self.lock().interrupted.remove(&fold(key));
+        if removed {
+            self.record_open();
         }
     }
 
@@ -952,7 +1060,8 @@ impl Loader {
             state.loading.insert(key.clone());
             // Recorded as loading from now on (its earlier failed close is the open's to find).
             state.unclean.remove(&key);
-            state.interrupted.remove(&key);
+            // A mark of a verify cut short stays until a verify of it ends
+            // (`Loader::verify_ended`): the load is no verify.
             if let Err(err) = self.registry.set_state(&key, DbState::Loading) {
                 // Deleted meanwhile.
                 state.loading.remove(&key);
@@ -1059,6 +1168,18 @@ impl Loader {
             }
         };
         tracing::info!(target: "graphersal_server", "unloading database '{key}'");
+        // A background verify of it (the check after an unclean shutdown) is cancelled and
+        // awaited before the close; the database was not verified to the end, so it stays in
+        // `server.open`, marked, and the next start checks it again from the start.
+        if self.cancel_background_verify(&key) {
+            self.lock().interrupted.insert(key.clone());
+            self.wait_verify_end(&key, VERIFY_CANCEL_WAIT);
+            tracing::info!(
+                target: "graphersal_server",
+                "database '{key}': its background verify is cancelled by the unload; it is \
+                 checked again at the next start"
+            );
+        }
         let closed = self.close(db);
         self.finish_close(&key, &closed);
         closed.map(|()| true)
@@ -1275,10 +1396,11 @@ impl Loader {
     /// layers before the bases. Every failure is logged; the first (by name) is answered.
     pub fn shutdown(&self) -> Result<(), ServerError> {
         self.stopping.store(true, Ordering::SeqCst);
-        // The background checks of an unclean shutdown end now (a verify under way cannot be
-        // interrupted: its result is discarded, nothing is written after the stop).
-        // A database whose verify did not finish is not done with its check: it stays in
-        // `server.open` (marked), so the next start checks it again from the start.
+        // The background checks of an unclean shutdown end now: a verify under way is cancelled
+        // (the engine stops at its next file or chunk) and its thread joined below; nothing is
+        // written after the stop. A database whose verify did not finish is not done with its
+        // check: it stays in `server.open` (marked), so the next start checks it again from the
+        // start.
         if let Some(recovery) = self.recovery.get() {
             let cut_short: Vec<String> = recovery
                 .stop()
@@ -1290,6 +1412,7 @@ impl Loader {
                 self.record_open();
             }
         }
+        self.cancel_background_verifies();
         // The running queries end at their next cancel check instead of being awaited.
         let cancelled = self.cancel_runs();
         if cancelled > 0 {
@@ -1321,6 +1444,11 @@ impl Loader {
             if thread.join().is_err() {
                 tracing::error!(target: "graphersal_server", "a load thread panicked (a bug)");
             }
+        }
+        // The check threads end promptly (their verifies are cancelled, a database still
+        // loading was awaited above): joined before the Stores close.
+        if let Some(recovery) = self.recovery.get() {
+            recovery.join_workers();
         }
         // Every loaded database leaves the map at once (no request reaches it any more; it
         // stays in the open set while it is closed); the ones loaded while the threads were

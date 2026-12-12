@@ -553,6 +553,18 @@ fn verify_note(answer: &Value, dir_arg: &str) -> Note {
             ),
         )
         .detail("state", answer["state"].as_str().unwrap_or_default());
+    // What was read: an older server's answer has no file counts.
+    if let Some(files_checked) = answer["files_checked"].as_u64() {
+        let text = if answer["incremental"] == true {
+            format!(
+                "{files_checked} read, {} unchanged since an earlier verify skipped (incremental)",
+                n("files_skipped")
+            )
+        } else {
+            format!("{files_checked} read (full verify)")
+        };
+        note = note.detail("files", text);
+    }
     let mut model_commands: Vec<(String, String)> = Vec::new();
     for problem in answer["problems"].as_array().into_iter().flatten() {
         note = note.detail("problem", problem_text(problem));

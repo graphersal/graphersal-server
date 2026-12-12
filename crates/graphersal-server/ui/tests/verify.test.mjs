@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   runVerifyAll, verifyAllLabel, verifyAllText, verifyVerdict, verifyText, verifyHelp, problemText, problemLines, verifyBadge,
+  verifyFilesText, uncleanRows,
 } from '../admin-api.js';
 import { databaseRows, lastVerifyOf } from '../databases.js';
 import { verifyView } from '../settings-api.js';
@@ -184,4 +185,19 @@ test('the templates: the progress button with Cancel, the row badge, the setting
   const settings = readFileSync(new URL('../settings-tab.js', import.meta.url), 'utf8');
   assert.match(settings, /data-settings-verify/);
   assert.doesNotMatch(settings, /No damage known/);
+});
+
+test('the files a verify read are shown when the answer has them (full or incremental)', () => {
+  assert.equal(verifyFilesText(OK), '', 'an older server: no counts, no words');
+  const full = { ...OK, incremental: false, files_checked: 12, files_skipped: 0 };
+  assert.equal(verifyFilesText(full), '12 files read');
+  assert.equal(verifyText(full), '"acme" verifies: no problem found (1 snapshot, 3 journal records; 12 files read).');
+  assert.equal(verifyText(OK), '"acme" verifies: no problem found (1 snapshot, 3 journal records).');
+  const incremental = { ...full, incremental: true, files_checked: 3, files_skipped: 9 };
+  assert.equal(verifyFilesText(incremental), '3 files read, 9 unchanged skipped (incremental)');
+  const rows = uncleanRows({
+    detected_at: '2026-12-01T10:00:00Z', previous_pid: 7, done: true,
+    databases: [{ name: 'acme', outcome: 'ok', verify: { ok: true, problems: [], ...incremental } }],
+  });
+  assert.equal(rows.rows[0].text, 'verify ok (3 files read, 9 unchanged skipped (incremental))');
 });

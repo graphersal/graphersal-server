@@ -2254,6 +2254,8 @@ mod server_config;
 
 #[path = "admin_api_damage.rs"]
 mod damage;
+#[cfg(test)]
+pub(crate) use damage::verify_json;
 pub(crate) use damage::{damage_help, unclean_json};
 
 #[cfg(test)]

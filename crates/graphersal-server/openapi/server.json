@@ -6422,6 +6422,18 @@
           "blobs_checked": {
             "type": "integer"
           },
+          "incremental": {
+            "type": "boolean",
+            "description": "Whether the verify skipped files an earlier verify of the Store read whole and that are unchanged (the incremental check after an unclean shutdown); false for a full verify (an admin's verify)."
+          },
+          "files_checked": {
+            "type": "integer",
+            "description": "The files (snapshots, WAL segments, attic entries, blobs) the verify read whole."
+          },
+          "files_skipped": {
+            "type": "integer",
+            "description": "The files an incremental verify did not read again; 0 for a full verify."
+          },
           "verdict": {
             "type": "string"
           },
@@ -7184,6 +7196,18 @@
               },
               "blobs_checked": {
                 "type": "integer"
+              },
+              "incremental": {
+                "type": "boolean",
+                "description": "Whether the verify skipped files an earlier verify of the Store read whole and that are unchanged (the incremental check after an unclean shutdown); false for a full verify (an admin's verify)."
+              },
+              "files_checked": {
+                "type": "integer",
+                "description": "The files (snapshots, WAL segments, attic entries, blobs) the verify read whole."
+              },
+              "files_skipped": {
+                "type": "integer",
+                "description": "The files an incremental verify did not read again; 0 for a full verify."
               },
               "how": {
                 "enum": [
