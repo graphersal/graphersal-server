@@ -444,6 +444,13 @@ export default {
       run(a.alias, 'removeAlias', () => admin.removeAlias(a.alias, list.aliasesRevision));
     }
 
+    // Declared here, not only as keys of the returned object: the row menus below call them
+    // from their `run` closures, which cannot see the returned keys.
+    const openBackups = (name) => props.api.navigate('backups', name ? { db: name } : {});
+    const openExport = (row) => props.api.navigate('export', { db: row.name });
+    const openRuns = (row) => props.api.navigate('runs', { db: row.name });
+    const openSettings = (row) => props.api.navigate('settings', { db: row.aliasOf || row.name });
+
     /** The actions of a database row's "…" menu (./shared.js `ActionMenu`), in groups. */
     function databaseItems(row) {
       const a = acts(row);
@@ -532,10 +539,7 @@ export default {
       bytesText, needsModelHint, poolText, badgeText, rowItems, href: pageHref, reload, nameHint: NAME_HINT,
       unclean, dismissUnclean, isOpenState, verifyDb, verifyAll, verifyingAll, verifyRun, cancelVerifyAll, verifyAllLabel, verifyBadge, openRepair, swapRepaired, keepBoth, repairHelp: REPAIR_HELP, restoreHint: RESTORE_HINT,
       loadDb, unloadDb, goToDatabase, deleteDb, promoteDb, setFlag, openCreate, switchToAttach, openClone, openAlias, openRename, closeDialog, submitDialog, removeAlias,
-      openBackups: (name) => props.api.navigate('backups', name ? { db: name } : {}),
-      openExport: (row) => props.api.navigate('export', { db: row.name }),
-      openRuns: (row) => props.api.navigate('runs', { db: row.name }),
-      openSettings: (row) => props.api.navigate('settings', { db: row.aliasOf || row.name }),
+      openBackups, openExport, openRuns, openSettings,
       openImport: () => props.api.navigate('import'),
       openModels: () => props.api.navigate('models'),
       kindCell,
