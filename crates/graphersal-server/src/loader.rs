@@ -95,6 +95,12 @@ pub const STOP_WAIT: Duration = Duration::from_secs(1);
 /// The most threads beside the stopping one that close databases in parallel at the stop.
 const MAX_CLOSE_THREADS: usize = 16;
 
+/// How long a database's measured memory figure is reused ([`Loader::database_memory`],
+/// [`Loader::memory`]): the listing, the settings of a database and the server's memory summary
+/// read a graph at most once per this time (the engine caches its walk per commit, but a graph
+/// under writes is walked again after each commit).
+pub(crate) const MEMORY_TTL: Duration = Duration::from_secs(5);
+
 /// The help text of a base database's read-only refusals.
 const BASE_HELP: &str = "A base database is always served read-only: layers are made over it, \
                          change the data in a layer.";
@@ -240,7 +246,7 @@ pub struct Loader {
     /// The last memory figure measured per graph (a loaded database's own graph by its folded
     /// name, a pooled base by `base:<name>`): answered while a writer holds the graph's lock
     /// ([`Loader::memory`]).
-    memory_seen: Mutex<BTreeMap<String, u64>>,
+    memory_seen: Mutex<BTreeMap<String, (Instant, u64)>>,
     /// The `server.open` writer (round 3 B-CRASH, [`crate::recovery`]; `serve` sets it once,
     /// unset in the unit tests: nothing recorded).
     open_record: std::sync::OnceLock<Arc<crate::recovery::OpenRecord>>,
@@ -545,11 +551,29 @@ impl Loader {
         self.lock().loaded.keys().cloned().collect()
     }
 
-    /// The memory of the loaded databases and their sum ([`LoadedMemory`]). Never waits for a
-    /// graph: the handles are cloned under the loader's lock, then each graph is asked with a
-    /// `try_read`; a graph a writer holds answers its last measured figure (`None` before the
-    /// first). A frozen base is never written, so it always answers.
+    /// The memory of the loaded databases and their sum ([`LoadedMemory`]), with the embedding
+    /// models loaded in the process. Never waits for a graph: the handles are cloned under the
+    /// loader's lock, then each graph is asked with a `try_read`; a graph a writer holds answers
+    /// its last measured figure (`None` before the first). A frozen base is never written, so it
+    /// always answers. The models are read through the engine's process components, which walk
+    /// every other loaded Store's graph: use [`Loader::database_memory`] when only the
+    /// databases' figures are needed.
     pub(crate) fn memory(&self) -> LoadedMemory {
+        self.measure_memory(None, true)
+    }
+
+    /// [`Loader::memory`] without the models and without their walk of the graphs
+    /// ([`LoadedMemory::models`] stays empty, [`LoadedMemory::total_bytes`] is the sum of what
+    /// was measured): the figures of the listing rows (`only` `None`: every loaded database) or
+    /// of the one database `only` and, for a layer, its base (the settings of a database never
+    /// measure another one).
+    pub(crate) fn database_memory(&self, only: Option<&str>) -> LoadedMemory {
+        self.measure_memory(only.map(fold), false)
+    }
+
+    /// The measurement behind [`Loader::memory`] and [`Loader::database_memory`]; `only`
+    /// limits it to one database (and its base).
+    fn measure_memory(&self, only: Option<String>, with_models: bool) -> LoadedMemory {
         enum Handle {
             Plain(Arc<Store>),
             Layer(Arc<Store<LayeredGraph>>),
@@ -559,18 +583,23 @@ impl Loader {
             let state = self.lock();
             // Any loaded graph reads the process's loaded models (a model is held by the graphs
             // using it: none loaded, none in memory).
-            let any: Option<Arc<dyn AnyGraph>> = state.loaded.values().find_map(|db| {
-                if let Some(store) = &db.store {
-                    Some(store.graph().clone() as Arc<dyn AnyGraph>)
-                } else if let Some(store) = &db.layer_store {
-                    Some(store.graph().clone() as Arc<dyn AnyGraph>)
-                } else {
-                    db.served_layer.clone().map(|g| g as Arc<dyn AnyGraph>)
-                }
-            });
+            let any: Option<Arc<dyn AnyGraph>> = with_models
+                .then(|| {
+                    state.loaded.values().find_map(|db| {
+                        if let Some(store) = &db.store {
+                            Some(store.graph().clone() as Arc<dyn AnyGraph>)
+                        } else if let Some(store) = &db.layer_store {
+                            Some(store.graph().clone() as Arc<dyn AnyGraph>)
+                        } else {
+                            db.served_layer.clone().map(|g| g as Arc<dyn AnyGraph>)
+                        }
+                    })
+                })
+                .flatten();
             let dbs: Vec<(String, Handle, Option<String>)> = state
                 .loaded
                 .values()
+                .filter(|db| only.as_ref().is_none_or(|only| *only == db.name))
                 .map(|db| {
                     let handle = match (db.kind, &db.store, &db.layer_store) {
                         (Kind::Plain, Some(store), _) => Handle::Plain(store.clone()),
@@ -583,15 +612,21 @@ impl Loader {
             let bases: BTreeMap<String, LayerBase> = state
                 .pool
                 .iter()
+                .filter(|(name, _)| {
+                    only.is_none() || dbs.iter().any(|(_, _, base)| base.as_ref() == Some(*name))
+                })
                 .map(|(name, entry)| (name.clone(), entry.base.clone()))
                 .collect();
             (dbs, bases, any)
         };
+        // The graphs are measured here, outside the loader's lock.
         let base_bytes: BTreeMap<String, Option<u64>> = bases
             .iter()
             .map(|(name, base)| {
-                let bytes = base.graph().memory_footprint_bytes().ok().flatten();
-                (name.clone(), self.seen(format!("base:{name}"), bytes))
+                let bytes = self.figure(format!("base:{name}"), || {
+                    base.graph().memory_footprint_bytes().ok().flatten()
+                });
+                (name.clone(), bytes)
             })
             .collect();
         let mut memory = LoadedMemory::default();
@@ -606,11 +641,11 @@ impl Loader {
             let is_base = matches!(handle, Handle::Base);
             let one = match handle {
                 Handle::Plain(store) => DatabaseMemory {
-                    bytes: self.seen(name.clone(), footprint(store.graph())),
+                    bytes: self.figure(name.clone(), || footprint(store.graph())),
                     shared_bytes: None,
                 },
                 Handle::Layer(store) => DatabaseMemory {
-                    bytes: self.seen(name.clone(), footprint(store.graph())),
+                    bytes: self.figure(name.clone(), || footprint(store.graph())),
                     shared_bytes: shared,
                 },
                 Handle::Base => DatabaseMemory {
@@ -626,8 +661,10 @@ impl Loader {
         for bytes in base_bytes.values() {
             memory.total_bytes = memory.total_bytes.saturating_add(bytes.unwrap_or(0));
         }
-        // Forget the figures of graphs no longer loaded.
-        if let Ok(mut seen) = self.memory_seen.lock() {
+        // Forget the figures of graphs no longer loaded (a measurement of every database only).
+        if only.is_none()
+            && let Ok(mut seen) = self.memory_seen.lock()
+        {
             seen.retain(|key, _| match key.strip_prefix("base:") {
                 Some(base) => base_bytes.contains_key(base),
                 None => memory.databases.contains_key(key),
@@ -636,17 +673,35 @@ impl Loader {
         memory
     }
 
-    /// `bytes` when measured (remembered as the last figure of `key`), else the last figure.
-    fn seen(&self, key: String, bytes: Option<u64>) -> Option<u64> {
+    /// The figure of `key`: the one measured less than [`MEMORY_TTL`] ago, else `measure`'s
+    /// (remembered with its time); when `measure` has none (a writer holds the graph), the
+    /// last figure whatever its age.
+    fn figure(&self, key: String, measure: impl FnOnce() -> Option<u64>) -> Option<u64> {
+        if let Ok(seen) = self.memory_seen.lock()
+            && let Some((at, bytes)) = seen.get(&key)
+            && at.elapsed() < MEMORY_TTL
+        {
+            return Some(*bytes);
+        }
+        // Measured without the lock of the figures: a walk never delays another database's.
+        let measured = measure();
         let Ok(mut seen) = self.memory_seen.lock() else {
-            return bytes;
+            return measured;
         };
-        match bytes {
+        match measured {
             Some(bytes) => {
-                seen.insert(key, bytes);
+                seen.insert(key, (Instant::now(), bytes));
                 Some(bytes)
             }
-            None => seen.get(&key).copied(),
+            None => seen.get(&key).map(|(_, bytes)| *bytes),
+        }
+    }
+
+    /// Forgets the remembered figure of `key` (a graph that left memory: a later graph of the
+    /// same name is measured anew).
+    fn forget_memory(&self, key: &str) {
+        if let Ok(mut seen) = self.memory_seen.lock() {
+            seen.remove(key);
         }
     }
 
@@ -882,6 +937,7 @@ impl Loader {
                 state.unclean.insert(key.to_string());
             }
         }
+        self.forget_memory(key);
         #[cfg(test)]
         self.closed
             .lock()
@@ -1605,6 +1661,7 @@ impl Loader {
                     std::mem::forget(entry.base);
                 }
                 tracing::info!(target: "graphersal_server", "base '{base}' left the pool");
+                self.forget_memory(&format!("base:{base}"));
             }
         }
     }

@@ -486,11 +486,13 @@ impl Admin {
             .unwrap_or_default()
     }
 
-    /// The memory of the loaded databases (empty offline: nothing is loaded).
-    pub(crate) fn loaded_memory(&self) -> crate::loader::LoadedMemory {
+    /// The memory figures of the loaded databases without the embedding models
+    /// ([`crate::loader::Loader::database_memory`]): every loaded database (`only` `None`) or
+    /// the one `only` (and its base); empty offline: nothing is loaded.
+    pub(crate) fn loaded_memory(&self, only: Option<&str>) -> crate::loader::LoadedMemory {
         self.loader
             .as_ref()
-            .map(|loader| loader.memory())
+            .map(|loader| loader.database_memory(only))
             .unwrap_or_default()
     }
 
