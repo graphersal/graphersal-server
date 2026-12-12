@@ -20,14 +20,21 @@
 //!   it is loaded again (whether or not `auto_load` is on: the server serves again what it
 //!   served before the kill) and the open itself is the recovery (the last snapshot plus the
 //!   WAL replayed, an interrupted last write cut: the engine's [`OpenReport`]). Its state is
-//!   `loaded` and it answers reads and writes from then on. The engine's FULL
-//!   [`Store::verify`](graphersal::persist::Store::verify) (every file of the Store) runs
-//!   afterwards, in the BACKGROUND, concurrently with serving:
+//!   `loaded` and it answers reads and writes from then on. The engine's verify of the Store
+//!   runs afterwards, in the BACKGROUND, concurrently with serving. It is INCREMENTAL
+//!   ([`Store::verify_with`](graphersal::persist::Store::verify_with) with
+//!   `VerifyOptions::with_incremental`): what an earlier verify of the Store read whole and
+//!   what is unchanged since (the Store's `VERIFIED` record, written by every verify of an open
+//!   writable Store, an admin's full `db verify` too) is not read again; everything new or
+//!   changed is, and so is the newest WAL segment. Without such a record it reads every file.
+//!   The result shows `incremental`, `files_checked` and `files_skipped` ([`VerifyFacts`]). An
+//!   admin's `db verify` stays a FULL verify, the deep check that also finds damage inside a
+//!   file an earlier verify read:
 //!   - the check of a database goes `checking` (its Store is opening) -> `verifying` (served;
 //!     its open report is published as [`RecoveryFacts`] already) -> its result ([`CheckOutcome`],
 //!     [`VerifyFacts`]); [`RECOVERY_FILE`] (`recovery.json`, [`UncleanShutdown`]) shows each
 //!     step (`outcome: "verifying"`);
-//!   - at most [`VERIFY_WORKERS`] verifies run at once, on threads of their own
+//!   - at most `VERIFY_WORKERS` verifies run at once, on threads of their own
 //!     (`graphersal-server-recovery-N`, never the session thread of a database; the verify
 //!     takes no lock the queries need: it reads the files under the engine's shared pin). A
 //!     database whose Store is still opening does not hold a worker;
@@ -45,25 +52,31 @@
 //!   - **one verify per database at a time**: an admin's `db verify` of a database the check is
 //!     verifying is refused as busy ([`crate::ops::Admin::verify`]), a check waits for an
 //!     admin's verify of the database to end first;
-//!   - **a stop** ([`crate::Loader::shutdown`] calls [`Recovery::stop`]) does not wait for a
-//!     verify. The engine's verify cannot be interrupted: the check does not hold the
-//!     database's context (the Store closes cleanly at once), the verify's result is
-//!     discarded (nothing is written to `recovery.json`, `verify.json` or the state after the
-//!     stop) and the unfinished checks are recorded as `cancelled`. **A database whose verify
-//!     did not finish stays in `server.open`** (the Store closed cleanly, but no verify of it
-//!     ended), marked in the file's `interrupted` list ([`OpenFile::interrupted`]; the loader
-//!     keeps it like a database whose close failed, and `Loader::end_open_record` removes
-//!     `server.open` at the end of the stop only when no database is marked). The next start
-//!     treats it like any database of the open set after an unclean shutdown ([`detect`] ->
-//!     check: load, verify in the background, from the start), and says why: the check's
-//!     message names the stop ([`DatabaseCheck::message`]) and the start block's headline says
-//!     the last server was stopped, not killed ([`UncleanShutdown::headline`]; the mark of the
-//!     report is in memory only, no field of `recovery.json` or the API changed). It leaves the
-//!     set when a verify of it ends (the background check of the next server, which is stopped
-//!     and marks it again while it does not end). A verify that ended before the stop leaves
-//!     the set as always; a stop with no pending verify removes `server.open` as always. An
-//!     unload of a database during its verify discards the result the same way and does not
-//!     keep the database in the set (the admin unloaded it on purpose).
+//!   - **a stop** ([`crate::Loader::shutdown`] calls `Recovery::stop`) CANCELS the verifies
+//!     under way: each check runs under a cancel token of its own
+//!     (`Loader::register_background_verify`), the engine stops at its next file or
+//!     chunk with `StoreFailure::Cancelled` (no damage reported, nothing changed but its record
+//!     of verified files), and the stop joins the check threads before the Stores close. The
+//!     check does not hold the database's context; nothing is written to `recovery.json`,
+//!     `verify.json` or the state after the stop, and the unfinished checks are recorded as
+//!     `cancelled`. **A database whose verify did not finish stays in `server.open`** (the
+//!     Store closed cleanly, but no verify of it ended), marked in the file's `interrupted`
+//!     list ([`OpenFile::interrupted`]; the loader keeps it like a database whose close failed,
+//!     and `Loader::end_open_record` removes `server.open` at the end of the stop only when no
+//!     database is marked). The next start treats it like any database of the open set after
+//!     an unclean shutdown ([`detect`] -> check: load, verify in the background, from the
+//!     start), and says why: the check's message names it ([`DatabaseCheck::message`]) and the
+//!     start block's headline says the last server was stopped, not killed
+//!     ([`UncleanShutdown::headline`]; the mark of the report is in memory only, no field of
+//!     `recovery.json` or the API changed). It leaves the set when a verify of it ends (any
+//!     verify read to the end: the background check of the next server, or an admin's `db
+//!     verify`). A verify that ended before the stop leaves the set as always; a stop with no
+//!     pending verify removes `server.open` as always;
+//!   - **an unload** of a database during its background verify cancels the verify the same
+//!     way (the unload waits for it to end, which is at once, then closes the Store): the check
+//!     is `cancelled` (its message says the unload), and the database is marked in
+//!     `server.open` like a stop's: a database not verified to the end is checked again from
+//!     the start at the next start, even when the server then stops cleanly.
 //!
 //!   When `server.open` is missing (a stale `server.run` of a server older than this version),
 //!   the open set is unknown: the check covers the `auto_load` databases only
@@ -565,6 +578,20 @@ pub struct VerifyFacts {
     /// The embedding models whose blobs are missing (repositories, sorted).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub models_missing: Vec<String>,
+    /// Whether the verify skipped what an earlier verify of the Store read whole: an
+    /// incremental verify (the check after an unclean shutdown) that found the Store's record
+    /// of verified files. `false` for a full verify (an admin's) and for an incremental one
+    /// without such a record. Older reports have none (`false`).
+    #[serde(default)]
+    pub incremental: bool,
+    /// The files (snapshots, WAL segments, attic entries, blobs) the verify read whole. Older
+    /// reports have none (`0`).
+    #[serde(default)]
+    pub files_checked: usize,
+    /// The files an incremental verify did not read again (unchanged since an earlier verify
+    /// read them whole); always `0` for a full verify.
+    #[serde(default)]
+    pub files_skipped: usize,
 }
 
 impl VerifyFacts {
@@ -603,6 +630,22 @@ impl VerifyFacts {
             }
             .to_string(),
             models_missing: Vec::new(),
+            incremental: report.incremental,
+            files_checked: report.files_checked,
+            files_skipped: report.files_skipped,
+        }
+    }
+
+    /// What the verify read, in words: `12 file(s) read` or `3 file(s) read, 9 skipped
+    /// (incremental)`.
+    pub fn files_text(&self) -> String {
+        if self.incremental {
+            format!(
+                "{} file(s) read, {} skipped (incremental: unchanged since an earlier verify)",
+                self.files_checked, self.files_skipped
+            )
+        } else {
+            format!("{} file(s) read", self.files_checked)
         }
     }
 
@@ -708,8 +751,12 @@ impl VerifyFacts {
         }
         if self.ok {
             format!(
-                "verify ok ({} snapshot(s), {} WAL record(s), commits {}..{})",
-                self.snapshots_checked, self.records_checked, self.first_commit, self.last_commit
+                "verify ok ({} snapshot(s), {} WAL record(s), commits {}..{}; {})",
+                self.snapshots_checked,
+                self.records_checked,
+                self.first_commit,
+                self.last_commit,
+                self.files_text()
             )
         } else {
             format!(
@@ -758,6 +805,15 @@ pub struct LastVerify {
     /// Why the verify failed (verdict `failed`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// [`VerifyFacts::incremental`] (older files: `false`).
+    #[serde(default)]
+    pub incremental: bool,
+    /// [`VerifyFacts::files_checked`] (older files: `0`).
+    #[serde(default)]
+    pub files_checked: usize,
+    /// [`VerifyFacts::files_skipped`] (older files: `0`).
+    #[serde(default)]
+    pub files_skipped: usize,
 }
 
 impl LastVerify {
@@ -777,6 +833,9 @@ impl LastVerify {
                 .collect(),
             models_missing: facts.models_missing.clone(),
             error: None,
+            incremental: facts.incremental,
+            files_checked: facts.files_checked,
+            files_skipped: facts.files_skipped,
         }
     }
 
@@ -791,6 +850,9 @@ impl LastVerify {
             problems: Vec::new(),
             models_missing: Vec::new(),
             error: Some(error.to_string()),
+            incremental: false,
+            files_checked: 0,
+            files_skipped: 0,
         }
     }
 
@@ -840,6 +902,11 @@ impl LastVerify {
     pub fn headline(&self) -> String {
         let when = crate::database::utc_text(self.at_ms / 1000);
         match self.verdict.as_str() {
+            VERDICT_OK if self.incremental => format!(
+                "Last verify {when}: no problem found (incremental: {} file(s) read, {} \
+                 unchanged skipped)",
+                self.files_checked, self.files_skipped
+            ),
             VERDICT_OK => format!("Last verify {when}: no problem found"),
             VERDICT_NEEDS_MODEL => format!(
                 "Last verify {when}: the graph data is intact; the embedding model(s) {} \
@@ -937,8 +1004,8 @@ impl UncleanShutdown {
         if !self.interrupted.is_empty() && !self.run_file_left {
             return format!(
                 "the last server{} was stopped before the background verify of {} ended (it \
-                 stopped cleanly, it was not killed; the stop does not wait for a verify); \
-                 each is checked again from the start",
+                 stopped cleanly, it was not killed; the stop, or an unload of the database, \
+                 cancelled the verify); each is checked again from the start",
                 self.previous_pid
                     .map(|pid| format!(" (pid {pid})"))
                     .unwrap_or_default(),
@@ -987,6 +1054,8 @@ pub fn read_report(dir: &ServerDir) -> Option<UncleanShutdown> {
 pub(crate) struct Recovery {
     dir: ServerDir,
     held: Mutex<Held>,
+    /// The check threads ([`start_check`]), joined at the stop ([`Recovery::join_workers`]).
+    workers: Mutex<Vec<std::thread::JoinHandle<()>>>,
 }
 
 /// What [`Recovery`] keeps behind its lock.
@@ -1006,6 +1075,18 @@ impl Recovery {
                 report: read_report(dir),
                 stopped: false,
             }),
+            workers: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Joins the check threads (the stop, after [`Recovery::stop`] and the cancel of their
+    /// verifies: they end promptly). A thread that panicked is logged.
+    pub(crate) fn join_workers(&self) {
+        let workers = std::mem::take(&mut *self.workers.lock().unwrap_or_else(|p| p.into_inner()));
+        for worker in workers {
+            if worker.join().is_err() {
+                tracing::error!(target: "graphersal_server", "a check thread panicked (a bug)");
+            }
         }
     }
 
@@ -1077,10 +1158,10 @@ impl Recovery {
         }
     }
 
-    /// The server stops: the checks that have not ended are `cancelled` (a verify under way
-    /// cannot be interrupted, its result is discarded), the report is done, and nothing is
-    /// written to `recovery.json` afterwards (a check thread that outlives the stop must not
-    /// overwrite the file of the next server). Answers the databases whose check was cancelled:
+    /// The server stops: the checks that have not ended are `cancelled` (a verify under way is
+    /// cancelled by [`crate::Loader::shutdown`], which joins the check threads), the report is
+    /// done, and nothing is written to `recovery.json` afterwards (the next server's file is
+    /// never overwritten). Answers the databases whose check was cancelled:
     /// their verify did not finish, so they stay in `server.open` and are checked again at the
     /// next start ([`crate::Loader::shutdown`]).
     pub(crate) fn stop(&self) -> Vec<String> {
@@ -1103,9 +1184,10 @@ impl Recovery {
             ) {
                 check.outcome = CheckOutcome::Cancelled;
                 check.message = Some(format!(
-                    "the server stopped before the verify ended (the Store closed cleanly); the \
-                     database stays in server.open and is checked again from the start at the \
-                     next start; to verify it now: graphersal-server db verify {}",
+                    "the server stopped before the verify ended (the verify was cancelled, the \
+                     Store closed cleanly); the database stays in server.open and is checked \
+                     again from the start at the next start; to verify it now: \
+                     graphersal-server db verify {}",
                     check.name
                 ));
                 cancelled.push(check.name.clone());
@@ -1242,11 +1324,18 @@ pub(crate) fn start_check(
                     );
                 }
             });
-        if let Err(err) = spawned {
-            tracing::warn!(target: "graphersal_server", "unclean shutdown: cannot start a check thread: {err}");
-            // The workers that did start take over its share; with none, nothing checks.
-            if live.fetch_sub(1, Ordering::SeqCst) == 1 {
-                recovery.finish();
+        match spawned {
+            Ok(handle) => recovery
+                .workers
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .push(handle),
+            Err(err) => {
+                tracing::warn!(target: "graphersal_server", "unclean shutdown: cannot start a check thread: {err}");
+                // The workers that did start take over its share; with none, nothing checks.
+                if live.fetch_sub(1, Ordering::SeqCst) == 1 {
+                    recovery.finish();
+                }
             }
         }
     }
@@ -1393,7 +1482,8 @@ fn check_one(
 
 /// Why a database is checked although the last server stopped cleanly (module docs).
 const INTERRUPTED_NOTE: &str = "the last server was stopped before its verify of this database \
-    ended (its Store closed cleanly); checked again from the start";
+    ended (the stop, or an unload of the database, cancelled the verify; its Store closed \
+    cleanly); checked again from the start";
 
 /// `check` with `note` (when there is one) at the start of its message, once.
 fn with_note(mut check: DatabaseCheck, note: Option<&str>) -> DatabaseCheck {

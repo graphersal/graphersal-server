@@ -66,12 +66,13 @@ export function unsetText(key) {
   if (key.startsWith('sessions.')) return 'no limit';
   if (key === 'limits.memory_limit') return "auto (the engine's default)";
   if (key === 'limits.memory_headroom') return 'a tenth of the cgroup limit';
+  if (key === 'limits.query_cache_capacity') return "256 (the engine's default)";
   if (key === 'jobs.backup_root') return 'backups/jobs';
   return 'not set';
 }
 
 /** Short words for an unset key where `unsetText` is too long for an edit field's placeholder. */
-const SHORT_UNSET = Object.freeze({ 'limits.memory_limit': 'auto', 'limits.memory_headroom': 'a tenth' });
+const SHORT_UNSET = Object.freeze({ 'limits.memory_limit': 'auto', 'limits.memory_headroom': 'a tenth', 'limits.query_cache_capacity': '256' });
 
 /**
  * The placeholder of a row's edit field: the file's value, else what not set means, in short

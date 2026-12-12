@@ -189,3 +189,48 @@ fn the_settings_of_a_database_do_not_measure_the_other_loaded_ones() {
     writer.join().unwrap();
     loader.shutdown().unwrap();
 }
+
+/// The server's memory report (`GET /api/v1/admin/server`, [`Loader::memory`]) reads the loaded
+/// embedding models from the engine's process-wide cache: it neither walks nor waits for the
+/// graph of a loaded database a writer holds (the figure of that database is its last one).
+#[test]
+fn the_server_memory_report_never_waits_for_a_database_a_writer_holds() {
+    let temp = TempDir::new("server-memory-held");
+    let dir = server(&temp);
+    // `aaa` sorts first: the old report read the models through the first loaded graph, whose
+    // process components asked every OTHER open Store (`bbb`) for its live graph.
+    store_db(&dir, "aaa", GraphSource::tinkerpop_modern().into_inner());
+    store_db(&dir, "bbb", GraphSource::large_110k().into_inner());
+    let loader = loader_of(&dir);
+    for name in ["aaa", "bbb"] {
+        loader.load(name).unwrap();
+        assert_eq!(loader.wait(name, WAIT).unwrap(), DbState::Loaded);
+    }
+    let (_, held) = loader.open_store_of("bbb").expect("loaded");
+    let crate::loader::OpenStoreRef::Plain(store) = held else {
+        panic!("a plain database");
+    };
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel::<()>();
+    let writer = std::thread::spawn(move || {
+        let _write = store.graph().write();
+        ready_tx.send(()).unwrap();
+        release_rx.recv().ok();
+    });
+    ready_rx.recv().unwrap();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let reader = loader.clone();
+    let measuring = std::thread::spawn(move || {
+        let started = Instant::now();
+        let memory = reader.memory();
+        done_tx.send((memory, started.elapsed())).ok();
+    });
+    let answer = done_rx.recv_timeout(Duration::from_secs(30));
+    release_tx.send(()).unwrap();
+    writer.join().unwrap();
+    measuring.join().unwrap();
+    let (memory, took) = answer.expect("the report answers while `bbb` is held by a writer");
+    assert!(took < Duration::from_secs(5), "{took:?}");
+    assert!(memory.databases.contains_key("aaa"), "{memory:?}");
+    loader.shutdown().unwrap();
+}

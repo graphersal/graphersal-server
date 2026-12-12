@@ -674,3 +674,265 @@ fn at_most_the_worker_bound_verifies_run_at_once() {
     );
     loader.shutdown().unwrap();
 }
+
+// ---- the background check is incremental and cancellable (engine 0.12 verify) ----
+
+#[test]
+fn a_stop_cancels_a_background_verify_joins_its_thread_and_the_next_start_checks_it_again() {
+    let temp = TempDir::new("damage-stop-cancel");
+    let dir = server(&temp);
+    plain_db(&dir, "acme");
+    let loader = loader_of(&dir);
+    loader.set_open_record(Arc::new(OpenRecord::new(dir.clone(), 1)));
+    let recovery = Arc::new(Recovery::open(&dir));
+    loader.set_recovery(recovery.clone());
+    // The latch is never released: only the cancel of the verify's token lets it go on.
+    let _gate = loader.hold_verifies();
+    start_check(
+        &loader,
+        &recovery,
+        &previous_with(&["acme"]),
+        vec!["acme".to_string()],
+        Admin::online(loader.clone()),
+    );
+    assert!(_gate.wait_for(1, Duration::from_secs(60)));
+    let begun = std::time::Instant::now();
+    loader.shutdown().unwrap();
+    assert!(
+        begun.elapsed() < Duration::from_secs(5),
+        "the stop took {:?}",
+        begun.elapsed()
+    );
+    // The check thread was joined: its right to verify is free, nothing was kept.
+    assert!(
+        loader.begin_verify("acme").is_ok(),
+        "no verify of acme is running any more"
+    );
+    assert!(!dir.databases().join("acme").join("verify.json").exists());
+    let file = read_report(&dir).unwrap();
+    assert_eq!(file.databases[0].outcome, CheckOutcome::Cancelled);
+    // Marked in server.open: the clean stop keeps the file.
+    loader.end_open_record(&dir).unwrap();
+    assert_eq!(
+        open_set(&dir),
+        Some((vec!["acme".to_string()], vec!["acme".to_string()]))
+    );
+    drop(loader);
+
+    // The next start checks it again and ends with a clean stop.
+    let previous = crate::recovery::detect(&dir).expect("server.open is left");
+    let loader = loader_of(&dir);
+    loader.set_open_record(Arc::new(OpenRecord::new(dir.clone(), 2)));
+    let recovery = Arc::new(Recovery::open(&dir));
+    loader.set_recovery(recovery.clone());
+    let names = crate::recovery::names_to_check(&previous, &loader);
+    assert_eq!(names, ["acme"]);
+    start_check(
+        &loader,
+        &recovery,
+        &previous,
+        names,
+        Admin::online(loader.clone()),
+    );
+    let report = report_done(&recovery);
+    assert_eq!(report.databases[0].outcome, CheckOutcome::Ok, "{report:?}");
+    loader.shutdown().unwrap();
+    loader.end_open_record(&dir).unwrap();
+    assert_eq!(open_set(&dir), None);
+}
+
+#[test]
+fn an_unload_cancels_a_background_verify_and_keeps_the_database_marked_for_the_next_start() {
+    let temp = TempDir::new("damage-unload-cancel");
+    let dir = server(&temp);
+    plain_db(&dir, "acme");
+    let loader = loader_of(&dir);
+    loader.set_open_record(Arc::new(OpenRecord::new(dir.clone(), 1)));
+    let recovery = Arc::new(Recovery::open(&dir));
+    loader.set_recovery(recovery.clone());
+    let _gate = loader.hold_verifies();
+    start_check(
+        &loader,
+        &recovery,
+        &previous_with(&["acme"]),
+        vec!["acme".to_string()],
+        Admin::online(loader.clone()),
+    );
+    assert!(_gate.wait_for(1, Duration::from_secs(60)));
+    // The unload cancels the verify (the latch is never released) and waits for it to end.
+    let begun = std::time::Instant::now();
+    assert!(loader.unload("acme").unwrap());
+    assert!(
+        begun.elapsed() < Duration::from_secs(5),
+        "the unload took {:?}",
+        begun.elapsed()
+    );
+    let report = report_done(&recovery);
+    let check = &report.databases[0];
+    assert_eq!(check.outcome, CheckOutcome::Cancelled, "{check:?}");
+    assert!(
+        check
+            .message
+            .as_deref()
+            .unwrap_or_default()
+            .contains("unloaded before its verify ended"),
+        "{check:?}"
+    );
+    assert!(
+        !dir.databases().join("acme").join("verify.json").exists(),
+        "a cancelled verify keeps no result"
+    );
+    // Unloaded, yet still in the open set, marked; a clean stop keeps server.open.
+    assert_eq!(
+        open_set(&dir),
+        Some((vec!["acme".to_string()], vec!["acme".to_string()]))
+    );
+    loader.shutdown().unwrap();
+    loader.end_open_record(&dir).unwrap();
+    assert_eq!(
+        open_set(&dir),
+        Some((vec!["acme".to_string()], vec!["acme".to_string()]))
+    );
+    drop(loader);
+
+    // The next start finds it and checks it again from the start.
+    let previous = crate::recovery::detect(&dir).expect("server.open is left");
+    assert_eq!(previous.interrupted, ["acme"]);
+    let loader = loader_of(&dir);
+    loader.set_open_record(Arc::new(OpenRecord::new(dir.clone(), 2)));
+    let recovery = Arc::new(Recovery::open(&dir));
+    loader.set_recovery(recovery.clone());
+    let names = crate::recovery::names_to_check(&previous, &loader);
+    start_check(
+        &loader,
+        &recovery,
+        &previous,
+        names,
+        Admin::online(loader.clone()),
+    );
+    let report = report_done(&recovery);
+    assert_eq!(report.databases[0].outcome, CheckOutcome::Ok, "{report:?}");
+    loader.shutdown().unwrap();
+    loader.end_open_record(&dir).unwrap();
+    assert_eq!(
+        open_set(&dir),
+        None,
+        "verified to the end: the mark is gone"
+    );
+}
+
+#[test]
+fn a_verify_that_ends_drops_the_mark_of_an_unload_and_a_reload_keeps_it() {
+    let temp = TempDir::new("damage-unload-mark");
+    let dir = server(&temp);
+    plain_db(&dir, "acme");
+    let loader = loader_of(&dir);
+    loader.set_open_record(Arc::new(OpenRecord::new(dir.clone(), 1)));
+    let recovery = Arc::new(Recovery::open(&dir));
+    loader.set_recovery(recovery.clone());
+    let gate = loader.hold_verifies();
+    start_check(
+        &loader,
+        &recovery,
+        &previous_with(&["acme"]),
+        vec!["acme".to_string()],
+        Admin::online(loader.clone()),
+    );
+    assert!(gate.wait_for(1, Duration::from_secs(60)));
+    assert!(loader.unload("acme").unwrap());
+    report_done(&recovery);
+    // Loaded again: a load is no verify, the mark stays.
+    assert_eq!(load(&loader, "acme"), DbState::Loaded);
+    assert_eq!(
+        open_set(&dir),
+        Some((vec!["acme".to_string()], vec!["acme".to_string()]))
+    );
+    // An admin's verify reads it to the end: the mark is gone, a clean stop leaves nothing.
+    gate.release();
+    assert!(
+        Admin::online(loader.clone())
+            .verify("acme")
+            .unwrap()
+            .facts
+            .ok
+    );
+    assert_eq!(open_set(&dir), Some((vec!["acme".to_string()], vec![])));
+    loader.shutdown().unwrap();
+    loader.end_open_record(&dir).unwrap();
+    assert_eq!(open_set(&dir), None);
+}
+
+#[test]
+fn the_background_check_is_incremental_and_an_admin_verify_stays_full() {
+    let temp = TempDir::new("damage-incremental");
+    let dir = server(&temp);
+    plain_db(&dir, "acme");
+    // First start after a kill: no record of verified files yet, so the incremental check
+    // reads everything and records it (an open writable Store).
+    let loader = loader_of(&dir);
+    let recovery = Arc::new(Recovery::open(&dir));
+    loader.set_recovery(recovery.clone());
+    start_check(
+        &loader,
+        &recovery,
+        &previous_with(&["acme"]),
+        vec!["acme".to_string()],
+        Admin::online(loader.clone()),
+    );
+    let report = report_done(&recovery);
+    let first = report.databases[0].verify.clone().expect("verified");
+    assert_eq!(report.databases[0].outcome, CheckOutcome::Ok, "{report:?}");
+    assert!(first.files_checked >= 1, "{first:?}");
+    assert_eq!(first.files_skipped, 0, "{first:?}");
+    loader.shutdown().unwrap();
+    drop(loader);
+
+    // Second start: the check skips what the first one read and is unchanged.
+    let loader = loader_of(&dir);
+    let recovery = Arc::new(Recovery::open(&dir));
+    loader.set_recovery(recovery.clone());
+    start_check(
+        &loader,
+        &recovery,
+        &previous_with(&["acme"]),
+        vec!["acme".to_string()],
+        Admin::online(loader.clone()),
+    );
+    let report = report_done(&recovery);
+    let check = &report.databases[0];
+    assert_eq!(check.outcome, CheckOutcome::Ok, "{check:?}");
+    let second = check.verify.clone().expect("verified");
+    assert!(second.incremental, "{second:?}");
+    assert!(second.files_skipped >= 1, "{second:?}");
+    // In recovery.json (camelCase on disk) and the last verify (verify.json).
+    let file: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.recovery_path()).unwrap()).unwrap();
+    assert_eq!(file["databases"][0]["verify"]["incremental"], true);
+    assert!(
+        file["databases"][0]["verify"]["filesSkipped"]
+            .as_u64()
+            .unwrap()
+            >= 1
+    );
+    let last = crate::recovery::LastVerify::read(&dir.databases().join("acme")).unwrap();
+    assert!(last.incremental && last.files_skipped >= 1, "{last:?}");
+    assert!(
+        last.headline().contains("incremental"),
+        "{}",
+        last.headline()
+    );
+    // An admin's verify stays the full deep check: every file read, nothing skipped.
+    let full = Admin::online(loader.clone()).verify("acme").unwrap().facts;
+    assert!(!full.incremental, "{full:?}");
+    assert_eq!(full.files_skipped, 0, "{full:?}");
+    assert!(
+        full.files_checked >= second.files_checked + second.files_skipped,
+        "{full:?}"
+    );
+    let answer =
+        crate::admin_api::verify_json(&Admin::online(loader.clone()).verify("acme").unwrap());
+    assert_eq!(answer["incremental"], false, "{answer}");
+    assert!(answer["files_checked"].as_u64().unwrap() >= 1, "{answer}");
+    assert_eq!(answer["files_skipped"], 0, "{answer}");
+    loader.shutdown().unwrap();
+}

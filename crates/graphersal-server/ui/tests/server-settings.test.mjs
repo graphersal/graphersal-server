@@ -267,3 +267,10 @@ test('running line: a pending key, a --listen from the command line (not pending
   assert.match(view, /:placeholder="placeholderText\(r\)"/);
   assert.match(view, /v-if="runningNote\(r\)"/);
 });
+
+test('the query cache capacity: unset is the engine default 256, a short placeholder', () => {
+  assert.ok(RUST_KEYS.includes('limits.query_cache_capacity'));
+  assert.equal(unsetText('limits.query_cache_capacity'), "256 (the engine's default)");
+  assert.equal(placeholderText({ key: 'limits.query_cache_capacity', set: false, value: null, defaultText: 'not set' }), '256');
+  assert.equal(placeholderText({ key: 'limits.query_cache_capacity', set: true, value: 0 }), '0');
+});

@@ -6422,6 +6422,18 @@
           "blobs_checked": {
             "type": "integer"
           },
+          "incremental": {
+            "type": "boolean",
+            "description": "Whether the verify skipped files an earlier verify of the Store read whole and that are unchanged (the incremental check after an unclean shutdown); false for a full verify (an admin's verify)."
+          },
+          "files_checked": {
+            "type": "integer",
+            "description": "The files (snapshots, WAL segments, attic entries, blobs) the verify read whole."
+          },
+          "files_skipped": {
+            "type": "integer",
+            "description": "The files an incremental verify did not read again; 0 for a full verify."
+          },
           "verdict": {
             "type": "string"
           },
@@ -6535,6 +6547,13 @@
           "readers": {
             "type": "integer",
             "description": "The reader threads every loaded database gets for its client calls that only read (`[limits] readers` resolved, or `serve --readers`; 0: every call on the database's one session thread)."
+          },
+          "query_cache_capacity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The query texts each thread keeps compiled, per cache (the compiled scripts and the prepared GQL queries), as the engine applies it now: `[limits] query_cache_capacity`, else the engine's default 256; 0: the caches are off."
           },
           "directory_format": {
             "type": "object",
@@ -7184,6 +7203,18 @@
               },
               "blobs_checked": {
                 "type": "integer"
+              },
+              "incremental": {
+                "type": "boolean",
+                "description": "Whether the verify skipped files an earlier verify of the Store read whole and that are unchanged (the incremental check after an unclean shutdown); false for a full verify (an admin's verify)."
+              },
+              "files_checked": {
+                "type": "integer",
+                "description": "The files (snapshots, WAL segments, attic entries, blobs) the verify read whole."
+              },
+              "files_skipped": {
+                "type": "integer",
+                "description": "The files an incremental verify did not read again; 0 for a full verify."
               },
               "how": {
                 "enum": [

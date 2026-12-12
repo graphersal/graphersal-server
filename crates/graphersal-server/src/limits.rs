@@ -36,6 +36,14 @@
 //! key of `server.toml`'s `[limits]` only, set once at start
 //! ([`graphersal::exec::set_memory_limit`]); `database.toml` refuses it.
 //!
+//! `[limits] query_cache_capacity` is the number of query texts each thread keeps compiled,
+//! per cache (the engine's compiled scripts and prepared GQL queries, least recently used
+//! evicted first; [`graphersal::exec::set_query_cache_capacity`]): one setting of the whole
+//! process, like the memory ceiling (the caches are per thread, not per database), so a key of
+//! `server.toml` only. `0` turns the caches off, at most [`MAX_QUERY_CACHE_CAPACITY`]; unset is
+//! the engine's default [`DEFAULT_QUERY_CACHE_CAPACITY`]. Set at start when set, and at once
+//! when changed through the admin API (`apply_query_cache_live`).
+//!
 //! `[limits] readers` ([`Readers`]) is the number of reader threads of every loaded database:
 //! the client calls that only read (`POST /db/<name>/api/v1/gql` whose plan writes nothing, a
 //! saved query written in GQL that reads only) run on them beside the database's one session
@@ -318,6 +326,34 @@ pub(crate) fn apply_memory_live(
     set_memory_limit(limit.unwrap_or(MemoryLimit::Auto))
         .map_err(|err| format!("limits.memory_limit: {err}"))?;
     set_memory_headroom(headroom).map_err(|err| format!("limits.memory_headroom: {err}"))
+}
+
+/// The engine's default of `[limits] query_cache_capacity` (entries per thread and cache).
+pub const DEFAULT_QUERY_CACHE_CAPACITY: usize = 256;
+
+/// The largest `[limits] query_cache_capacity` the engine accepts.
+pub const MAX_QUERY_CACHE_CAPACITY: usize = 1 << 20;
+
+/// Sets the query-text cache capacity from `server.toml`'s `[limits] query_cache_capacity` at
+/// start: only when it is set (unset keeps the engine's default). `Err` carries the reason.
+pub(crate) fn apply_query_cache_capacity(entries: Option<usize>) -> Result<(), String> {
+    match entries {
+        Some(entries) => apply_query_cache_live(Some(entries)),
+        None => Ok(()),
+    }
+}
+
+/// Sets the query-text cache capacity of a running server after a settings change (the
+/// engine's setter applies at once: each thread at its next cache miss): `entries` (`None`:
+/// the default, [`DEFAULT_QUERY_CACHE_CAPACITY`]). `Err` carries the reason.
+pub(crate) fn apply_query_cache_live(entries: Option<usize>) -> Result<(), String> {
+    graphersal::exec::set_query_cache_capacity(entries.unwrap_or(DEFAULT_QUERY_CACHE_CAPACITY))
+        .map_err(|err| format!("limits.query_cache_capacity: {err}"))
+}
+
+/// The query-text cache capacity in effect (the engine's), `None` when it cannot be read.
+pub(crate) fn query_cache_in_effect() -> Option<usize> {
+    graphersal::exec::query_cache_capacity().ok()
 }
 
 /// The most reader threads `"auto"` gives a database ([`Readers::Auto`]).

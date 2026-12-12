@@ -359,23 +359,32 @@ Stores open. Nothing has to be repaired by hand first:
    server serves again what it served before). **A database is served as soon as its Store has
    opened**: the open is the recovery (the last snapshot, the WAL replayed, an interrupted last
    write cut), its report is kept, and the database answers reads and writes from then on. The
-   full verify (`Store::verify`: every checksum, snapshot and WAL record, which takes long on a
-   big database) runs afterwards **in the background**, concurrently with serving, on at most two
-   threads at a time; it takes no lock the queries need. In `recovery.json`, `GET
+   verify (every checksum, snapshot and WAL record) runs afterwards **in the background**,
+   concurrently with serving, on at most two threads at a time; it takes no lock the queries
+   need. It is **incremental**: files an earlier verify of the Store read whole and that are
+   unchanged since (the Store's record of verified files, written by every verify of an open
+   database, also your own `db verify`) are not read again; new and changed files are, and so is
+   the newest WAL segment. The result says how much it read (`incremental`, `files_checked`,
+   `files_skipped`). Without such a record it reads every file, which takes long on a big
+   database. In `recovery.json`, `GET
    /api/v1/admin/recovery`, `status` and the Databases tab the database shows `verifying` (with
    what the open did already filled in) until the verify ends, then its result. Each result is
    logged (`unclean shutdown: database 'x' is ok: ...`), audited (`database 'x' checked: ok
    (...)`) and written to `recovery.json`. Without `server.open` (a crash of a server older than
    0.3.0) the open set is unknown and the `auto_load` databases are checked.
-   Stopping the server while verifies run does not wait for them: the Stores close cleanly at
-   once, a verify under way is abandoned, and its check is recorded as `cancelled`. A database
-   whose verify did not finish stays in `server.open` (marked `interrupted`; the Store itself
-   closed cleanly): the next start checks it again from the start, like after a kill, and says
-   why (its check shows that the last server was stopped before the verify ended, the start
-   block says it was stopped, not killed). It leaves `server.open` when a verify of it ends;
-   a stop with no verify pending removes `server.open` as always. You can also run `db verify
-   NAME` yourself when you want the full scrub now. A `db verify NAME` of a database the check
-   is verifying is refused (busy) until that verify ends.
+   Stopping the server while verifies run cancels them: a verify stops at its next file or
+   chunk, the stop waits for that (at once) and closes the Stores cleanly, and the check is
+   recorded as `cancelled`. Unloading a database while its verify runs cancels that verify the
+   same way. A database whose verify did not finish stays in `server.open` (marked
+   `interrupted`; the Store itself closed cleanly), also after an unload and a later clean
+   stop: the next start checks it again from the start, like after a kill, and says why (its
+   check shows that its verify did not end, the start block says the last server was stopped,
+   not killed). It leaves `server.open` when a verify of it ends (that check, or your own `db
+   verify NAME`); loading it again does not count. A stop with no verify pending removes
+   `server.open` as always. Run `db verify NAME` yourself when you want the deep scrub now: it
+   is always a FULL verify (every byte of every file; the incremental check after a crash does
+   not find damage inside a file an earlier verify read). A `db verify NAME` of a database the
+   check is verifying is refused (busy) until that verify ends.
 4. **Damage.** A Store the engine finds damaged at the open opens in maintenance mode and is
    served **read-only** in the state `maintenance` from the start. Damage the background
    verify finds in a database that is already being served, under the damage policy

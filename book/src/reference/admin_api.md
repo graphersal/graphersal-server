@@ -257,7 +257,7 @@ A `failed` database whose `database.toml` cannot be read has only `name`, `state
 | GET | `/api/v1/admin/recovery` | | `200 {"unclean_shutdown": report \| null}` (the last unclean shutdown, see Server) |
 | GET | `/api/v1/admin/config` | | `200` the server settings: every key of `server.toml` (see Server settings; `ETag`: the file's revision) |
 | PUT | `/api/v1/admin/config` | `{"set": {key: value \| null}}` | `200` the server settings + `"changed"`, `"applied"`, `"rewritten"` |
-| GET | `/api/v1/admin/server` | | `200 {"server", "version", "allocator", "libc", "pid", "address", "url", "directory", "started_at", "uptime_ms", "databases": {"total", "loaded": [name...], "loading": [name...], "maintenance": [name...]}, "aliases", "unclean_shutdown": report \| null, "restart_pending": [key...], "readers", "memory": {"process_bytes", "live_bytes", "databases_bytes", "models_bytes", "models": [{"model", "bytes", "exact"}...], "machine_total_bytes", "machine_available_bytes", "limit_bytes", "limit_source", "configured_limit", "headroom_bytes", "available_bytes", "free_bytes", "free_basis"}}` (see Server) |
+| GET | `/api/v1/admin/server` | | `200 {"server", "version", "allocator", "libc", "pid", "address", "url", "directory", "started_at", "uptime_ms", "databases": {"total", "loaded": [name...], "loading": [name...], "maintenance": [name...]}, "aliases", "unclean_shutdown": report \| null, "restart_pending": [key...], "readers", "query_cache_capacity", "memory": {"process_bytes", "live_bytes", "databases_bytes", "models_bytes", "models": [{"model", "bytes", "exact"}...], "machine_total_bytes", "machine_available_bytes", "limit_bytes", "limit_source", "configured_limit", "headroom_bytes", "available_bytes", "free_bytes", "free_basis"}}` (see Server) |
 | POST | `/api/v1/admin/shutdown` | | `202 {"stopping": true, "pid"}`, then the server stops (see Server) |
 | GET | `/api/v1/admin/server-backup?with_databases=1` | | `200` the server backup (a ZIP) as a download; the operator and admin users only (`everyone` `403`); see Server backup |
 
@@ -1022,7 +1022,10 @@ library `libc` (`musl`, `glibc`, `macos`, `windows` or `other`; [Allocator
 variants](../guide/docker.md#allocator-variants)), process id, the bound address and its URL, the server directory, the start time
 `started_at` (RFC 3339 UTC) and the uptime `uptime_ms` (milliseconds), the number of databases with the names of the
 loaded and loading ones, the number of aliases, the reader threads every loaded database gets
-(`readers`: `server.toml [limits] readers` resolved, or `serve --readers`; `0`: none), and the
+(`readers`: `server.toml [limits] readers` resolved, or `serve --readers`; `0`: none), the
+query texts each thread keeps compiled per cache as the engine applies it now
+(`query_cache_capacity`: `server.toml [limits] query_cache_capacity`, else the engine's default
+`256`; `0`: the caches are off; a settings change applies at once), and the
 memory summary `memory` (the web UI's
 Databases tab shows it above the table; `status` prints it). A figure the server cannot know is
 `null`, never `0`:
@@ -1051,10 +1054,10 @@ check ended) and `databases`, one check per database it had open:
 | Field | Meaning |
 |---|---|
 | `name` | the database |
-| `outcome` | `pending`, `checking` (its Store is opening), `verifying` (loaded and SERVED; its full verify runs in the background; `recovery` is already filled in), `ok`, `damaged` (served read-only in `maintenance`, or under the damage policy `continue` still writable with the problems), `failed` (it could not be loaded; its files were verified), `needs-model`, `missing` (deleted meanwhile), `cancelled` (the server stopped, or the database was unloaded, before its verify ended: `message` says so; verify it by hand) |
+| `outcome` | `pending`, `checking` (its Store is opening), `verifying` (loaded and SERVED; its incremental verify runs in the background; `recovery` is already filled in), `ok`, `damaged` (served read-only in `maintenance`, or under the damage policy `continue` still writable with the problems), `failed` (it could not be loaded; its files were verified), `needs-model`, `missing` (deleted meanwhile), `cancelled` (the server stopped, or the database was unloaded, before its verify ended: the verify was cancelled, `message` says which; the database stays in `server.open` and is checked again at the next start; verify it by hand to check it now) |
 | `state` | its state after the check |
 | `recovery` | what the open of its Store did (the engine's open report): `clean_close` (`false` after a kill), `commits_replayed` (WAL commits replayed onto the snapshot), `snapshot_commit_seq`, `commit_seq` (the position after the replay: the last commit acknowledged before the kill, or a commit in flight), `torn_tail` (an interrupted last WAL write that was cut off, in words, or `null`), `intent_completed`, `tmp_removed`, `graph_file_repaired`, `marks_rebuilt`, `refused_cut`, `warnings`, `maintenance` (opened in maintenance mode); `null` for a base (no Store opened) or a database that did not load |
-| `verify` | a verify result's facts (see Verify, repair and swap) |
+| `verify` | a verify result's facts (see Verify, repair and swap); this check's verify is incremental: `incremental` is `true` when it skipped files an earlier verify read (`files_skipped`) |
 | `damage` | the damage report (a database in maintenance) |
 | `message` | why it failed, or a note |
 | `checked_at` | when it was checked |
@@ -1099,17 +1102,22 @@ limit, the memory ceiling and headroom, the session lifetimes, the public scheme
 Round 3: what to do with a damaged Store ([Troubleshooting](../troubleshooting.md#a-server-was-killed-by-force)). All three are synchronous (the console waits up to 10
 minutes for an answer).
 
-`POST /api/v1/admin/databases/<name>/verify` scrubs the database's Store (the engine's
-`Store::verify`: every checksum of `GRAPH`, every snapshot fully decoded, every WAL record,
-commit continuity, lineage, models and blobs). A loaded plain or layer database: its open Store
+`POST /api/v1/admin/databases/<name>/verify` scrubs the database's Store with a FULL verify
+(the engine's `Store::verify_with` with the default options: every file read whole, every
+checksum of `GRAPH`, every snapshot fully decoded, every WAL record, commit continuity,
+lineage, models and blobs); an open database's verify records what it read, so the next
+incremental verify (the check after an unclean shutdown) can skip it. A loaded plain or layer database: its open Store
 (found damage under the damage policy `maintenance` freezes it: the state becomes
 `maintenance`); anything else (unloaded, failed, needs-model, a base, the console on a stopped
 server): its files without opening it (a layer's without its base). A verify result:
 `database`, `state` (afterwards), `ok` (no problem at all), `verdict`, `how` (`open store` \|
 `files`), `problems` (`[{"path", "offset", "reason", "kind", ...}]`, paths relative to the
 Store), `models_missing`, `notes`, `snapshots_checked`, `segments_checked`, `records_checked`,
-`first_commit`, `last_commit`, `models_checked`, `blobs_checked`, `damage` (in maintenance) and,
-when it is not ok, `help`. Audited (`database 'x' checked: ok|needs-model|damaged (...)`).
+`first_commit`, `last_commit`, `models_checked`, `blobs_checked`, `incremental` (`false` for
+this full verify; `true` in a check after an unclean shutdown that skipped files),
+`files_checked` (the snapshot, WAL, attic and blob files read whole), `files_skipped` (the
+unchanged files an incremental verify did not read again; `0` here), `damage` (in maintenance)
+and, when it is not ok, `help`. Audited (`database 'x' checked: ok|needs-model|damaged (...)`).
 `POST /api/v1/admin/verify` verifies every database (`"ok"`: all of them are; a verify that failed
 is `{"database", "ok": false, "error"}`). The web UI's Verify all calls the per-database route
 for one database after the other instead (its button shows `x/y`, Cancel stops before the next

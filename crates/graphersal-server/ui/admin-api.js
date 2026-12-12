@@ -680,6 +680,19 @@ export function modelRemedy(result) {
     : `Download ${which} (a Model2Vec directory) and import it on the Models tab (a model directory as .tar/.tar.gz, or a .gsnap carrying it), or graphersal-server models add SOURCE; the database is then ready to load.`;
 }
 
+/**
+ * What a verify read, in words: `12 files read`, or `3 files read, 9 unchanged skipped
+ * (incremental)` for the incremental check after an unclean shutdown; '' for an answer without
+ * the counts (an older server).
+ */
+export function verifyFilesText(result) {
+  if (!result || typeof result !== 'object' || typeof result.files_checked !== 'number') return '';
+  const read = `${counted(result.files_checked, 'file')} read`;
+  if (result.incremental !== true) return read;
+  const skipped = typeof result.files_skipped === 'number' ? result.files_skipped : 0;
+  return `${read}, ${skipped} unchanged skipped (incremental)`;
+}
+
 /** One verify result in words (a notice). */
 export function verifyText(result) {
   if (!result || typeof result !== 'object') return 'The verify answered nothing.';
@@ -687,7 +700,8 @@ export function verifyText(result) {
   if (typeof result.error === 'string') return `"${name}": the verify failed: ${result.error}`;
   const problems = Array.isArray(result.problems) ? result.problems : [];
   const n = (k) => (typeof result[k] === 'number' ? result[k] : 0);
-  const checked = `${counted(n('snapshots_checked'), 'snapshot')}, ${counted(n('records_checked'), 'journal record')}`;
+  const files = verifyFilesText(result);
+  const checked = `${counted(n('snapshots_checked'), 'snapshot')}, ${counted(n('records_checked'), 'journal record')}${files ? `; ${files}` : ''}`;
   const verdict = verifyVerdict(result);
   if (verdict === 'ok') return `"${name}" verifies: no problem found (${checked}).`;
   if (result.ok === true) return `"${name}" is in maintenance (read-only): its Store opened with damage.`;
@@ -829,7 +843,11 @@ export function uncleanRows(report) {
         if (rec.torn_tail) parts.push(`torn tail cut (${rec.torn_tail})`);
       }
       const v = d.verify && typeof d.verify === 'object' ? d.verify : null;
-      if (v) parts.push(v.ok ? 'verify ok' : `verify found ${counted(Array.isArray(v.problems) ? v.problems.length : 0, 'problem')}`);
+      if (v) {
+        const files = verifyFilesText(v);
+        const verdict = v.ok ? 'verify ok' : `verify found ${counted(Array.isArray(v.problems) ? v.problems.length : 0, 'problem')}`;
+        parts.push(files ? `${verdict} (${files})` : verdict);
+      }
       if (typeof d.message === 'string' && d.message) parts.push(d.message);
       const outcome = typeof d.outcome === 'string' ? d.outcome : '';
       return { name: d.name, outcome, tone: tones[outcome] || '', text: parts.join('; '), damaged: outcome === 'damaged' };

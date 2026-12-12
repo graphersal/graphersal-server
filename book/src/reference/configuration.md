@@ -45,6 +45,7 @@ idle_timeout_secs = 60      # a connection without a running request is closed a
 # memory_limit = "auto"     # the process memory ceiling: bytes, "auto" or "none"
 # memory_headroom = 268435456   # what "auto" keeps free below a cgroup limit
 # readers = "auto"          # reader threads per loaded database: "auto" or 0 to 64
+# query_cache_capacity = 256    # compiled query texts kept per thread and cache; 0 = off
 
 [limits.query]              # query limits of every database; none when left out
 # timeout_ms = 30000        # evaluationTimeout of every traversal, budget of a run
@@ -101,6 +102,7 @@ next load).
 | `[limits] memory_limit` | none (the library's `auto`) | live (the engine's setter applies from then on; a running execution keeps its ceiling) | the process memory ceiling, one setting for every database (`graphersal::exec::set_memory_limit`; the graphersal command line's `--memory-limit`): a number of bytes (`0` = none), `"auto"` (the cgroup limit minus the headroom, else 80 % of the physical memory) or `"none"`. A query, import or write that would take the process over it fails with a `memory.limit` diagnostic and rolls back. Only in `server.toml` (a `database.toml` refuses it). The start block shows the ceiling in effect when it is set |
 | `[limits] memory_headroom` | none (a tenth of the cgroup limit, at least 64 MiB) | live | what `memory_limit = "auto"` keeps free below a cgroup memory limit, in bytes (at least 1; `--memory-headroom`) |
 | `[limits] readers` | `"auto"` | restart (each database loaded after the start gets it) | the reader threads of every loaded database: `"auto"` (the available CPUs, at most 8) or a whole number from `0` to `64`. The client calls that only read (`POST /db/<name>/api/v1/gql` whose plan writes nothing, `POST /db/<name>/api/v1/query` of a saved query written in GQL that reads only) run on them in parallel, beside the database's one session thread, which keeps every write and every other call (Gremlin texts, saved queries written in Rhai, the web UI's playground, MCP, scheduled jobs). A reader never sees a commit before it is complete and its journal synced (with the default durability); a read answered after a write's answer sees that write; requests in flight at the same time are not ordered. The threads start only when a database's reading calls need them. `0`: every call on the session thread. `serve --readers N\|auto` overrides it; the start block's `readers` row and `GET /api/v1/admin/server` `readers` show the count in effect |
+| `[limits] query_cache_capacity` | none (the engine's `256`) | live (the engine's setter applies at once: each thread at its next cache miss; a smaller value evicts the least recently used texts) | how many query texts each thread keeps compiled, per cache: the compiled Gremlin/Rhai scripts and the prepared GQL queries (`graphersal::exec::set_query_cache_capacity`), least recently used evicted first. One setting for every database: the caches belong to the server's threads, not to a database. A whole number from `0` (the caches off: every call compiles or prepares its text afresh) to `1048576`; a larger one is refused. Only in `server.toml` (a `database.toml` refuses it). Raise it when many different query texts repeat (a busy server with many saved or generated queries); each entry holds one compiled text. The start block shows it when it is set; `GET /api/v1/admin/server` `query_cache_capacity` shows the value in effect |
 | `[limits.query] timeout_ms` | none | live (every loaded database's new runs; and every load) | the default `evaluationTimeout` of every traversal and the budget of a whole run (the Rhai code between traversals), in milliseconds (`--timeout`); `0` = no timeout |
 | `[limits.query] max_operations` | none | live (every loaded database's new runs; and every load) | Rhai operations one script may run (`--max-operations`); `0` = unlimited |
 | `[limits.query] max_string_size` | none | live (every loaded database's new runs; and every load) | the longest string a script or a step may build, in bytes: the script limit and the `traversal.max_string_bytes` default (`--max-string-size`); `0` = unlimited |
@@ -352,6 +354,13 @@ last user. A base that layers name cannot be deleted, replaced by a restore or m
   `max_value_depth`, the default).
 - **The memory ceiling** (`[limits] memory_limit`, server-wide) is the process memory limit.
   A query, import or write that would cross it fails and rolls back.
+- **The query-text cache** (`[limits] query_cache_capacity`, server-wide) is no limit of a
+  query: it says how many compiled query texts each thread keeps (default 256 per cache, `0`
+  off). Change it at runtime:
+
+  ```bash
+  graphersal-server config set limits.query_cache_capacity 1024 --dir ./srv
+  ```
 - **The backup root** (`[jobs] backup_root`, default `backups/jobs/`) is the only directory
   backup jobs, and the Store panel's fork, attic fork and backup `dir`, write into. Paths are
   relative to it; absolute or escaping paths are refused. Jobs found outside it at load are

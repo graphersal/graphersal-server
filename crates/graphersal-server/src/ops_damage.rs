@@ -1,13 +1,16 @@
 //! Verify, repair and swap (round 3 B-CRASH, [`crate::recovery`]): the admin side of a
 //! damaged Store.
 //!
-//! - [`Admin::verify`]: the engine's scrub of one database's Store. A loaded plain or layer
-//!   database: its open Store (`Store::verify`, the context held so an unload waits); found
-//!   damage under the damage policy `maintenance` makes the engine refuse writes, and the
-//!   database's state becomes `maintenance`. Anything else (unloaded, failed, needs-model, a
-//!   base, the console without a server): its files (`Store::verify_dir`, no lock, nothing
-//!   written; a layer Store is verified without its base). Audited as
-//!   [`AuditEvent::DatabaseChecked`].
+//! - [`Admin::verify`]: the engine's scrub of one database's Store, always a FULL verify (every
+//!   file read whole: the deep check, `VerifyOptions::new()`). A loaded plain or layer
+//!   database: its open Store (`Store::verify_with`, the context held so an unload waits; what
+//!   it read is recorded in the Store's `VERIFIED` sidecar, so the next incremental verify, the
+//!   check after an unclean shutdown, skips it); found damage under the damage policy
+//!   `maintenance` makes the engine refuse writes, and the database's state becomes
+//!   `maintenance`. Anything else (unloaded, failed, needs-model, a base, the console without a
+//!   server): its files (`Store::verify_dir_with`, no lock, nothing written; a layer Store is
+//!   verified without its base). The result carries `incremental`, `files_checked` and
+//!   `files_skipped` ([`VerifyFacts`]). Audited as [`AuditEvent::DatabaseChecked`].
 //! - [`Admin::repair`]: the engine's repair (`Store::repair_to` of the open Store, else
 //!   `Store::repair_dir`) into a NEW database built in `tmp/` (default name
 //!   `<name>-repaired`, `-2`, ... when taken): never in place, the damaged database is not
@@ -22,7 +25,10 @@
 //!   and MCP settings removed; refused while an alias names it). Grants, aliases and MCP
 //!   settings of `<name>` stay. Both must be plain normal databases.
 
-use graphersal::persist::{DamagePolicy, ModelState, RepairReport, Store};
+use graphersal::exec::CancelToken;
+use graphersal::persist::{
+    DamagePolicy, ModelState, PersistError, RepairReport, Store, StoreFailure, VerifyOptions,
+};
 use serde_json::{Value, json};
 
 use super::{Admin, store_error};
@@ -93,6 +99,14 @@ pub(crate) enum VerifyEnd {
     Cancelled(String),
 }
 
+/// What a background verify runs under ([`Admin::verify_background`]).
+struct Background<'a> {
+    /// Whether its result is wanted no more (the stop, the token).
+    cancelled: &'a dyn Fn() -> bool,
+    /// The token the engine's verify checks.
+    token: &'a CancelToken,
+}
+
 impl From<ServerError> for VerifyEnd {
     fn from(err: ServerError) -> Self {
         VerifyEnd::Failed(err)
@@ -120,25 +134,34 @@ impl Admin {
         }
     }
 
-    /// The verify of the check after an unclean shutdown ([`crate::recovery`]): [`Admin::verify`]
-    /// that never holds the database's context (an unload or the server's stop does not wait
-    /// for it), waits for another verify of the database to end first, and ends early when
-    /// `cancelled()` answers true: the engine's verify itself cannot be interrupted, so then its
-    /// result is discarded (nothing is written, the state is not touched). The same when the
-    /// database was unloaded or loaded again meanwhile.
+    /// The verify of the check after an unclean shutdown ([`crate::recovery`]): an INCREMENTAL
+    /// verify (the engine reads only what an earlier verify of the Store did not read whole, or
+    /// what changed since; `VerifyOptions::with_incremental`) under a cancel token of its own,
+    /// which the server's stop and an unload of the database cancel
+    /// ([`crate::Loader::register_background_verify`]); the engine then stops at its next file
+    /// or chunk ([`VerifyEnd::Cancelled`]: nothing is written, the state is not touched). It
+    /// never holds the database's context, waits for another verify of the database to end
+    /// first, and ends early when `cancelled()` answers true. A result is discarded too when
+    /// the database was unloaded or loaded again meanwhile.
     pub(crate) fn verify_background(
         &self,
         name: &str,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Verified, VerifyEnd> {
         let key = self.registry.get(name)?.name;
+        let token = CancelToken::new();
+        let _registered = self
+            .loader
+            .as_ref()
+            .map(|loader| loader.register_background_verify(&key, token.clone()));
+        let stop = || cancelled() || token.is_cancelled();
         let _guard = match &self.loader {
             Some(loader) => loop {
                 match loader.begin_verify(&key) {
                     Ok(guard) => break Some(guard),
                     Err(ServerError::Busy { .. }) => {
-                        if cancelled() {
-                            return Err(VerifyEnd::Cancelled("the server is stopping".into()));
+                        if stop() {
+                            return Err(VerifyEnd::Cancelled(self.cancel_reason(&key)));
                         }
                         std::thread::sleep(std::time::Duration::from_millis(100));
                     }
@@ -147,19 +170,48 @@ impl Admin {
             },
             None => None,
         };
-        self.verify_run(&key, Some(cancelled))
+        self.verify_run(
+            &key,
+            Some(Background {
+                cancelled: &stop,
+                token: &token,
+            }),
+        )
     }
 
-    /// The verify of the database `key` (its real name), the verify right taken.
-    /// `background`: [`Admin::verify_background`]'s `cancelled`.
+    /// Why a background verify of `key` was cancelled: the server stops, else the database
+    /// was unloaded.
+    fn cancel_reason(&self, key: &str) -> String {
+        if self.loader.as_ref().is_none_or(|l| l.is_stopping()) {
+            "the server is stopping".to_string()
+        } else {
+            format!(
+                "the database was unloaded before its verify ended (the verify was cancelled); \
+                 it stays in server.open and is checked again from the start at the next start; \
+                 to verify it now: graphersal-server db verify {key}"
+            )
+        }
+    }
+
+    /// The verify of the database `key` (its real name), the verify right taken: FULL and
+    /// recorded for an admin (`background` `None`), incremental and cancellable for the check
+    /// after an unclean shutdown ([`Admin::verify_background`]).
     fn verify_run(
         &self,
         key: &str,
-        background: Option<&dyn Fn() -> bool>,
+        background: Option<Background<'_>>,
     ) -> Result<Verified, VerifyEnd> {
         let entry = self.registry.get(key)?;
         let key = entry.name.clone();
-        let cancelled = || background.is_some_and(|cancelled| cancelled());
+        let cancelled = || background.as_ref().is_some_and(|b| (b.cancelled)());
+        // An admin's verify is the deep check: every file read whole, and what it read is
+        // recorded (an open writable Store's `VERIFIED`) for the next incremental verify.
+        let options = match &background {
+            Some(b) => VerifyOptions::new()
+                .with_incremental(true)
+                .with_cancel(b.token.clone()),
+            None => VerifyOptions::new(),
+        };
         let open = self.loader.as_ref().and_then(|l| l.open_store_of(&key));
         // An admin's verify holds the context (an unload waits for it); the background check
         // does not (an unload or the stop never waits for it).
@@ -171,27 +223,36 @@ impl Admin {
             store_error(&key, &format!("cannot verify it: {err}"))
         };
         #[cfg(test)]
-        if background.is_some()
+        if let Some(b) = &background
             && let Some(loader) = &self.loader
         {
-            loader.pause_verify();
+            loader.pause_verify(b.token);
         }
         let verified = match &open {
-            Some(OpenStoreRef::Plain(store)) => store.verify().map(|report| {
+            Some(OpenStoreRef::Plain(store)) => store.verify_with(&options).map(|report| {
                 let frozen = frozen(store.damage_found().ok(), store.damage_policy().ok());
                 (report, "open store", frozen)
             }),
-            Some(OpenStoreRef::Layer(store)) => store.verify().map(|report| {
+            Some(OpenStoreRef::Layer(store)) => store.verify_with(&options).map(|report| {
                 let frozen = frozen(store.damage_found().ok(), store.damage_policy().ok());
                 (report, "open store", frozen)
             }),
-            None => Store::verify_dir(entry.store_dir().as_path())
+            None => Store::verify_dir_with(entry.store_dir().as_path(), &options)
                 .map(|report| (report, "files", false)),
         };
+        // A cancelled verify found nothing and changed nothing (but its record of verified
+        // files): a clean interruption, not a failure.
+        if let Err(PersistError::Store {
+            cause: StoreFailure::Cancelled,
+            ..
+        }) = &verified
+        {
+            return Err(VerifyEnd::Cancelled(self.cancel_reason(&key)));
+        }
         // A result nobody is waiting for any more is dropped: the server stops, or the Store
         // that was verified is not the database's open one any more.
         if cancelled() {
-            return Err(VerifyEnd::Cancelled("the server is stopping".into()));
+            return Err(VerifyEnd::Cancelled(self.cancel_reason(&key)));
         }
         if let (Some(opened), Some(loader)) = (&open, &self.loader)
             && background.is_some()
@@ -204,7 +265,13 @@ impl Admin {
             ));
         }
         let (report, how, frozen) = match verified {
-            Ok(verified) => verified,
+            Ok(verified) => {
+                // Read to the end: a mark of an earlier verify cut short is done with.
+                if let Some(loader) = &self.loader {
+                    loader.verify_ended(&key);
+                }
+                verified
+            }
             Err(err) => {
                 let err = failed(err);
                 self.keep_last_verify(&key, &LastVerify::failed(&err.to_string(), now_ms()));
