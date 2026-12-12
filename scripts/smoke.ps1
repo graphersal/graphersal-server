@@ -120,7 +120,11 @@ function Req([string]$method, [string]$path, [string]$Json = $null, [string]$InF
     }
     $script:Status = [int]$response.StatusCode
     $script:Head = $response.Headers
-    if ($OutFile) { $script:Body = "" } else { $script:Body = [string]$response.Content }
+    # PowerShell 7 hands a body whose content type it does not know as text (application/problem+json
+    # of an error answer, RFC 9457) as byte[]: decode it as UTF-8 instead of joining the byte values.
+    if ($OutFile) { $script:Body = "" }
+    elseif ($response.Content -is [byte[]]) { $script:Body = [System.Text.Encoding]::UTF8.GetString($response.Content) }
+    else { $script:Body = [string]$response.Content }
     $script:Json = $null
     if ($script:Body) {
         try { $script:Json = $script:Body | ConvertFrom-Json } catch { $script:Json = $null }
