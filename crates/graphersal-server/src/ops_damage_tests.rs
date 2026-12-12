@@ -259,6 +259,7 @@ fn previous_with(names: &[&str]) -> Previous {
         url: None,
         databases: Some(names.iter().map(|n| n.to_string()).collect()),
         run_file_left: true,
+        interrupted: Vec::new(),
     }
 }
 
@@ -469,9 +470,167 @@ fn a_stop_during_a_background_verify_does_not_wait_for_it() {
         !dir.databases().join("acme").join("verify.json").exists(),
         "no result kept after the stop"
     );
-    // The Stores closed cleanly: the next start would not find them open.
+    // The Stores closed cleanly: they open again at once (their verify did not end, so
+    // `server.open` still names them: the tests below).
     let store = Store::open(store_path(&dir, "acme"), StoreOptions::new()).unwrap();
     store.close().unwrap();
+}
+
+/// `server.open` of `dir`: the open set and the databases marked as cut short by the stop.
+fn open_set(dir: &ServerDir) -> Option<(Vec<String>, Vec<String>)> {
+    OpenFile::read(dir)
+        .unwrap()
+        .map(|open| (open.databases, open.interrupted))
+}
+
+#[test]
+fn a_database_whose_verify_the_stop_cut_short_is_checked_again_at_the_next_start() {
+    let temp = TempDir::new("damage-recheck");
+    let dir = server(&temp);
+    plain_db(&dir, "acme");
+    let loader = loader_of(&dir);
+    loader.set_open_record(Arc::new(OpenRecord::new(dir.clone(), 1)));
+    let recovery = Arc::new(Recovery::open(&dir));
+    loader.set_recovery(recovery.clone());
+    let gate = loader.hold_verifies();
+    start_check(
+        &loader,
+        &recovery,
+        &previous_with(&["acme"]),
+        vec!["acme".to_string()],
+        Admin::online(loader.clone()),
+    );
+    assert!(gate.wait_for(1, Duration::from_secs(60)));
+    loader.shutdown().unwrap();
+    // The stop is clean, yet the database is still in the open set, marked: its verify did not
+    // end, so server.open is not removed.
+    loader.end_open_record(&dir).unwrap();
+    assert_eq!(
+        open_set(&dir),
+        Some((vec!["acme".to_string()], vec!["acme".to_string()]))
+    );
+    let file = read_report(&dir).unwrap();
+    assert_eq!(file.databases[0].outcome, CheckOutcome::Cancelled);
+    assert!(
+        file.databases[0]
+            .message
+            .as_deref()
+            .unwrap()
+            .contains("checked again from the start")
+    );
+    gate.release();
+    std::thread::sleep(Duration::from_millis(500));
+    drop(loader);
+
+    // The next start: the ordinary scheme finds it (detect -> check).
+    let previous = crate::recovery::detect(&dir).expect("server.open is left");
+    assert!(!previous.run_file_left);
+    assert_eq!(previous.interrupted, ["acme"]);
+    assert_eq!(previous.databases, Some(vec!["acme".to_string()]));
+    let loader = loader_of(&dir);
+    loader.set_open_record(Arc::new(OpenRecord::new(dir.clone(), 2)));
+    let recovery = Arc::new(Recovery::open(&dir));
+    loader.set_recovery(recovery.clone());
+    let gate = loader.hold_verifies();
+    let names = crate::recovery::names_to_check(&previous, &loader);
+    assert_eq!(names, ["acme"]);
+    let begun = start_check(
+        &loader,
+        &recovery,
+        &previous,
+        names,
+        Admin::online(loader.clone()),
+    );
+    let headline = begun.headline();
+    assert!(
+        headline.contains("was stopped before the background verify of acme ended")
+            && !headline.contains("did not stop cleanly"),
+        "{headline}"
+    );
+    assert!(gate.wait_for(1, Duration::from_secs(60)), "verified again");
+    // Served while the second verify runs, still in the open set, the reason said.
+    assert_eq!(
+        loader.registry().get("acme").unwrap().state,
+        DbState::Loaded
+    );
+    let check = recovery.current().unwrap().databases[0].clone();
+    assert_eq!(check.outcome, CheckOutcome::Verifying, "{check:?}");
+    assert!(
+        check
+            .message
+            .as_deref()
+            .unwrap()
+            .contains("stopped before its verify of this database ended"),
+        "{check:?}"
+    );
+    assert_eq!(open_set(&dir), Some((vec!["acme".to_string()], vec![])));
+    gate.release();
+    let report = report_done(&recovery);
+    let check = &report.databases[0];
+    assert_eq!(check.outcome, CheckOutcome::Ok, "{check:?}");
+    assert!(
+        check
+            .message
+            .as_deref()
+            .unwrap()
+            .contains("checked again from the start"),
+        "{check:?}"
+    );
+    // The verify ended: the stop is clean and leaves no open set.
+    loader.shutdown().unwrap();
+    loader.end_open_record(&dir).unwrap();
+    assert_eq!(open_set(&dir), None);
+    assert!(crate::recovery::detect(&dir).is_none());
+}
+
+#[test]
+fn a_stop_after_the_verifies_ended_leaves_no_open_set_and_only_the_unfinished_one_stays() {
+    let temp = TempDir::new("damage-recheck-finished");
+    let dir = server(&temp);
+    plain_db(&dir, "acme");
+    plain_db(&dir, "beta");
+    let loader = loader_of(&dir);
+    loader.set_open_record(Arc::new(OpenRecord::new(dir.clone(), 1)));
+    let recovery = Arc::new(Recovery::open(&dir));
+    loader.set_recovery(recovery.clone());
+    // acme's verify ends before the stop.
+    start_check(
+        &loader,
+        &recovery,
+        &previous_with(&["acme"]),
+        vec!["acme".to_string()],
+        Admin::online(loader.clone()),
+    );
+    let report = report_done(&recovery);
+    assert_eq!(report.databases[0].outcome, CheckOutcome::Ok);
+    loader.shutdown().unwrap();
+    loader.end_open_record(&dir).unwrap();
+    assert_eq!(open_set(&dir), None, "a finished verify leaves the set");
+
+    // Next process: acme's verify has ended, beta's is held when the stop comes.
+    let loader = loader_of(&dir);
+    loader.set_open_record(Arc::new(OpenRecord::new(dir.clone(), 2)));
+    let recovery = Arc::new(Recovery::open(&dir));
+    loader.set_recovery(recovery.clone());
+    assert_eq!(load(&loader, "acme"), DbState::Loaded);
+    let gate = loader.hold_verifies();
+    start_check(
+        &loader,
+        &recovery,
+        &previous_with(&["beta"]),
+        vec!["beta".to_string()],
+        Admin::online(loader.clone()),
+    );
+    assert!(gate.wait_for(1, Duration::from_secs(60)));
+    loader.shutdown().unwrap();
+    loader.end_open_record(&dir).unwrap();
+    // acme closed cleanly with no pending verify: gone; beta stays, marked.
+    assert_eq!(
+        open_set(&dir),
+        Some((vec!["beta".to_string()], vec!["beta".to_string()]))
+    );
+    gate.release();
+    std::thread::sleep(Duration::from_millis(500));
 }
 
 #[test]

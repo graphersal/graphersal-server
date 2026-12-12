@@ -16,7 +16,7 @@ another user or open to group or others ([Security Model](../guide/security.md#t
   access.toml          users (token hashes), roles and grants (mode 0600)
   server.lock          one running server per directory (an OS file lock)
   server.run           the running server's address and operator token (mode 0600, only while it runs)
-  server.open          the databases the running server has open (removed at a clean stop)
+  server.open          the databases the running server has open (removed at a clean stop, unless a verify was cut short)
   recovery.json        the last unclean shutdown and its check of each database
   aliases.toml         alias -> database
   mcp.toml             the MCP switches and profiles (written by the server; missing = the defaults)
@@ -168,7 +168,10 @@ one (holding the lock meanwhile) and `start` refuses while the lock is held.
 atomically (with the directory's `fsync`) when a load starts, when it ends and after an unload,
 and removed at a clean stop (after every Store closed cleanly). A database stays listed while
 its Store is being closed, and a database whose Store could not be closed cleanly (at an unload
-or at the stop) stays listed until it is loaded again.
+or at the stop) stays listed until it is loaded again. A database whose background verify (the
+check after an unclean shutdown) the stop cut short stays listed too, in the optional
+`interrupted` list, and `server.open` is not removed at that stop: the next start checks it
+again from the start; it leaves the file when a verify of it ends.
 
 ```toml
 pid = 12345

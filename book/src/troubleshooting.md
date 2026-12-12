@@ -340,7 +340,7 @@ graphersal-server stop --dir ./srv
 
 `stop` on a stopped directory removes a stale `server.run` (holding the lock meanwhile) and
 prints `not running`. It never removes `server.open`, so the next start still checks the
-databases that were open. Do not delete `server.run` by hand while a server might run.
+databases that were open (or whose verify the last stop cut short). Do not delete `server.run` by hand while a server might run.
 
 ## A server was killed by force
 
@@ -368,10 +368,14 @@ Stores open. Nothing has to be repaired by hand first:
    (...)`) and written to `recovery.json`. Without `server.open` (a crash of a server older than
    0.3.0) the open set is unknown and the `auto_load` databases are checked.
    Stopping the server while verifies run does not wait for them: the Stores close cleanly at
-   once, a verify under way is abandoned, and its check is recorded as `cancelled` (the Store
-   closed cleanly, so the next start does not check it again: run `db verify NAME` when you
-   want the full scrub). A `db verify NAME` of a database the check is verifying is refused
-   (busy) until that verify ends.
+   once, a verify under way is abandoned, and its check is recorded as `cancelled`. A database
+   whose verify did not finish stays in `server.open` (marked `interrupted`; the Store itself
+   closed cleanly): the next start checks it again from the start, like after a kill, and says
+   why (its check shows that the last server was stopped before the verify ended, the start
+   block says it was stopped, not killed). It leaves `server.open` when a verify of it ends;
+   a stop with no verify pending removes `server.open` as always. You can also run `db verify
+   NAME` yourself when you want the full scrub now. A `db verify NAME` of a database the check
+   is verifying is refused (busy) until that verify ends.
 4. **Damage.** A Store the engine finds damaged at the open opens in maintenance mode and is
    served **read-only** in the state `maintenance` from the start. Damage the background
    verify finds in a database that is already being served, under the damage policy
