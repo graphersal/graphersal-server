@@ -20,7 +20,9 @@
 //! `candidates` when several models are missing), `blob` (the hash), `shared` (the server's
 //! `models/` holds it) and `remedy`), `models_missing`, `notes`, `snapshots_checked`,
 //! `segments_checked`, `records_checked`, `first_commit`, `last_commit`, `models_checked`,
-//! `blobs_checked`, `damage` (a database in maintenance: the damage report), and when it is not
+//! `blobs_checked`, `incremental` (`false`: an admin's verify is always full), `files_checked`,
+//! `files_skipped` (`0` for a full verify), `damage` (a database in maintenance: the damage
+//! report), and when it is not
 //! ok `help` (`damaged`: repair into a new database, or restore a backup; `needs-model`: add
 //! the model). Every verify is kept as the database's last verify (`databases/<name>/verify.json`,
 //! [`crate::recovery::LastVerify`]): the entry rows' `last_verify` and the settings'

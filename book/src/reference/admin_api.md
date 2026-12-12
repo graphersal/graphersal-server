@@ -1054,10 +1054,10 @@ check ended) and `databases`, one check per database it had open:
 | Field | Meaning |
 |---|---|
 | `name` | the database |
-| `outcome` | `pending`, `checking` (its Store is opening), `verifying` (loaded and SERVED; its full verify runs in the background; `recovery` is already filled in), `ok`, `damaged` (served read-only in `maintenance`, or under the damage policy `continue` still writable with the problems), `failed` (it could not be loaded; its files were verified), `needs-model`, `missing` (deleted meanwhile), `cancelled` (the server stopped, or the database was unloaded, before its verify ended: `message` says so; verify it by hand) |
+| `outcome` | `pending`, `checking` (its Store is opening), `verifying` (loaded and SERVED; its incremental verify runs in the background; `recovery` is already filled in), `ok`, `damaged` (served read-only in `maintenance`, or under the damage policy `continue` still writable with the problems), `failed` (it could not be loaded; its files were verified), `needs-model`, `missing` (deleted meanwhile), `cancelled` (the server stopped, or the database was unloaded, before its verify ended: the verify was cancelled, `message` says which; the database stays in `server.open` and is checked again at the next start; verify it by hand to check it now) |
 | `state` | its state after the check |
 | `recovery` | what the open of its Store did (the engine's open report): `clean_close` (`false` after a kill), `commits_replayed` (WAL commits replayed onto the snapshot), `snapshot_commit_seq`, `commit_seq` (the position after the replay: the last commit acknowledged before the kill, or a commit in flight), `torn_tail` (an interrupted last WAL write that was cut off, in words, or `null`), `intent_completed`, `tmp_removed`, `graph_file_repaired`, `marks_rebuilt`, `refused_cut`, `warnings`, `maintenance` (opened in maintenance mode); `null` for a base (no Store opened) or a database that did not load |
-| `verify` | a verify result's facts (see Verify, repair and swap) |
+| `verify` | a verify result's facts (see Verify, repair and swap); this check's verify is incremental: `incremental` is `true` when it skipped files an earlier verify read (`files_skipped`) |
 | `damage` | the damage report (a database in maintenance) |
 | `message` | why it failed, or a note |
 | `checked_at` | when it was checked |
@@ -1102,17 +1102,22 @@ limit, the memory ceiling and headroom, the session lifetimes, the public scheme
 Round 3: what to do with a damaged Store ([Troubleshooting](../troubleshooting.md#a-server-was-killed-by-force)). All three are synchronous (the console waits up to 10
 minutes for an answer).
 
-`POST /api/v1/admin/databases/<name>/verify` scrubs the database's Store (the engine's
-`Store::verify`: every checksum of `GRAPH`, every snapshot fully decoded, every WAL record,
-commit continuity, lineage, models and blobs). A loaded plain or layer database: its open Store
+`POST /api/v1/admin/databases/<name>/verify` scrubs the database's Store with a FULL verify
+(the engine's `Store::verify_with` with the default options: every file read whole, every
+checksum of `GRAPH`, every snapshot fully decoded, every WAL record, commit continuity,
+lineage, models and blobs); an open database's verify records what it read, so the next
+incremental verify (the check after an unclean shutdown) can skip it. A loaded plain or layer database: its open Store
 (found damage under the damage policy `maintenance` freezes it: the state becomes
 `maintenance`); anything else (unloaded, failed, needs-model, a base, the console on a stopped
 server): its files without opening it (a layer's without its base). A verify result:
 `database`, `state` (afterwards), `ok` (no problem at all), `verdict`, `how` (`open store` \|
 `files`), `problems` (`[{"path", "offset", "reason", "kind", ...}]`, paths relative to the
 Store), `models_missing`, `notes`, `snapshots_checked`, `segments_checked`, `records_checked`,
-`first_commit`, `last_commit`, `models_checked`, `blobs_checked`, `damage` (in maintenance) and,
-when it is not ok, `help`. Audited (`database 'x' checked: ok|needs-model|damaged (...)`).
+`first_commit`, `last_commit`, `models_checked`, `blobs_checked`, `incremental` (`false` for
+this full verify; `true` in a check after an unclean shutdown that skipped files),
+`files_checked` (the snapshot, WAL, attic and blob files read whole), `files_skipped` (the
+unchanged files an incremental verify did not read again; `0` here), `damage` (in maintenance)
+and, when it is not ok, `help`. Audited (`database 'x' checked: ok|needs-model|damaged (...)`).
 `POST /api/v1/admin/verify` verifies every database (`"ok"`: all of them are; a verify that failed
 is `{"database", "ok": false, "error"}`). The web UI's Verify all calls the per-database route
 for one database after the other instead (its button shows `x/y`, Cancel stops before the next

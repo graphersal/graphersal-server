@@ -88,7 +88,13 @@ cited from tracked files). When this file disagrees with the code, the code wins
   start; `Running::config()` = the config the server started with; B8: `[limits] memory_limit`
   (bytes, 0 = none, "auto", "none"; `limits::memory_limit` deserializer) and `memory_headroom`
   = the process memory ceiling, set once in `serve::start` after the lock
-  (`limits::apply_memory_ceiling`, only what is set), server-wide only; perf wave 3 S3: `[limits] readers` = `limits::Readers` (`Auto` default = min(available CPUs, `AUTO_READERS_MAX` 8) | `Count(0..=MAX_READERS 64)`, `0` off; deserializer `limits::readers` takes an integer or `"auto"`/a number as text; `serve --readers N|auto` = `ServeOptions::with_readers`), read at start, resolved into `Loader::set_readers` (unit tests' loader: 0) and passed to every context built from then on (`ContextBuilder::readers`: graphersal-serve's reader pool for the reading GQL calls and GQL saved queries); `Running::readers`, start-block row `readers`, `GET /api/admin/server` `readers`, settings key `limits.readers` (`Kind::Readers`, view kind `readers`, applies `restart`); tests `config.rs`/`limits.rs` units, `serve_tests.rs` `the_reader_count_comes_from_server_toml_or_the_command_line`, `loader_tests.rs` `a_database_gets_the_loaders_reader_count`, `an_unload_under_reading_load_closes_the_store_cleanly`; `[limits.query]` =
+  (`limits::apply_memory_ceiling`, only what is set), server-wide only; `[limits]
+  query_cache_capacity` (`Option<usize>`, engine default 256, 0 = off, max
+  `limits::MAX_QUERY_CACHE_CAPACITY` 1048576 checked by `ServerConfig::parse`) = the engine's
+  per-thread query-text caches (`graphersal::exec::set_query_cache_capacity`), set in
+  `serve::start` (`limits::apply_query_cache_capacity`), live key (`LiveConfig::apply` ->
+  `apply_query_cache_live`), start-block row `query cache`, `GET /api/v1/admin/server`
+  `query_cache_capacity` (the engine's value in effect); perf wave 3 S3: `[limits] readers` = `limits::Readers` (`Auto` default = min(available CPUs, `AUTO_READERS_MAX` 8) | `Count(0..=MAX_READERS 64)`, `0` off; deserializer `limits::readers` takes an integer or `"auto"`/a number as text; `serve --readers N|auto` = `ServeOptions::with_readers`), read at start, resolved into `Loader::set_readers` (unit tests' loader: 0) and passed to every context built from then on (`ContextBuilder::readers`: graphersal-serve's reader pool for the reading GQL calls and GQL saved queries); `Running::readers`, start-block row `readers`, `GET /api/admin/server` `readers`, settings key `limits.readers` (`Kind::Readers`, view kind `readers`, applies `restart`); tests `config.rs`/`limits.rs` units, `serve_tests.rs` `the_reader_count_comes_from_server_toml_or_the_command_line`, `loader_tests.rs` `a_database_gets_the_loaders_reader_count`, `an_unload_under_reading_load_closes_the_store_cleanly`; `[limits.query]` =
   `limits::QueryLimits`; B12: `[jobs] backup_root` = `JobsConfig` (default `backups/jobs`, relative to the server dir; `ServerDir::backup_root`/`ensure_backup_root`, created by `init` and `serve::start`, resolved, passed as `Loader::with_backup_root` -> every context's `ContextBuilder::file_root`; at load `loader::drop_jobs_outside` drops stored jobs outside it (`jobs_outside_file_root`) in the launch closure, warning; the router refuses an absolute `path` of `POST /db/<n>/api/v1/jobs/define` (and the deprecated `api/jobs/define`) before forwarding (`router::jobs_define_body`, field-error shape, `mounts::forward_with_body`); MCP profiles keep NO policy: their queries run under the playground authorizers, which deny all file access); `toml_error_message` adds the line a TOML error points at), `limits`
   (B8: `QueryLimits` (keys = the graphersal CLI flags: `timeout_ms`, `max_operations`,
   `max_string_size`, `max_array_size`, `max_map_size`, `max_traversers`,
@@ -288,7 +294,9 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `Admin::loaded_memory` -> `Loader::memory`: handles cloned under the loader lock, then each
   graph's `memory_footprint_bytes` through `try_read`, a busy graph answers its last figure
   (`memory_seen`), a base row = the pooled base, the sum counts each pooled base once; `null`
-  when not loaded), `pooled`/`pooled_by` (`Admin::pooled_bases`), `link_warning`; `GET|POST models` (POST JSON `{path|repo}`, or the upload form
+  when not loaded; the loaded models from `graphersal::storage::loaded_model_memory` (the
+  engine's model cache, no graph looked at; test `admin_api_settings_tests.rs`
+  `the_server_memory_report_never_waits_for_a_database_a_writer_holds`)), `pooled`/`pooled_by` (`Admin::pooled_bases`), `link_warning`; `GET|POST models` (POST JSON `{path|repo}`, or the upload form
   `POST models?repo=&license=&format=gsnap|tar` with the file as the body: `receive_upload`
   (shared with the import upload) into `tmp/`, kind checked by `ModelFileFormat::of`, then
   `model_add` of that path), `DELETE models/<repo...>`; 409 helps: name taken,
@@ -537,10 +545,20 @@ cited from tracked files). When this file disagrees with the code, the code wins
   `Busy`; result discarded when `cancelled()` or when the open Store is no longer the verified
   one: `VerifyEnd::Cancelled`), a damage found flips the live database to `maintenance` (the
   engine froze the Store; `Admin::verify_run`), log + audit `DatabaseChecked` + `Recovery::update`;
-  the last worker `finish`es. `Loader::shutdown` calls `Recovery::stop` (unfinished checks
-  `cancelled`, `done`, nothing written afterwards: a verify cannot be interrupted, its thread is
-  abandoned). Tests (`ops_damage_tests.rs`): a `#[cfg(test)]` latch `Loader::hold_verifies` /
-  `pause_verify` holds a background verify before the engine's verify. `Recovery` (leaf mutex) lives on the loader (`set_recovery`/`recovery()`;
+  the last worker `finish`es. Engine 0.12: the background verify is INCREMENTAL
+  (`VerifyOptions::with_incremental`) under a per-check `CancelToken`
+  (`Loader::register_background_verify`/`BackgroundVerify`, leaf lock `background_verifies`);
+  an admin's `Admin::verify` stays FULL (`VerifyOptions::new()`, records the Store's `VERIFIED`);
+  `StoreFailure::Cancelled` = `VerifyEnd::Cancelled` (clean, nothing written). `Loader::shutdown`
+  calls `Recovery::stop` (unfinished checks `cancelled`, `done`, nothing written afterwards),
+  cancels every token and joins the check threads (`Recovery::join_workers`, after the load
+  threads, before the closes); `Loader::unload` cancels the database's token, waits for the
+  verify to end and marks it `interrupted` (kept in `server.open` across a reload and a clean
+  stop; `Loader::verify_ended`, called by any verify read to the end, drops the mark).
+  `VerifyFacts`/`LastVerify` carry `incremental`, `files_checked`, `files_skipped`. Tests
+  (`ops_damage_tests.rs`): a `#[cfg(test)]` latch `Loader::hold_verifies` /
+  `pause_verify(token)` holds a background verify before the engine's verify (released, or ends
+  when its token is cancelled). `Recovery` (leaf mutex) lives on the loader (`set_recovery`/`recovery()`;
   `Admin::recovery()`), offline `read_report(dir)`. Shown by: start block (`console/start.rs`
   warning row `UNCLEAN SHUTDOWN` + section "Unclean shutdown", `Running::unclean_shutdown()`),
   `status` ("Last unclean shutdown": `console/service.rs` `unclean_section`; stopped = `detect`

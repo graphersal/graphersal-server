@@ -169,9 +169,10 @@ atomically (with the directory's `fsync`) when a load starts, when it ends and a
 and removed at a clean stop (after every Store closed cleanly). A database stays listed while
 its Store is being closed, and a database whose Store could not be closed cleanly (at an unload
 or at the stop) stays listed until it is loaded again. A database whose background verify (the
-check after an unclean shutdown) the stop cut short stays listed too, in the optional
-`interrupted` list, and `server.open` is not removed at that stop: the next start checks it
-again from the start; it leaves the file when a verify of it ends.
+check after an unclean shutdown) the stop or an unload of the database cancelled stays listed
+too, in the optional `interrupted` list, and `server.open` is not removed at a clean stop while
+one is listed: the next start checks it again from the start; it leaves the file when a verify
+of it ends (the next check, or an admin's `db verify`), not when it is loaded again.
 
 ```toml
 pid = 12345
