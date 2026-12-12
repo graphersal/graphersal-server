@@ -85,6 +85,8 @@ windows-sys = { workspace = true }
 tikv-jemallocator = { workspace = true, optional = true }
 
 [dev-dependencies]
+# The lib's test build counts live heap bytes (`global_live_bytes`) for the unload-memory test.
+graphersal = { workspace = true, features = ["alloc-tracking"] }
 # The h2c test's client (hyper's HTTP/2 client connection; no new crate).
 hyper = { workspace = true, features = ["client"] }
 

@@ -1154,3 +1154,44 @@ fn the_resolver_answers_the_routers_problem_documents() {
     assert!(resolver.resolve(&named).is_ok());
     assert!(loader.unload("acme").unwrap());
 }
+
+/// Diagnostic for the memory of a live unload: the Rust heap the loaded database holds comes back
+/// when it is unloaded, load after load. Run it alone (other tests allocate at the same time):
+/// `cargo test -p graphersal-server --lib -- --ignored --exact loader::loader_tests::a_live_unload_returns_the_graphs_memory --nocapture`.
+#[test]
+#[ignore = "reads the process-wide heap: run it alone"]
+fn a_live_unload_returns_the_graphs_memory() {
+    use graphersal::alloc_tracking::global_live_bytes;
+    let temp = TempDir::new("loader-unload-memory");
+    let dir = server(&temp);
+    store_db(&dir, "big", "", GraphSource::large_110k().into_inner());
+    let loader = loader_of(&dir);
+    let baseline = global_live_bytes();
+    let mut figures = Vec::new();
+    for round in 0..3 {
+        assert_eq!(load(&loader, "big"), DbState::Loaded);
+        let context = loader.context("big").expect("served");
+        assert!(vertices(&context) > 1000);
+        let _ = run(&context, "g.v().has_label(\"person\").count().next()");
+        drop(context);
+        let loaded = global_live_bytes();
+        assert!(loader.unload("big").unwrap());
+        // The session thread ends shortly after its context is dropped.
+        std::thread::sleep(Duration::from_millis(500));
+        let unloaded = global_live_bytes();
+        eprintln!(
+            "round {round}: baseline {baseline} loaded {loaded} unloaded {unloaded} \
+             (kept {} bytes of {})",
+            unloaded.saturating_sub(baseline),
+            loaded.saturating_sub(baseline)
+        );
+        figures.push((loaded.saturating_sub(baseline), unloaded.saturating_sub(baseline)));
+    }
+    for (loaded, kept) in figures {
+        assert!(loaded > (8 << 20), "the database held something: {loaded}");
+        assert!(
+            kept < loaded / 10,
+            "an unload keeps {kept} of the {loaded} bytes the database held"
+        );
+    }
+}

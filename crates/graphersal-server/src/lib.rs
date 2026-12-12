@@ -118,3 +118,11 @@ pub use ops::{
 pub use registry::{DatabaseEntry, DbState, Registry};
 pub use run_file::RunInfo;
 pub use serve::{ConnectionLimits, Running, ServeOptions, StopHook};
+
+/// The test build counts the process's live heap bytes (`graphersal::alloc_tracking`), which
+/// `loader_tests::a_live_unload_returns_the_graphs_memory` reads. The library itself never sets
+/// an allocator (`allocator.rs`).
+#[cfg(test)]
+#[global_allocator]
+static TEST_ALLOCATOR: graphersal::alloc_tracking::TrackingAllocator =
+    graphersal::alloc_tracking::TrackingAllocator::new();
