@@ -86,8 +86,8 @@ the `ring` crate):
 cargo install --locked graphersal-server
 ```
 
-That build uses the system allocator; on Linux add `--features mimalloc` to get the allocator of
-the Linux release binaries ([From a clone](#from-a-clone)).
+That build uses the system allocator; add `--features mimalloc` to get the allocator of the Linux
+and Windows release binaries ([From a clone](#from-a-clone)).
 
 With [cargo-binstall](https://github.com/cargo-bins/cargo-binstall), the release's prebuilt
 binary goes into Cargo's `bin` directory, without building. On a platform without a prebuilt
@@ -140,8 +140,9 @@ archive holds the binary with `LICENSE-APACHE`, `NOTICE`, `README.md` and
 The Linux binaries are static (musl): they run on every distribution, with no system library.
 They use the [mimalloc](https://github.com/microsoft/mimalloc) allocator (musl's own `malloc`
 serves concurrent requests about four times slower), and `graphersal-server --version` says so:
-`graphersal-server 0.4.1 (allocator: mimalloc)`. The macOS and Windows binaries use the system
-allocator and print only the version.
+`graphersal-server 0.4.1 (allocator: mimalloc)`. The Windows binary uses mimalloc too (the Windows
+heap does not give the memory of an unloaded database back to the operating system) and prints the
+same suffix; the macOS binary uses the system allocator and prints only the version.
 
 ## From a clone
 
@@ -170,8 +171,8 @@ Its binary is `target/dist/graphersal-server`.
 
 A build from source uses the system allocator (the C library's `malloc`). The cargo features
 `mimalloc` and `jemalloc` build it with one of those allocators instead (at most one;
-`jemalloc` not on Windows); `graphersal-server --version` then names it. On Linux, with musl
-especially, build with `mimalloc`, as the Linux release binaries are:
+`jemalloc` not on Windows); `graphersal-server --version` then names it. On Linux (with musl
+especially) and on Windows, build with `mimalloc`, as the release binaries are:
 
 ```bash
 cargo build --profile dist --locked --features mimalloc

@@ -39,7 +39,9 @@ cited from tracked files). When this file disagrees with the code, the code wins
   defaults). User decision D7 (2026-12-04): the DEFAULT builds use mimalloc: the Dockerfile's
   `ARG ALLOCATOR=mimalloc` (LIBC stays musl) and release.yml's Linux musl builds (matrix
   `features: mimalloc`, `allocator: mimalloc`; the `licenses` job runs cargo-about with
-  `--features mimalloc`); macOS and Windows release binaries keep the system allocator; the
+  `--features mimalloc`); the Windows release binary is built with mimalloc too (matrix
+  `features: mimalloc`; the system heap of Windows never gives an unloaded database's memory back
+  to the OS; smoke.ps1 `-Allocator`, installers-test compares ` (allocator: mimalloc)`); only the macOS release binary keeps the system allocator; the
   cargo default stays none (`cargo install` builds the system allocator). Reason: musl's malloc
   served ~10.7k lookups/s at 16 clients vs ~40k with mimalloc (1M vertices, Docker, 4 CPUs).
   Tests `allocator::tests`, `server_tests.rs` `version_names_a_feature_allocator_*`,
