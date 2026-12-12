@@ -12,6 +12,7 @@ import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import { apiPath, setApiPaths, announcedApiPaths, sendAdmin, adminRequest, uploadImport, fetchServerBackup } from '../admin-api.js';
 import { accessRequest, login, logout, fetchMine } from '../access-api.js';
+import { initRequest } from '../init-api.js';
 import { fetchDatabases } from '../databases.js';
 import { settingsRequest } from '../settings-api.js';
 import { profileRequest } from '../mcp-profile-api.js';
@@ -30,6 +31,8 @@ test('apiPath places every endpoint as the server does, with the announced prefi
   assert.equal(apiPath('GET', 'api/databases'), 'api/v1/databases');
   assert.equal(apiPath('POST', 'api/login'), 'api/ui/login');
   assert.equal(apiPath('POST', 'api/logout'), 'api/ui/logout');
+  assert.equal(apiPath('GET', 'api/init'), 'api/ui/init');
+  assert.equal(apiPath('POST', 'api/init'), 'api/ui/init');
   assert.equal(apiPath('GET', 'api/admin/databases/a%20b/settings'), 'api/ui/admin/databases/a%20b/settings');
   assert.equal(apiPath('PUT', 'api/admin/databases/a/settings'), 'api/v1/admin/databases/a/settings');
   assert.equal(apiPath('GET', 'api/admin/mcp/builtin'), 'api/ui/admin/mcp/builtin');
@@ -84,6 +87,7 @@ test('the builders\' requests are all served at a versioned path', () => {
   const requests = [
     ...Object.values(adminRequest).map((build) => build('acme', 'x', 'y')),
     ...Object.values(accessRequest).map((build) => build('t')),
+    ...Object.values(initRequest).map((build) => build()),
     ...Object.values(settingsRequest).map((build) => build('acme', {}, 'r')),
     ...Object.values(profileRequest).map((build) => build('acme', {}, 'r')),
   ];

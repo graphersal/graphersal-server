@@ -6,5 +6,9 @@
   "anonymous": {
     "startTab": "login",
     "tabs": [{ "id": "login", "title": "Sign in", "module": "login-tab.js" }]
+  },
+  "uninitialized": {
+    "startTab": "init",
+    "tabs": [{ "id": "init", "title": "Initialize", "module": "init-tab.js" }]
   }
 }

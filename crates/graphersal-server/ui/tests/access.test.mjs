@@ -287,10 +287,11 @@ function playgroundDir() {
 test('each principal\'s profile view is a valid profile of its own tabs', async (t) => {
   const profile = JSON.parse(readFileSync(join(UI, 'profile.json'), 'utf8'));
   const views = JSON.parse(readFileSync(join(UI, 'profile-views.json'), 'utf8'));
-  assert.deepEqual(Object.keys(views).sort(), ['anonymous', 'user']);
+  assert.deepEqual(Object.keys(views).sort(), ['anonymous', 'uninitialized', 'user']);
   const merged = (key) => ({ ...profile, ...views[key], version: '0.1.0' });
   assert.deepEqual(merged('user').tabs.map((x) => x.id), ['mine']);
   assert.deepEqual(merged('anonymous').tabs.map((x) => x.id), ['login']);
+  assert.deepEqual(merged('uninitialized').tabs.map((x) => x.id), ['init']);
   for (const key of Object.keys(views)) {
     for (const tab of views[key].tabs) assert.ok(existsSync(join(UI, tab.module)), `${tab.module} exists`);
   }
@@ -304,7 +305,7 @@ test('each principal\'s profile view is a valid profile of its own tabs', async 
     return;
   }
   const { validateProfile, createUi } = await import(pathToFileURL(file).href);
-  for (const p of [{ ...profile, version: '0.1.0' }, merged('user'), merged('anonymous')]) {
+  for (const p of [{ ...profile, version: '0.1.0' }, merged('user'), merged('anonymous'), merged('uninitialized')]) {
     const valid = validateProfile(p);
     const ui = createUi(valid, { server: true });
     assert.equal(ui.hasWorkspace, false);

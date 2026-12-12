@@ -41,7 +41,8 @@ export function announcedApiPaths() {
  * The path a request of the builders (`api/<endpoint>`, relative to the root, optionally with a
  * query) is sent to. With prefixes (`paths`, by default the announced ones: `setApiPaths`, else the defaults) its
  * versioned form, as the server's table (`src/api_version.rs` `class_of`) places it: the
- * endpoints only this UI uses below `paths.ui` (the browser login and logout, the settings view
+ * endpoints only this UI uses below `paths.ui` (the browser login and logout, the initialization
+ * in the browser `api/init`, the settings view
  * `GET api/admin/databases/<name>/settings`, the MCP profile editor's `api/admin/mcp/builtin`
  * and `api/admin/mcp/preview`), every other one below `paths.v1` (joined as given; a relative
  * builder path stays relative, so a proxy prefix keeps working). `api/info`
@@ -56,7 +57,7 @@ export function apiPath(method, path, paths = announced || DEFAULT_PATHS) {
   if (endpoint === 'info' || endpoint.startsWith('v1/') || endpoint.startsWith('ui/')) return path;
   const segs = endpoint.replace(/\/$/, '').split('/');
   const verb = String(method || 'GET').toUpperCase();
-  const ui = (segs.length === 1 && (segs[0] === 'login' || segs[0] === 'logout'))
+  const ui = (segs.length === 1 && (segs[0] === 'login' || segs[0] === 'logout' || segs[0] === 'init'))
     || (segs.length === 3 && segs[0] === 'admin' && segs[1] === 'mcp' && (segs[2] === 'builtin' || segs[2] === 'preview'))
     || (segs.length === 4 && segs[0] === 'admin' && segs[1] === 'databases' && segs[2] !== '' && segs[3] === 'settings'
       && (verb === 'GET' || verb === 'HEAD'));
