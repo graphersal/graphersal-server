@@ -568,7 +568,7 @@ export default {
     </div>
     <div v-if="unclean" class="notice srv-notice srv-unclean" :class="unclean.rows.some((r) => r.damaged) ? 'srv-error' : 'srv-warn-notice'" role="status" data-unclean>
       <div class="srv-notice-text">
-        <span>Last unclean shutdown{{ unclean.when ? ' (found ' + unclean.when + ')' : '' }}: the server{{ unclean.pid ? ' with pid ' + unclean.pid : '' }} was killed or crashed. {{ unclean.rows.length ? 'The databases it had open were loaded again, their journals replayed and their Stores verified' + (unclean.done ? '' : ' (still checking…)') + ':' : 'No database was open.' }}{{ unclean.known ? '' : ' Its open databases were unknown: the auto-load ones were checked.' }}</span>
+        <span>Last unclean shutdown{{ unclean.when ? ' (found ' + unclean.when + ')' : '' }}: the server{{ unclean.pid ? ' with pid ' + unclean.pid : '' }} was killed or crashed. {{ unclean.rows.length ? 'The databases it had open were loaded again and are served, their journals replayed; their Stores are verified in the background' + (unclean.done ? '' : ' (still verifying…)') + ':' : 'No database was open.' }}{{ unclean.known ? '' : ' Its open databases were unknown: the auto-load ones were checked.' }}</span>
         <ul class="srv-unclean-list">
           <li v-for="r in unclean.rows" :key="r.name" :data-unclean-db="r.name"><span class="mono">{{ r.name }}</span> <span class="badge" :class="r.tone">{{ r.outcome }}</span> <span class="muted">{{ r.text }}</span></li>
         </ul>

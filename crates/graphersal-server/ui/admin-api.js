@@ -818,7 +818,7 @@ export function repairSummary(answer) {
  */
 export function uncleanRows(report) {
   if (!report || typeof report !== 'object' || !Array.isArray(report.databases)) return null;
-  const tones = { ok: 'ok', damaged: 'danger', failed: 'danger', 'needs-model': 'warn', missing: 'warn', pending: 'accent', checking: 'accent' };
+  const tones = { ok: 'ok', damaged: 'danger', failed: 'danger', 'needs-model': 'warn', missing: 'warn', cancelled: 'warn', pending: 'accent', checking: 'accent', verifying: 'accent' };
   const rows = report.databases
     .filter((d) => d && typeof d.name === 'string')
     .map((d) => {

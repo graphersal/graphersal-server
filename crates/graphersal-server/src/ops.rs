@@ -1069,8 +1069,8 @@ mod settings;
 
 #[path = "ops_damage.rs"]
 mod damage;
-pub(crate) use damage::repair_json;
 pub use damage::{Repaired, Swapped, Verified};
+pub(crate) use damage::{VerifyEnd, repair_json};
 
 #[path = "ops_layer.rs"]
 mod layer;

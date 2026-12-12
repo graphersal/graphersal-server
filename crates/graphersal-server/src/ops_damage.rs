@@ -83,36 +83,132 @@ pub struct Swapped {
     pub grants_removed: usize,
 }
 
+/// Why a verify did not produce a result ([`Admin::verify_background`]).
+#[derive(Debug)]
+pub(crate) enum VerifyEnd {
+    /// The verify failed ([`Admin::verify`]'s errors).
+    Failed(ServerError),
+    /// It was cancelled, or its result discarded: the server stops, or the database was
+    /// unloaded or reloaded while its Store was verified (the reason in words).
+    Cancelled(String),
+}
+
+impl From<ServerError> for VerifyEnd {
+    fn from(err: ServerError) -> Self {
+        VerifyEnd::Failed(err)
+    }
+}
+
 impl Admin {
     /// Verifies the database `name` (module docs).
     ///
-    /// `Err`: [`ServerError::NotFound`]; [`ServerError::Store`] when the verify itself fails
-    /// (a Store that cannot be read at all).
+    /// One verify per database runs at a time (also against the check after an unclean
+    /// shutdown): another one under way is [`ServerError::Busy`].
+    ///
+    /// `Err`: [`ServerError::NotFound`]; [`ServerError::Busy`]; [`ServerError::Store`] when the
+    /// verify itself fails (a Store that cannot be read at all).
     pub fn verify(&self, name: &str) -> Result<Verified, ServerError> {
-        let entry = self.registry.get(name)?;
+        let key = self.registry.get(name)?.name;
+        let _guard = match &self.loader {
+            Some(loader) => Some(loader.begin_verify(&key)?),
+            None => None,
+        };
+        match self.verify_run(&key, None) {
+            Ok(verified) => Ok(verified),
+            Err(VerifyEnd::Failed(err)) => Err(err),
+            Err(VerifyEnd::Cancelled(reason)) => Err(ServerError::refused(&key, reason)),
+        }
+    }
+
+    /// The verify of the check after an unclean shutdown ([`crate::recovery`]): [`Admin::verify`]
+    /// that never holds the database's context (an unload or the server's stop does not wait
+    /// for it), waits for another verify of the database to end first, and ends early when
+    /// `cancelled()` answers true: the engine's verify itself cannot be interrupted, so then its
+    /// result is discarded (nothing is written, the state is not touched). The same when the
+    /// database was unloaded or loaded again meanwhile.
+    pub(crate) fn verify_background(
+        &self,
+        name: &str,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Verified, VerifyEnd> {
+        let key = self.registry.get(name)?.name;
+        let _guard = match &self.loader {
+            Some(loader) => loop {
+                match loader.begin_verify(&key) {
+                    Ok(guard) => break Some(guard),
+                    Err(ServerError::Busy { .. }) => {
+                        if cancelled() {
+                            return Err(VerifyEnd::Cancelled("the server is stopping".into()));
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                    Err(err) => return Err(err.into()),
+                }
+            },
+            None => None,
+        };
+        self.verify_run(&key, Some(cancelled))
+    }
+
+    /// The verify of the database `key` (its real name), the verify right taken.
+    /// `background`: [`Admin::verify_background`]'s `cancelled`.
+    fn verify_run(
+        &self,
+        key: &str,
+        background: Option<&dyn Fn() -> bool>,
+    ) -> Result<Verified, VerifyEnd> {
+        let entry = self.registry.get(key)?;
         let key = entry.name.clone();
+        let cancelled = || background.is_some_and(|cancelled| cancelled());
         let open = self.loader.as_ref().and_then(|l| l.open_store_of(&key));
+        // An admin's verify holds the context (an unload waits for it); the background check
+        // does not (an unload or the stop never waits for it).
+        let (_context, open) = match open {
+            Some((context, store)) => (background.is_none().then_some(context), Some(store)),
+            None => (None, None),
+        };
         let failed = |err: graphersal::persist::PersistError| {
             store_error(&key, &format!("cannot verify it: {err}"))
         };
-        let verified = match open {
-            Some((_context, OpenStoreRef::Plain(store))) => store.verify().map(|report| {
+        #[cfg(test)]
+        if background.is_some()
+            && let Some(loader) = &self.loader
+        {
+            loader.pause_verify();
+        }
+        let verified = match &open {
+            Some(OpenStoreRef::Plain(store)) => store.verify().map(|report| {
                 let frozen = frozen(store.damage_found().ok(), store.damage_policy().ok());
                 (report, "open store", frozen)
             }),
-            Some((_context, OpenStoreRef::Layer(store))) => store.verify().map(|report| {
+            Some(OpenStoreRef::Layer(store)) => store.verify().map(|report| {
                 let frozen = frozen(store.damage_found().ok(), store.damage_policy().ok());
                 (report, "open store", frozen)
             }),
             None => Store::verify_dir(entry.store_dir().as_path())
                 .map(|report| (report, "files", false)),
         };
+        // A result nobody is waiting for any more is dropped: the server stops, or the Store
+        // that was verified is not the database's open one any more.
+        if cancelled() {
+            return Err(VerifyEnd::Cancelled("the server is stopping".into()));
+        }
+        if let (Some(opened), Some(loader)) = (&open, &self.loader)
+            && background.is_some()
+            && !loader
+                .open_store_of(&key)
+                .is_some_and(|(_, now)| now.is_same(opened))
+        {
+            return Err(VerifyEnd::Cancelled(
+                "the database was unloaded while it was verified: the result is discarded".into(),
+            ));
+        }
         let (report, how, frozen) = match verified {
             Ok(verified) => verified,
             Err(err) => {
                 let err = failed(err);
                 self.keep_last_verify(&key, &LastVerify::failed(&err.to_string(), now_ms()));
-                return Err(err);
+                return Err(err.into());
             }
         };
         let mut facts = VerifyFacts::of(&report, how);
@@ -137,7 +233,7 @@ impl Admin {
             };
             facts.name_models(&known, &missing, &|repo| models.holds(repo));
         }
-        if frozen && entry.state == DbState::Loaded {
+        if frozen && self.registry.get(&key)?.state == DbState::Loaded {
             let damage = format!(
                 "verify found {} problem(s):\n{}",
                 facts.problems.len(),

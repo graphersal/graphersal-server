@@ -96,7 +96,7 @@ memory (hover for the exact bytes and a layer's shared base).
   ("the embedding model acme/tiny (blob f0ed7648) is missing") with the remedy: download or import
   the model on the Models tab; such a database is `needs-model`, not damaged. A row whose last
   verify found something shows a small badge ("verify: 3 problems", "verify: needs model"). Above the table: the last unclean shutdown and the check of each
-  database, while it is news (found by the running server, still checking, or a damaged database
+  database, while it is news (found by the running server, still verifying, or a damaged database
   still in maintenance); × hides it for good for that shutdown, while `status`, `db info` and the
   Settings tab keep the history ([A server killed by force](../troubleshooting.md#a-server-was-killed-by-force)).
 

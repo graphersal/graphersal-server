@@ -355,18 +355,32 @@ Stores open. Nothing has to be repaired by hand first:
    commit in flight at the kill may or may not be there; it was never acknowledged).
 3. **The check at the next start.** `serve` (or `start`) finds the stale files, says so in the
    start block (`UNCLEAN SHUTDOWN` and an "Unclean shutdown" section) and the log, records an
-   audit event, and checks every database of `server.open` on a background thread: it is loaded
-   again (also without `auto_load`: the server serves again what it served before), its Store's
-   open report is kept, and the open Store is verified (`Store::verify`: every checksum,
-   snapshot and WAL record). Each result is logged (`unclean shutdown: database 'x' is ok: ...`),
-   audited (`database 'x' checked: ok (...)`) and written to `recovery.json`. Without
-   `server.open` (a crash of a server older than 0.3.0) the open set is unknown and the
-   `auto_load` databases are checked.
-4. **Damage.** A Store the engine finds damaged at the open opens in maintenance mode, and one
-   whose verify finds damage under the damage policy `maintenance` (the default) is frozen by
-   the engine: the database is served **read-only** in the state `maintenance` with its damage
-   report (`db list`, `db info`, `status`, the Databases tab, the Settings tab). Queries read
-   the intact data; writes are refused.
+   audit event, and loads again every database of `server.open` (also without `auto_load`: the
+   server serves again what it served before). **A database is served as soon as its Store has
+   opened**: the open is the recovery (the last snapshot, the WAL replayed, an interrupted last
+   write cut), its report is kept, and the database answers reads and writes from then on. The
+   full verify (`Store::verify`: every checksum, snapshot and WAL record, which takes long on a
+   big database) runs afterwards **in the background**, concurrently with serving, on at most two
+   threads at a time; it takes no lock the queries need. In `recovery.json`, `GET
+   /api/v1/admin/recovery`, `status` and the Databases tab the database shows `verifying` (with
+   what the open did already filled in) until the verify ends, then its result. Each result is
+   logged (`unclean shutdown: database 'x' is ok: ...`), audited (`database 'x' checked: ok
+   (...)`) and written to `recovery.json`. Without `server.open` (a crash of a server older than
+   0.3.0) the open set is unknown and the `auto_load` databases are checked.
+   Stopping the server while verifies run does not wait for them: the Stores close cleanly at
+   once, a verify under way is abandoned, and its check is recorded as `cancelled` (the Store
+   closed cleanly, so the next start does not check it again: run `db verify NAME` when you
+   want the full scrub). A `db verify NAME` of a database the check is verifying is refused
+   (busy) until that verify ends.
+4. **Damage.** A Store the engine finds damaged at the open opens in maintenance mode and is
+   served **read-only** in the state `maintenance` from the start. Damage the background
+   verify finds in a database that is already being served, under the damage policy
+   `maintenance` (the default), freezes the open Store: from then on the database is **read-only**
+   in the state `maintenance` with its damage report, while it stays up (a write in flight
+   either finished before or is refused, never half applied). The log, the audit record and the
+   check in `recovery.json` (`outcome: damaged`, with a message saying it was found after the
+   database was served) name it; `db list`, `db info`, `status`, the Databases tab and the
+   Settings tab show the state. Queries read the intact data; writes are refused.
 5. **Per database:** `db verify NAME` (or `--all`) scrubs a Store again at any time (exit 1 on
    damage). `db repair NAME [--name NEW]` builds a repaired copy as a NEW database (default
    `NAME-repaired`; the engine's `repair_to`: damaged snapshot chunks rebuilt from older
@@ -382,7 +396,7 @@ Stores open. Nothing has to be repaired by hand first:
 
 **In the web UI** the Databases tab shows a "Last unclean shutdown" banner with the check of
 each database, but only while it is news: the running server found the unclean shutdown at its
-start, the check still runs, or a database the check found damaged is still in `maintenance`.
+start, the verify still runs, or a database the check found damaged is still in `maintenance`.
 After a clean restart an older report whose databases were all ok shows no banner. × hides the
 banner for good for that shutdown (the browser keeps the choice); the next unclean shutdown
 shows a new one. The report itself stays: `status`, `db info`, the Settings tab ("Damage and
