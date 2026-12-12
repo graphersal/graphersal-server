@@ -4,7 +4,7 @@
     "title": "graphersal-server UI-internal HTTP endpoints (NOT A PUBLIC API, internal)",
     "version": "0.0.0",
     "summary": "Endpoints only graphersal-server's own web UI uses: not a public API, may change in any release without backward compatibility.",
-    "description": "**NOT A PUBLIC API.** These endpoints serve only graphersal-server's own web UI (the admin tabs and the sign-in page served at `/`) and its console: the browser login and logout (a browser session cookie; every other client sends `Authorization: Bearer <token>` and never needs them), the settings screen's aggregated view of a database, the MCP profile editor's built-in texts and preview. They live under `/api/ui/` (unversioned) and may change or disappear in ANY release, minor or patch, without a deprecation window and without backward compatibility; every operation carries `x-internal: true`. Do not build a client on them: the public API is `/openapi.json` (`/api/v1/`). The former `/api/...` paths of these endpoints are still answered as deprecated aliases (listed here with `deprecated: true`) until the UI no longer needs them; nothing about them is promised.\n\nSecurity, conventions and the checks every request passes: as in `/openapi.json`.",
+    "description": "**NOT A PUBLIC API.** These endpoints serve only graphersal-server's own web UI (the admin tabs and the sign-in page served at `/`) and its console: the browser login and logout (a browser session cookie; every other client sends `Authorization: Bearer <token>` and never needs them), the initialization in the browser of a server started with `--init-in-browser` (`/api/ui/init`), the settings screen's aggregated view of a database, the MCP profile editor's built-in texts and preview. They live under `/api/ui/` (unversioned) and may change or disappear in ANY release, minor or patch, without a deprecation window and without backward compatibility; every operation carries `x-internal: true`. Do not build a client on them: the public API is `/openapi.json` (`/api/v1/`). The former `/api/...` paths of these endpoints are still answered as deprecated aliases (listed here with `deprecated: true`) until the UI no longer needs them; nothing about them is promised.\n\nSecurity, conventions and the checks every request passes: as in `/openapi.json`.",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -212,6 +212,113 @@
           },
           "500": {
             "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/api/ui/init": {
+      "get": {
+        "operationId": "getInit",
+        "summary": "Initialization state",
+        "description": "Whether the server is initialized (its directory has `access.toml`, the first admin). `false` only while a server started with `serve --init-in-browser` (or `GRAPHERSAL_SERVER_INIT_IN_BROWSER=1`) waits for its initialization in the browser; a server that started initialized always answers `true`. Runs before authentication.",
+        "x-internal": true,
+        "tags": [
+          "session"
+        ],
+        "x-graphersal-access": "public",
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "The state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "initialized": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "initialized"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/HostRefused"
+          },
+          "405": {
+            "$ref": "#/components/responses/NotAllowed"
+          }
+        }
+      },
+      "post": {
+        "operationId": "postInit",
+        "summary": "Initialize the server in the browser",
+        "description": "Only on a server started with `serve --init-in-browser` (or `GRAPHERSAL_SERVER_INIT_IN_BROWSER=1`) on a directory that was not initialized: runs the same initialization as `graphersal-server init` on its directory (the layout, `server.toml` when missing, `access.toml` with the first admin `admin`), completes the server's start on it (the same process serves on from then on) and answers the first admin's token ONCE, in this answer only (never logged, never stored in clear: `access.toml` keeps its SHA-256). The requests are serialized: exactly one gets the token; every later one, and every one to a server that started initialized, is `409` (code 7512). Takes no body. Runs before authentication; the `Host`/`Origin` checks apply. Until it ran, every other request but the probes, `GET /api/info` and the web UI is `503` (code 7511).",
+        "x-internal": true,
+        "tags": [
+          "session"
+        ],
+        "x-graphersal-access": "public",
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Initialized: the first admin's token, shown once.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "initialized": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "user": {
+                      "type": "string",
+                      "description": "The first admin's name (`admin`)."
+                    },
+                    "token": {
+                      "type": "string",
+                      "description": "The first admin's token (64 hex digits), in this answer only."
+                    }
+                  },
+                  "required": [
+                    "initialized",
+                    "user",
+                    "token"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/HostRefused"
+          },
+          "405": {
+            "$ref": "#/components/responses/NotAllowed"
+          },
+          "409": {
+            "description": "The server is initialized already (code 7512), or another server holds the directory (7510).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Failure"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }

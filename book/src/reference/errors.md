@@ -127,6 +127,8 @@ may be added in any release; a code never changes its meaning or its status.
 | <a id="7508"></a>`7508` | `mcp_switched_off` | 503 | MCP switched off | no | `mcp.toml` switches MCP off. |
 | <a id="7509"></a>`7509` | `mcp_not_offered` | 404 | MCP not offered for this name | no | MCP does not offer this name (`mcp.toml`). |
 | <a id="7510"></a>`7510` | `server_directory_locked` | 409 | Server directory locked | no | Another server runs on this server directory. |
+| <a id="7511"></a>`7511` | `server_not_initialized` | 503 | Server not initialized | no | The server waits for its initialization in the browser (`serve --init-in-browser`): only the probes, the web UI and `/api/ui/init` answer until it is initialized. |
+| <a id="7512"></a>`7512` | `already_initialized` | 409 | Server already initialized | no | The server is initialized already: `POST /api/ui/init` has nothing to do (another request, `init` or an earlier start made the first admin). |
 
 ## Administration (9000-9999)
 

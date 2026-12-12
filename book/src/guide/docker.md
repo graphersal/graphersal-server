@@ -127,6 +127,7 @@ Environment variables of the entry point:
 |---|---|---|
 | `GRAPHERSAL_SERVER_DIR` | `/data` | the server directory |
 | `GRAPHERSAL_SERVER_PORT` | `8484` | the port inside the container (`--listen 0.0.0.0:<port>`, and the health check). It overrides `server.toml`'s `listen` at every start |
+| `GRAPHERSAL_SERVER_INIT_IN_BROWSER` | unset | `1` (or `true`, `yes`, `on`): a new volume is not initialized by the entry point; the server waits for its initialization in the browser and shows the first admin's token there instead of in the log ([below](#initialize-in-the-browser-kubernetes)). `serve --init-in-browser` does the same |
 | `RUST_LOG` | `info` | the log level (the log goes to stderr: `docker logs`) |
 
 Options after the image name are appended to `serve` (`docker run ... graphersal-server
@@ -156,6 +157,51 @@ Lost it? Print a new one (the old one stops working):
 ```bash
 docker exec gsrv graphersal-server user token admin --dir /data
 ```
+
+### Initialize in the browser (Kubernetes)
+
+Where the container log leaves the environment (Kubernetes ships pod logs to a central log
+store; so do many Docker logging drivers), a token printed into it stays in that store. Set
+`GRAPHERSAL_SERVER_INIT_IN_BROWSER=1` (or pass `--init-in-browser`) and the token never reaches
+a log:
+
+1. On a new (empty) volume the entry point runs no `init`, and `serve --init-in-browser` creates
+   nothing: no file, no token. The start block says it waits for its initialization and where.
+2. Meanwhile `/healthz` and `/readyz` answer `200` with `"initialized": false` (the pod becomes
+   ready and its Service reaches it); the web page at `/` shows one "Initialize" button; every
+   other request (the API, MCP, the databases) answers `503`, code
+   [7511](../reference/errors.md#7511).
+3. Press "Initialize" (or `curl -X POST <url>/api/ui/init`): the server runs the same
+   initialization as `graphersal-server init` on `/data`, keeps serving in the same process, and
+   shows the first admin's token in the page ONCE, with a Copy button. Store it, then
+   "Continue" goes to the "Sign in" page. Any later initialization is refused (`409`, code
+   [7512](../reference/errors.md#7512)); a restart finds `access.toml` and starts as usual.
+
+```yaml
+# Deployment (excerpt)
+containers:
+  - name: graphersal-server
+    image: graphersal-server:latest
+    env:
+      - name: GRAPHERSAL_SERVER_INIT_IN_BROWSER
+        value: "1"
+    ports:
+      - containerPort: 8484
+    readinessProbe:
+      httpGet: { path: /readyz, port: 8484 }
+    livenessProbe:
+      httpGet: { path: /healthz, port: 8484 }
+    volumeMounts:
+      - { name: data, mountPath: /data }
+```
+
+Whoever reaches the server first owns it: initialize it right after the rollout, through a
+`kubectl port-forward` (`kubectl port-forward deploy/graphersal-server 8484:8484`, then
+<http://127.0.0.1:8484/>) rather than a public Ingress. The `Host`/`Origin` checks keep other
+sites' pages from posting it. If the page says the server is initialized already and you did
+not do it, someone else did: you cannot sign in, and nothing tells you who. Delete the volume
+(the PersistentVolumeClaim) and deploy again. The audit log records `server initialized via the
+browser` (never the token).
 
 ## The console inside the container
 

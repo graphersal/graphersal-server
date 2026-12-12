@@ -6,6 +6,7 @@ asks:
 
 | Visitor | Sees |
 |---|---|
+| anyone, on a server waiting for its initialization (`serve --init-in-browser`) | "Initialize": one button; the first admin's token is shown once, with Copy, then "Continue" goes to "Sign in" |
 | not signed in | "Sign in": paste a user token |
 | a user | "My databases": the databases and aliases the user reaches |
 | an admin | the admin tabs below |

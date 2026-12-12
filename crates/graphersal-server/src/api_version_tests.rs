@@ -70,6 +70,7 @@ fn handled_routes(fx: &Fixture) -> BTreeSet<(String, String)> {
     ];
     let root_sources = [
         include_str!("router.rs"),
+        include_str!("browser_init.rs"),
         include_str!("user_api.rs"),
         include_str!("mcp.rs"),
         include_str!("openapi.rs"),

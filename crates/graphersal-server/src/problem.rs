@@ -247,6 +247,12 @@ pub(crate) mod codes {
         MCP_NOT_OFFERED = own(7509, "mcp_not_offered", "MCP not offered for this name", 404, false);
         /// Another server runs on this server directory.
         SERVER_DIRECTORY_LOCKED = own(7510, "server_directory_locked", "Server directory locked", 409, false);
+        /// The server waits for its initialization in the browser (`serve --init-in-browser`):
+        /// only the probes, the web UI and `/api/ui/init` answer until it is initialized.
+        SERVER_NOT_INITIALIZED = own(7511, "server_not_initialized", "Server not initialized", 503, false);
+        /// The server is initialized already: `POST /api/ui/init` has nothing to do (another
+        /// request, `init` or an earlier start made the first admin).
+        ALREADY_INITIALIZED = own(7512, "already_initialized", "Server already initialized", 409, false);
         /// A server rule refuses the operation (the generic administration code).
         REFUSED = own(9501, "refused", "Refused by a server rule", 409, false);
         /// No user of this name.

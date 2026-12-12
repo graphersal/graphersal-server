@@ -214,7 +214,8 @@ server the user the server runs as (only the directory's owner can read the oper
 A command sent with `--token` is logged as the token's user. Events are logged
 at `info`; refusals, such as a failed login, at `warn`. The events cover databases (create,
 delete, clone, import, restore, promote, backup), server backups (offline and downloaded), the read-only and auto-load flags, aliases
-(set, remove, rename), users (add, remove, roles, the first admin), tokens (issued, showing
+(set, remove, rename), users (add, remove, roles, the first admin), the initialization in the
+browser (`server initialized via the browser`), tokens (issued, showing
 only `…last4`, and revoked), grants (set, revoked), logins (succeeded, refused, logout), a shutdown request, and
 after a crash (round 3) the unclean shutdown found at start (actor `-`), each database's check
 or verify (`database 'x' checked: ok|damaged (...)`), a repair into a new database and a swap.
@@ -228,6 +229,19 @@ audit journal yet. `RUST_LOG` selects them like any target:
 RUST_LOG=warn,graphersal_server::audit=info graphersal-server serve --dir ./srv 2>> server.log
 grep graphersal_server::audit server.log
 ```
+
+## The first admin's token and the logs
+
+`init` and the first `serve` of a directory without `access.toml` print the first admin's token
+once on stderr. Wherever stderr is collected (a container log, a log store, a service manager's
+journal) the token stays there. `serve --init-in-browser` (`GRAPHERSAL_SERVER_INIT_IN_BROWSER=1`)
+prints nothing: the server waits until its web page initializes it and hands the token to that
+one answer (`POST /api/ui/init`, never logged, only its hash stored). The price: until then,
+whoever reaches the address first becomes its admin. The `Host`/`Origin` checks keep other
+sites' pages out, nothing else does, so initialize at once and through a private path (a
+loopback address, an SSH tunnel, `kubectl port-forward`). A server you find initialized without
+having done it is not yours: delete its directory and start again
+([Running in Docker](docker.md#initialize-in-the-browser-kubernetes)).
 
 ## Plain HTTP and reverse proxies
 

@@ -209,6 +209,15 @@ the token, and how to replace a lost one:
 The console on the server's machine never needs this token (it uses the operator token).
 Copy it for the web UI or for an MCP client.
 
+`serve --init-in-browser` (or `GRAPHERSAL_SERVER_INIT_IN_BROWSER=1`; `start` takes it too)
+prints no token: on a directory that is not initialized (missing, empty, or a server directory
+without `access.toml`) the server creates nothing and waits; its web page offers one
+"Initialize" button, which runs the same initialization as `init` (`POST /api/ui/init`) and
+shows the first admin's token in the page, once, never in a log. Until then every request but
+the probes, `GET /api/info`, the page and `/api/ui/init` answers `503` (code 7511); afterwards
+the same process serves as usual and every further initialization is refused (`409`, code 7512).
+Use it where stderr is shipped to a log store ([Running in Docker](docker.md#initialize-in-the-browser-kubernetes)).
+
 ## Tokens
 
 A user token is 256 random bits from the OS, written as 64 lower-case hex digits. The server

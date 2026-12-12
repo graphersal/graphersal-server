@@ -57,7 +57,7 @@ pub(crate) fn class_of(method: &Method, endpoint: &str) -> Option<ApiClass> {
     let endpoint = endpoint.trim_end_matches('/');
     let segments: Vec<&str> = endpoint.split('/').collect();
     let class = match segments.as_slice() {
-        ["login" | "logout"] => Ui,
+        ["login" | "logout" | "init"] => Ui,
         ["info" | "databases"] => Public,
         ["admin", "mcp", "builtin" | "preview"] => Ui,
         ["admin", "databases", name, "settings"] if !name.is_empty() => {

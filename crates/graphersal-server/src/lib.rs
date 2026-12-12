@@ -23,7 +23,8 @@
 //! Access control ([`access`]): `access.toml` (users, token hashes, grants), the principal of a
 //! request from the authenticator chain, and the level per database; a server directory
 //! without `access.toml` is closed (`init` and the first `serve` create the first admin and
-//! print its token once). Every administrative event goes through the audit sink
+//! print its token once; `serve --init-in-browser` instead waits and hands the token to the
+//! browser that initializes it, once: [`serve::ServeOptions::with_init_in_browser`]). Every administrative event goes through the audit sink
 //! ([`audit`]). The router enforces them on every route but the probes, the root `/api/info`
 //! and the UI files: the admin API (Runs included) for admins only, each database by the
 //! principal's level (none = it does not exist for them, read = read-only requests), `/mcp`
@@ -45,6 +46,7 @@ pub mod allocator;
 mod api_version;
 mod archive;
 pub mod audit;
+mod browser_init;
 mod client;
 pub mod client_spec;
 pub mod config;

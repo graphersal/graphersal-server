@@ -6048,6 +6048,12 @@ fn every_error_answer_is_a_problem_document() {
             7,
         ),
         (
+            "the initialization in the browser on an initialized server",
+            send(&fx, Who::Anonymous, Method::Post, "/api/ui/init", None, &[]),
+            409,
+            7512,
+        ),
+        (
             "an unknown admin endpoint",
             get(&fx, alice, "/api/v1/admin/nothing-here"),
             404,

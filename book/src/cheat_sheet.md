@@ -19,6 +19,8 @@ graphersal-server init ./srv --set listen=127.0.0.1:9000 --set limits.query.time
 graphersal-server start --dir ./srv                        # serve in the background, wait until ready
 graphersal-server start --dir ./srv --listen 127.0.0.1:0   # on a free port
 graphersal-server start --dir ./srv --timeout 120          # wait up to 120 s for readiness
+graphersal-server serve --dir ./srv --init-in-browser      # no token in the log: initialize at the web page
+GRAPHERSAL_SERVER_INIT_IN_BROWSER=1 graphersal-server serve --dir ./srv   # the same
 graphersal-server status --dir ./srv                       # running (exit 0) or stopped (exit 3)
 graphersal-server status --dir ./srv --json                # the same as JSON
 graphersal-server stop --dir ./srv                         # clean stop, waits until stopped
