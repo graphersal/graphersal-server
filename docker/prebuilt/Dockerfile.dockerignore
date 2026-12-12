@@ -1,0 +1,8 @@
+# The build context of docker/prebuilt/Dockerfile (BuildKit reads `<Dockerfile>.dockerignore` in
+# place of the root .dockerignore): the entry point, the licence files and the binary
+# bin/graphersal-server of SOURCE=context. Nothing else is sent.
+*
+!bin/graphersal-server
+!LICENSE-APACHE
+!NOTICE
+!docker/entrypoint.sh

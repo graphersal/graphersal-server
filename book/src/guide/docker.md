@@ -6,7 +6,8 @@ Linux binary with the mimalloc allocator (the build of the Linux release binarie
 as the non-root user `graphersal` (uid and gid 65532), with the server directory as the volume
 `/data`, port `8484`, a `HEALTHCHECK` on `/readyz` and `STOPSIGNAL SIGTERM`.
 
-Build the image from a checkout of the repository.
+Build the image from a checkout of the repository. To skip the compilation and use a released
+Linux x86_64 binary instead, see [From a ready binary](#from-a-ready-binary).
 
 ## Build the image
 
@@ -29,6 +30,22 @@ the target directory live in BuildKit cache mounts, so a source change rebuilds 
 server's own crate; `docker builder prune` removes that cache. The build context is the
 workspace manifest, `Cargo.lock`, `crates/` and the entry point (`.dockerignore`): no git
 history, no `target/`, no server directory you made by hand.
+
+## From a ready binary
+
+`docker/prebuilt/Dockerfile` builds the same image (same Alpine runtime, user, `/data` volume,
+entry point and health check) from a released binary instead of compiling it: in seconds, with
+no Rust toolchain. Linux x86_64 only (on an ARM host Docker runs the image under emulation); no
+image is published. The build either takes the binary you extracted to `bin/graphersal-server`
+or downloads a release's archive and refuses it unless it matches the release's `SHA256SUMS`:
+
+```bash
+docker build -f docker/prebuilt/Dockerfile --build-arg SOURCE=github --build-arg VERSION=0.5.0 \
+  -t graphersal-server:0.5.0 .
+```
+
+Running it, upgrading it and finding the newest version: the
+[README of `docker/prebuilt/`](https://github.com/graphersal/graphersal-server/blob/main/docker/prebuilt/README.md).
 
 ## Allocator variants
 

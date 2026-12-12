@@ -140,6 +140,10 @@ docker run -d --name gsrv -p 127.0.0.1:8484:8484 -v gsrv-data:/data graphersal-s
 docker logs gsrv                             # the first admin token
 ```
 
+To skip the compilation, `docker/prebuilt/Dockerfile` builds the same image from a released Linux
+x86_64 binary, checked against the release's `SHA256SUMS`
+([README](docker/prebuilt/README.md)).
+
 More: [Installation](book/src/getting_started/installation.md).
 
 ## Quick start
