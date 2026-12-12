@@ -95,6 +95,24 @@ role only "My databases" (`mine`), anonymous only "Sign in" (`login`). The login
 the `next` of its address after a login only when it is a path from the server root (starts
 with `/`, not `//`, no backslash, space or control character); otherwise it loads `/`.
 
+### Initialization in the browser
+
+Only for a server started with `serve --init-in-browser` (or
+`GRAPHERSAL_SERVER_INIT_IN_BROWSER=1`) on a directory that is not initialized (no
+`access.toml`); UI-internal, under `/api/ui/`, before authentication, `Host`/`Origin` checked:
+
+| Method and path | Answer |
+|---|---|
+| `GET /api/ui/init` | `{"initialized": bool}`; always `true` on a server that started initialized |
+| `POST /api/ui/init` | no body. Runs the initialization of `graphersal-server init` on the directory, completes the server's start on it (the same process serves on) and answers `200 {"initialized": true, "user": "admin", "token": "<64 hex digits>"}`: the first admin's token, ONCE, in this answer only (not logged; the audit line says `server initialized via the browser`). The requests are serialized: exactly one gets the token; every later one, and every one to a server that started initialized, `409` code 7512 |
+
+While the server waits, `/healthz` answers `200 {"status": "ok", "initialized": false}`,
+`/readyz` `200 {"status": "ready", "initialized": false}`, `GET /api/info` the anonymous answer
+with `initialized: false` and the "Initialize" view of `ui_profile` (`init`), the web UI's files
+are served, and every other request answers `503` code 7511 (not retryable, no `Retry-After`).
+A failure of the initialization after the first admin was made removes its `access.toml`
+again, so a later `POST` can try once more.
+
 ### My databases (any principal)
 
 `GET /api/v1/databases` (beside the admin API, for every principal, anonymous included) answers

@@ -71,7 +71,17 @@ cited from tracked files). When this file disagrees with the code, the code wins
   (open/authenticate/login/logout, user and grant changes audited), the first admin
   (`ensure_first_admin`: `init` (`InitReport::first_admin`) and `serve::start`
   (`Running::take_first_admin`) on a directory without `access.toml`; `console::first_admin_text`
-  frames the token, printed once on stderr by `main.rs`); `Access::granted_level` (before the
+  frames the token, printed once on stderr by `main.rs`; `serve --init-in-browser` /
+  `GRAPHERSAL_SERVER_INIT_IN_BROWSER` (truthy 1/true/yes/on, else usage error; the switch wins;
+  `ServeOptions::with_init_in_browser`, daemon `StartOptions`) = `browser_init`: on a directory
+  without `access.toml` (missing/empty/server dir) `serve::start_awaiting_init` binds only,
+  writes nothing, `Running::awaits_init`; probes 200 `initialized: false`, `/api/info` view
+  `uninitialized` (`ui/init-tab.js`, model `ui/init-api.js`), every other request 503 code 7511;
+  `GET`/`POST /api/ui/init` (UI file): the one POST (gate mutex) runs `ServerDir::init` then
+  `BrowserInit::bring_up` (lock, run file, scan, loader, access, `router.ready`; parts in
+  `Initialized`, read by `Running`'s accessors and stop) and answers the token once; later 409
+  code 7512; audit `ServerInitialized`; `start` makes the layout without a first admin and waits
+  for the address line; book `guide/docker.md` "Initialize in the browser"); `Access::granted_level` (before the
   database mode) and `audit_as(principal)`; enforcement is the router's (B3)),
   `audit` (`AuditEvent` typed, `Audit` handle = sink + actor + OS user (round 3 B1:
   `with_os_user`; a record whose actor is `access::OPERATOR` carries `AuditRecord::os_user`,
