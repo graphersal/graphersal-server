@@ -134,8 +134,78 @@ pub fn start(
     serve_args: &[String],
     timeout: Duration,
 ) -> Result<Started, ServerError> {
+    start_with(
+        dir,
+        program,
+        serve_args,
+        StartOptions::new().with_timeout(timeout),
+    )
+}
+
+/// The options of [`start_with`].
+///
+/// `#[non_exhaustive]`: build it with [`StartOptions::new`] and its setters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct StartOptions {
+    /// How long [`start_with`] waits for the server to get ready ([`START_TIMEOUT`]).
+    pub timeout: Duration,
+    /// Whether the server waits for its initialization in the browser (`serve_args` must name
+    /// `--init-in-browser` too; [`crate::serve::ServeOptions::with_init_in_browser`]).
+    pub init_in_browser: bool,
+}
+
+impl Default for StartOptions {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl StartOptions {
+    /// The defaults: [`START_TIMEOUT`], the first admin made by `start`.
+    pub fn new() -> Self {
+        Self {
+            timeout: START_TIMEOUT,
+            init_in_browser: false,
+        }
+    }
+
+    /// The options waiting at most `timeout`.
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    /// The options of a server that waits for its initialization in the browser: on a
+    /// directory that is not initialized (no `access.toml`) [`start_with`] makes no first
+    /// admin (a missing or empty directory gets its layout without one, so the log has a
+    /// place), and waits for the server's address line and `/readyz` instead of its
+    /// `server.run` (written only at the initialization).
+    pub fn with_init_in_browser(mut self, on: bool) -> Self {
+        self.init_in_browser = on;
+        self
+    }
+}
+
+/// [`start`] with `options` ([`StartOptions`]).
+///
+/// `Err`: as [`start`].
+pub fn start_with(
+    dir: &Path,
+    program: &Path,
+    serve_args: &[String],
+    options: StartOptions,
+) -> Result<Started, ServerError> {
+    let timeout = options.timeout;
     crate::security::check(&ServerDir::new(dir))?;
     let root = std::path::absolute(dir).map_err(|err| ServerError::io("resolve", dir, err))?;
+    let awaiting =
+        options.init_in_browser && crate::browser_init::awaits_init(&ServerDir::new(&root))?;
+    if awaiting && !ServerDir::new(&root).config_path().is_file() {
+        // The log lives in the directory: its layout first, without the first admin (the
+        // initialization in the browser makes it).
+        ServerDir::init_with(root.clone(), false, None)?;
+    }
     let dir = ServerDir::open(&root)?;
     // A newer directory format is refused here, not in the log of a detached server; an older
     // one is upgraded by the `serve` it starts.
@@ -145,11 +215,14 @@ pub fn start(
         Err(ServerError::Locked { .. }) => return Err(already_running(&dir)),
         Err(err) => return Err(err),
     };
+    if awaiting {
+        return spawn(&dir, program, serve_args, (timeout, true), lock);
+    }
     let audit = Audit::default()
         .with_actor(Some(OPERATOR.to_string()))
         .with_os_user(crate::security::os_user());
     let first_admin = ensure_first_admin(&dir, &audit)?;
-    let started = spawn(&dir, program, serve_args, timeout, lock);
+    let started = spawn(&dir, program, serve_args, (timeout, false), lock);
     if started.is_err() {
         // A first admin nobody saw must not close the directory for good (as `serve`).
         if let Some(first) = &first_admin {
@@ -187,12 +260,14 @@ fn dir_arg(dir: &ServerDir) -> String {
     crate::console::shell_word(dir.root())
 }
 
-/// Spawns `serve` (the lock is released just before) and waits for it (module docs).
+/// Spawns `serve` (the lock is released just before) and waits for it (module docs);
+/// `awaiting`: the server waits for its initialization in the browser (no `server.run` yet: its
+/// address line and `/readyz` tell it is up).
 fn spawn(
     dir: &ServerDir,
     program: &Path,
     serve_args: &[String],
-    timeout: Duration,
+    (timeout, awaiting): (Duration, bool),
     lock: ServerLock,
 ) -> Result<Started, ServerError> {
     let log_path = dir.log_path();
@@ -252,6 +327,18 @@ fn spawn(
             Ok(None) => {}
             Err(err) => return Err(ServerError::io("wait for", program, err)),
         }
+        if awaiting
+            && let Some(run) = awaiting_run(&log_since(&log_path, offset), pid)
+            && is_ready(run.address)
+        {
+            return Ok(Started {
+                pid,
+                run,
+                log: log_path.clone(),
+                output: log_since(&log_path, offset),
+                first_admin: None,
+            });
+        }
         if let Ok(Some(mut run)) = RunInfo::read(dir)
             && run.pid == pid
             && is_ready(run.address)
@@ -286,6 +373,23 @@ fn spawn(
         }
         std::thread::sleep(Duration::from_millis(100));
     }
+}
+
+/// The run information of a server `pid` waiting for its initialization in the browser, read
+/// from the address line in its `output` (it writes no `server.run` before).
+fn awaiting_run(output: &str, pid: u32) -> Option<RunInfo> {
+    let url = output
+        .lines()
+        .find_map(|line| line.strip_prefix(ADDRESS_PREFIX))?
+        .trim();
+    let address: SocketAddr = url
+        .strip_prefix("http://")?
+        .trim_end_matches('/')
+        .parse()
+        .ok()?;
+    let mut run = RunInfo::new(address, url.to_string());
+    run.pid = pid;
+    Some(run)
 }
 
 /// Opens the log for appending (created owner only).

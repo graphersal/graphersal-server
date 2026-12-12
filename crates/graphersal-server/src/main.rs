@@ -96,6 +96,7 @@ Usage:
       a new directory.
   graphersal-server serve --dir DIR [--listen ADDR] [--max-connections N]
                          [--header-timeout SECS] [--idle-timeout SECS] [--readers N|auto]
+                         [--init-in-browser]
       Serve the server directory DIR (HTTP/1.1 and h2c). ADDR (IP:PORT, port 0 = a free
       port) overrides server.toml's listen; the other options override its [limits]
       max_connections (open connections served at once; one more is answered 503),
@@ -103,13 +104,21 @@ Usage:
       database for the calls that only read: auto = the CPUs, at most 8; 0 to 64, 0 =
       every call on the database's one session thread). The bound address is written to DIR/server.run while the server
       runs. Ctrl+C, SIGTERM or `stop` stops it. Runs in the foreground (for systemd, launchd
-      and other service managers).
+      and other service managers). --init-in-browser (or GRAPHERSAL_SERVER_INIT_IN_BROWSER=1):
+      a DIR that is not initialized (missing, empty, or without access.toml) is not
+      touched and no token is printed: the server waits until its web page's Initialize
+      button initializes DIR (as init) and shows the first admin's token there, once
+      (for container platforms that ship stderr to a log store); every other request is
+      503 until then.
   graphersal-server start --dir DIR [serve options] [--timeout SECS]
       serve in the background: a detached process (its own session on unix, no console
       window on Windows), stdout and stderr appended to DIR/logs/server.log. Waits until it
       is ready (GET /readyz; at most SECS, default 60), prints its start block (and, for a
       directory without access.toml, the first admin's token, once) and its address on
-      stdout. Refused while a server runs on DIR; on failure the log's last lines.
+      stdout. Refused while a server runs on DIR; on failure the log's last lines. With
+      --init-in-browser a missing or empty DIR gets its layout without a first admin (for
+      its log) and the server waits for the initialization in the browser; `stop` and
+      `status` see it only once it is initialized.
   graphersal-server stop --dir DIR [--timeout SECS]
       Asks the server running on DIR to stop (POST /api/v1/admin/shutdown with the operator
       token of DIR/server.run; SIGTERM when its API cannot be reached, unix) and waits until
@@ -547,6 +556,20 @@ fn print_first_admin(first: &graphersal_server::FirstAdmin, dir: &std::path::Pat
     ));
 }
 
+/// The environment variable that turns `--init-in-browser` on (`serve`, `start`).
+const INIT_IN_BROWSER_ENV: &str = "GRAPHERSAL_SERVER_INIT_IN_BROWSER";
+
+/// A switch's value from the environment: `1`, `true`, `yes`, `on` are on; `0`, `false`, `no`,
+/// `off` and the empty text off (any case, surrounding blanks ignored); `None` for anything
+/// else.
+fn parse_truthy(value: &str) -> Option<bool> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Some(true),
+        "" | "0" | "false" | "no" | "off" => Some(false),
+        _ => None,
+    }
+}
+
 /// The `serve` options of a command line (`serve`, `start`).
 struct ServeArgs {
     dir: String,
@@ -567,8 +590,13 @@ fn parse_serve(command: &str, args: &[String]) -> Result<ServeArgs, ExitCode> {
     let mut idle_timeout = None;
     let mut readers = None;
     let mut timeout = None;
+    let mut init_in_browser = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
+        if arg == "--init-in-browser" {
+            init_in_browser = true;
+            continue;
+        }
         let (flag, inline) = match arg.split_once('=') {
             Some((flag, value)) if flag.starts_with("--") => (flag, Some(value.to_string())),
             _ => (arg.as_str(), None),
@@ -595,6 +623,24 @@ fn parse_serve(command: &str, args: &[String]) -> Result<ServeArgs, ExitCode> {
     };
     let mut options = ServeOptions::new();
     let mut passthrough = Vec::new();
+    // The switch wins; else the environment variable (a truthy value).
+    let init_in_browser = init_in_browser
+        || match std::env::var(INIT_IN_BROWSER_ENV) {
+            Ok(value) => match parse_truthy(&value) {
+                Some(on) => on,
+                None => {
+                    return Err(usage_error(&format!(
+                        "{INIT_IN_BROWSER_ENV}={value:?}: give 1, true, yes or on (or 0, false, \
+                         no, off)"
+                    )));
+                }
+            },
+            Err(_) => false,
+        };
+    if init_in_browser {
+        options = options.with_init_in_browser(true);
+        passthrough.push("--init-in-browser".to_string());
+    }
     if let Some(listen) = listen {
         match parse_listen(&listen) {
             Ok(addr) => options = options.with_listen(addr),
@@ -719,7 +765,10 @@ fn start_command(args: &[String]) -> ExitCode {
     };
     let dir = PathBuf::from(&parsed.dir);
     let timeout = parsed.timeout.unwrap_or(daemon::START_TIMEOUT);
-    match daemon::start(&dir, &program, &parsed.passthrough, timeout) {
+    let options = daemon::StartOptions::new()
+        .with_init_in_browser(parsed.options.init_in_browser)
+        .with_timeout(timeout);
+    match daemon::start_with(&dir, &program, &parsed.passthrough, options) {
         Ok(started) => {
             let (block, address) = console::started_output(&started);
             if !block.is_empty() {
@@ -2223,6 +2272,20 @@ fn restore_command(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::USAGE;
+
+    #[test]
+    fn the_init_in_browser_variable_takes_switch_values_only() {
+        use super::parse_truthy;
+        for on in ["1", "true", "TRUE", " yes ", "On"] {
+            assert_eq!(parse_truthy(on), Some(true), "{on}");
+        }
+        for off in ["", "0", "false", "No", "off"] {
+            assert_eq!(parse_truthy(off), Some(false), "{off}");
+        }
+        assert_eq!(parse_truthy("maybe"), None);
+        assert!(USAGE.contains("--init-in-browser"));
+        assert!(USAGE.contains(super::INIT_IN_BROWSER_ENV));
+    }
 
     /// This file's source: the dispatch tables the help must cover.
     const SOURCE: &str = include_str!("main.rs");

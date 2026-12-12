@@ -227,6 +227,13 @@ pub enum AuditEvent {
         /// The last four characters of its token.
         token_last4: String,
     },
+    /// The server directory was initialized through `POST /api/ui/init` (`serve
+    /// --init-in-browser`): its first admin's token went to that request only.
+    #[non_exhaustive]
+    ServerInitialized {
+        /// How (`"the browser"`).
+        via: String,
+    },
     /// A user was removed (with its grants and browser sessions).
     #[non_exhaustive]
     UserRemoved {
@@ -576,6 +583,7 @@ impl fmt::Display for AuditEvent {
                 f,
                 "first admin '{name}' created (token …{token_last4}, printed once)"
             ),
+            AuditEvent::ServerInitialized { via } => write!(f, "server initialized via {via}"),
             AuditEvent::UserRemoved { name } => write!(f, "user '{name}' removed"),
             AuditEvent::RolesSet { name, roles } => {
                 write!(f, "user '{name}' roles set to [{}]", roles.join(", "))

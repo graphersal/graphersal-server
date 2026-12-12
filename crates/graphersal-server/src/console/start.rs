@@ -42,6 +42,11 @@ pub fn start_block(running: &Running) -> String {
         &running.address().to_string(),
         config,
     ));
+    if running.awaits_init() {
+        out.push(String::new());
+        out.push(text::render(&[awaiting_init_section(running)]));
+        return out.join("\n");
+    }
     if let Some(done) = running.directory_upgrade() {
         out.push(warning_row(format!(
             "the server directory was upgraded from format {} to {}: an older \
@@ -160,6 +165,30 @@ fn warning_row(text: String) -> String {
         .map(|line| line.strip_prefix("  ").unwrap_or(line).to_string())
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// The one section of a server waiting for its initialization in the browser (`serve
+/// --init-in-browser`): where to initialize it. No token: the browser gets it.
+fn awaiting_init_section(running: &Running) -> Section {
+    let url = running.url().trim_end_matches('/');
+    let mut server = Section::new("Server (waiting for its initialization in the browser)");
+    server.unwrapped("directory", running.dir().root().display().to_string());
+    server.row("version", env!("CARGO_PKG_VERSION").to_string());
+    let reach = match running.exposure() {
+        Exposure::Network => "REACHABLE FROM THE NETWORK",
+        _ => "loopback, this machine only",
+    };
+    server.row("listening", format!("{} ({reach})", running.address()));
+    server.unwrapped("initialize", format!("{url}/"));
+    server.row(
+        "state",
+        "NOT INITIALIZED: no first admin and no token exist yet (serve created nothing); open \
+         the address above in a browser and press Initialize: the first admin's token is \
+         shown there, once (never in this output); until then every request but the probes \
+         and that page answers 503",
+    );
+    server.unwrapped("stop", "Ctrl+C or SIGTERM".to_string());
+    server
 }
 
 /// The sections of the start block.

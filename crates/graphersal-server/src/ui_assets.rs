@@ -4,7 +4,8 @@
 //! tabs over the admin API, the header with the principal and its logout), served by the router
 //! under [`FILES_PREFIX`] before the embedded playground. The profile depends on who asks
 //! ([`View`]): an admin gets `profile.json` as it is, a user without the admin role the "My
-//! databases" tab only, anonymous the "Sign in" tab only (`ui/profile-views.json` replaces the
+//! databases" tab only, anonymous the "Sign in" tab only, a server waiting for its
+//! initialization in the browser the "Initialize" tab only (`ui/profile-views.json` replaces the
 //! keys it names), so a page never shows a tab its principal cannot use. The
 //! profile names its style sheet in `styles` (the playground links it once the profile is
 //! resolved), so the root serves the embedded `index.html` unchanged. `ui/tests/` stays out: the
@@ -23,12 +24,14 @@ const PROFILE: &str = include_str!("../ui/profile.json");
 const VIEWS: &str = include_str!("../ui/profile-views.json");
 
 /// The files under [`FILES_PREFIX`]: name and bytes.
-const FILES: [(&str, &[u8]); 29] = [
+const FILES: [(&str, &[u8]); 31] = [
     ("profile.json", PROFILE.as_bytes()),
     ("profile-views.json", VIEWS.as_bytes()),
     ("access-api.js", include_bytes!("../ui/access-api.js")),
     ("header.js", include_bytes!("../ui/header.js")),
     ("login-tab.js", include_bytes!("../ui/login-tab.js")),
+    ("init-api.js", include_bytes!("../ui/init-api.js")),
+    ("init-tab.js", include_bytes!("../ui/init-tab.js")),
     ("mine-tab.js", include_bytes!("../ui/mine-tab.js")),
     ("users-tab.js", include_bytes!("../ui/users-tab.js")),
     ("server-ui.css", include_bytes!("../ui/server-ui.css")),
@@ -76,6 +79,9 @@ pub(crate) enum View {
     User,
     /// No credentials: "Sign in" (with the databases anonymous grants open).
     Anonymous,
+    /// A server waiting for its initialization in the browser ([`crate::browser_init`]):
+    /// "Initialize" only.
+    Uninitialized,
 }
 
 impl View {
@@ -96,6 +102,7 @@ impl View {
             View::Admin => None,
             View::User => Some("user"),
             View::Anonymous => Some("anonymous"),
+            View::Uninitialized => Some("uninitialized"),
         }
     }
 }
@@ -228,6 +235,7 @@ mod tests {
         );
         assert_eq!(ids(View::User), ["mine"]);
         assert_eq!(ids(View::Anonymous), ["login"]);
+        assert_eq!(ids(View::Uninitialized), ["init"]);
         use crate::access::Principal;
         assert_eq!(View::of(&Principal::operator()), View::Admin);
         assert_eq!(View::of(&Principal::anonymous()), View::Anonymous);

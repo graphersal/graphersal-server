@@ -7109,3 +7109,153 @@ fn the_query_cache_capacity_is_set_at_start_and_changed_at_once_over_http() {
     );
     assert_eq!(in_effect(), 256);
 }
+
+/// `serve` with `GRAPHERSAL_SERVER_INIT_IN_BROWSER=1` on an empty directory: nothing is created
+/// and no token printed; the probes are ready, every other endpoint `503`; one `POST
+/// /api/ui/init` initializes the directory and answers the first admin's token, which then logs
+/// a browser in and calls the admin API; a second `POST` is `409`; the token never reaches
+/// stderr or stdout.
+#[test]
+fn init_in_browser_hands_the_token_to_the_browser_only() {
+    use std::io::BufRead;
+    let temp = TempDir::new("init-browser");
+    let root = temp.path().join("srv");
+    std::fs::create_dir(&root).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let mut server = ServerProcess::spawn(
+        Command::new(BIN)
+            .args([
+                "serve",
+                "--dir",
+                root.to_str().unwrap(),
+                "--listen",
+                "127.0.0.1:0",
+            ])
+            .env("GRAPHERSAL_SERVER_INIT_IN_BROWSER", "1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
+    // No run file before the initialization: the address comes from the stdout line.
+    let mut stdout = std::io::BufReader::new(server.0.stdout.take().unwrap());
+    let mut line = String::new();
+    stdout.read_line(&mut line).unwrap();
+    let url = line
+        .trim()
+        .strip_prefix("Graphersal server: ")
+        .unwrap_or_else(|| panic!("{line}"))
+        .to_string();
+    let address: SocketAddr = url
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .parse()
+        .unwrap();
+    let anonymous = |method: &str, path: &str, body: &str| {
+        let headers: &[(&str, &str)] = if body.is_empty() {
+            &[]
+        } else {
+            &[("Content-Type", "application/json")]
+        };
+        send(address, method, path, headers, "", body)
+    };
+
+    let (status, _, body) = anonymous("GET", "/readyz", "");
+    assert_eq!(status, 200);
+    assert_eq!(
+        json(&body),
+        serde_json::json!({"status": "ready", "initialized": false})
+    );
+    assert_eq!(anonymous("GET", "/healthz", "").0, 200);
+    let (status, _, body) = anonymous("GET", "/api/info", "");
+    assert_eq!(status, 200);
+    assert_eq!(json(&body)["initialized"], false);
+    assert_eq!(anonymous("GET", "/", "").0, 200);
+    for (method, path) in [
+        ("GET", "/api/v1/admin/databases"),
+        ("POST", "/api/v1/admin/databases"),
+        ("GET", "/api/v1/databases"),
+        ("POST", "/mcp"),
+        ("GET", "/db/acme/api/v1/info"),
+        ("POST", "/api/ui/login"),
+    ] {
+        let (status, _, body) = anonymous(method, path, "");
+        assert_eq!(status, 503, "{method} {path}: {body}");
+        assert_eq!(json(&body)["code"], 7511, "{method} {path}");
+    }
+    // The directory is untouched.
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+
+    let (status, _, body) = anonymous("POST", "/api/ui/init", "");
+    assert_eq!(status, 200, "{body}");
+    let answer = json(&body);
+    assert_eq!(answer["user"], "admin");
+    let token = answer["token"].as_str().unwrap().to_string();
+    assert!(root.join("access.toml").is_file());
+    let dir = ServerDir::open(&root).unwrap();
+    assert_eq!(wait_for_run_file(&dir).address, address);
+
+    // The token logs a browser in, and calls the admin API as a bearer token.
+    let login = serde_json::json!({ "token": token }).to_string();
+    let (status, head, body) = anonymous("POST", "/api/ui/login", &login);
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(json(&body)["principal"]["admin"], true);
+    let cookie = header_of(&head, "Set-Cookie")
+        .and_then(|value| value.split(';').next())
+        .unwrap()
+        .to_string();
+    let (status, _, body) = send(
+        address,
+        "GET",
+        "/api/v1/admin/databases",
+        &[("Cookie", &cookie)],
+        "",
+        "",
+    );
+    assert_eq!(status, 200, "{body}");
+    let bearer = format!("Authorization: Bearer {token}\r\n");
+    let (status, _, body) = send(address, "GET", "/api/v1/admin/server", &[], &bearer, "");
+    assert_eq!(status, 200, "{body}");
+    let (status, _, body) = anonymous("GET", "/api/v1/admin/databases", "");
+    assert_eq!(status, 401, "{body}");
+
+    // Never again.
+    let (status, _, body) = anonymous("POST", "/api/ui/init", "");
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(json(&body)["code"], 7512);
+    assert!(!body.contains(&token));
+
+    server.0.stdout = Some(stdout.into_inner());
+    let (stdout, stderr) = stop_and_wait(&mut server);
+    assert!(!stderr.contains(&token), "{stderr}");
+    assert!(!stdout.contains(&token), "{stdout}");
+    assert!(!stderr.contains("FIRST ADMIN TOKEN"), "{stderr}");
+    assert!(
+        stderr.contains("waiting for its initialization in the browser"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("server initialized via the browser"),
+        "{stderr}"
+    );
+}
+
+/// A value of `GRAPHERSAL_SERVER_INIT_IN_BROWSER` that is no switch is a usage error.
+#[test]
+fn init_in_browser_takes_only_a_switch_value_from_the_environment() {
+    let temp = TempDir::new("init-browser-env");
+    let out = Command::new(BIN)
+        .args(["serve", "--dir", temp.path().to_str().unwrap()])
+        .env("GRAPHERSAL_SERVER_INIT_IN_BROWSER", "maybe")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        text(&out.stderr).contains("GRAPHERSAL_SERVER_INIT_IN_BROWSER"),
+        "{}",
+        text(&out.stderr)
+    );
+    assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
+}

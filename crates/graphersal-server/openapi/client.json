@@ -2590,6 +2590,20 @@
         "title": "Server directory locked"
       },
       {
+        "code": 7511,
+        "name": "server_not_initialized",
+        "retryable": false,
+        "status": 503,
+        "title": "Server not initialized"
+      },
+      {
+        "code": 7512,
+        "name": "already_initialized",
+        "retryable": false,
+        "status": 409,
+        "title": "Server already initialized"
+      },
+      {
         "code": 9501,
         "name": "refused",
         "retryable": false,

@@ -216,6 +216,10 @@ pub struct ServeOptions {
     /// ([`ServeOptions::with_exit_after_stop`]): the graphs of the cleanly closed databases are
     /// then left to the process's exit instead of being freed.
     pub exit_after_stop: bool,
+    /// Whether a server directory that is not initialized yet (no `access.toml`) waits for its
+    /// initialization in the browser instead of printing a first admin's token
+    /// ([`ServeOptions::with_init_in_browser`], `serve --init-in-browser`).
+    pub init_in_browser: bool,
     /// The body deadline of requests without credentials (tests shorten it; `None`:
     /// [`UNAUTHENTICATED_BODY_DEADLINE`]).
     pub(crate) body_deadline: Option<Duration>,
@@ -313,6 +317,19 @@ impl ServeOptions {
         self
     }
 
+    /// The options for a server that, on a directory that is not initialized (no
+    /// `access.toml`: missing, empty, or a server directory without one), creates nothing and
+    /// prints no token: it serves the probes (`/readyz` `200` with `"initialized": false`), the
+    /// web UI with its initialization page and `GET`/`POST /api/ui/init`, every other request
+    /// `503` (code 7511), until one `POST /api/ui/init` initializes the directory as `init`
+    /// does and receives the first admin's token in its answer (the module `browser_init`).
+    /// Default `false`: the first admin's token is made at start ([`Running::take_first_admin`]).
+    /// A directory with `access.toml` starts as always.
+    pub fn with_init_in_browser(mut self, on: bool) -> Self {
+        self.init_in_browser = on;
+        self
+    }
+
     /// The options with a shorter body deadline for requests without credentials (tests).
     #[cfg(test)]
     pub(crate) fn with_body_deadline(mut self, deadline: Duration) -> Self {
@@ -367,10 +384,13 @@ pub struct Running {
     /// stop and joined by the shutdown before the databases are unloaded, so it never logs
     /// after the stop lines nor writes `models/models.toml` after the lock is released.
     adoption: Option<Adoption>,
+    /// The initialization in the browser this server waits for, or ran
+    /// ([`ServeOptions::with_init_in_browser`]); `None`: the directory was initialized at start.
+    browser_init: Option<Arc<crate::browser_init::BrowserInit>>,
 }
 
 /// The background thread of [`crate::ops::Admin::adopt_all_until`] and its stop flag.
-struct Adoption {
+pub(crate) struct Adoption {
     stop: Arc<AtomicBool>,
     thread: std::thread::JoinHandle<()>,
 }
@@ -409,6 +429,9 @@ pub fn start(
     // The directory must be private to this OS user before anything in it is read or written.
     let root = root.into();
     crate::security::check(&ServerDir::new(&root))?;
+    if options.init_in_browser && crate::browser_init::awaits_init(&ServerDir::new(&root))? {
+        return start_awaiting_init(root, options);
+    }
     let dir = ServerDir::open(root)?;
     // A directory of a format this binary does not open is refused before anything else.
     crate::dir_format::check(&dir)?;
@@ -550,6 +573,7 @@ pub fn start(
         unclean: None,
         directory_upgrade,
         adoption: None,
+        browser_init: None,
     };
     // The scan with the lock held and the listener up: the probes answer meanwhile.
     match Registry::scan(&running.dir) {
@@ -638,21 +662,7 @@ pub fn start(
             admin,
         ));
     }
-    // In the background: every idle database's model blobs shared through `models/`, and
-    // `models/models.toml` rebuilt (problems are logged, never fatal; a database that loads
-    // meanwhile is skipped).
-    let admin = crate::ops::Admin::online(running.loader.clone());
-    let stop = Arc::new(AtomicBool::new(false));
-    let flag = stop.clone();
-    match std::thread::Builder::new()
-        .name("graphersal-server-models".to_string())
-        .spawn(move || admin.adopt_all_until(&flag))
-    {
-        Ok(thread) => running.adoption = Some(Adoption { stop, thread }),
-        Err(err) => {
-            tracing::warn!(target: "graphersal_server", "models: cannot start the adoption: {err}")
-        }
-    }
+    running.adoption = start_adoption(&running.loader);
     // The console prints the start block (and, on a network bind, the warning) right after
     // this returns, so a library caller only gets a debug line here: the warning must appear
     // exactly once.
@@ -669,7 +679,161 @@ pub fn start(
     Ok(running)
 }
 
+/// Starts sharing every idle database's model blobs through `models/` in the background, and
+/// rebuilding `models/models.toml` (problems are logged, never fatal; a database that loads
+/// meanwhile is skipped).
+pub(crate) fn start_adoption(loader: &Arc<Loader>) -> Option<Adoption> {
+    let admin = crate::ops::Admin::online(loader.clone());
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    match std::thread::Builder::new()
+        .name("graphersal-server-models".to_string())
+        .spawn(move || admin.adopt_all_until(&flag))
+    {
+        Ok(thread) => Some(Adoption { stop, thread }),
+        Err(err) => {
+            tracing::warn!(target: "graphersal_server", "models: cannot start the adoption: {err}");
+            None
+        }
+    }
+}
+
+/// [`start`] on a directory that waits for its initialization in the browser
+/// ([`ServeOptions::with_init_in_browser`]): the listener only, nothing written. The rest of
+/// the start runs when `POST /api/ui/init` initializes the directory
+/// (`browser_init::BrowserInit::initialize`).
+fn start_awaiting_init(
+    root: std::path::PathBuf,
+    options: ServeOptions,
+) -> Result<Running, ServerError> {
+    let dir = ServerDir::new(root);
+    // A server directory without `access.toml` keeps its `server.toml` (read, never written).
+    let config = if dir.config_path().is_file() {
+        crate::dir_format::check(&dir)?;
+        dir.load_config()?
+    } else {
+        ServerConfig::default()
+    };
+    let listen = match options.listen {
+        Some(listen) => listen,
+        None => config.listen_addr()?,
+    };
+    let limits = ConnectionLimits::of(&config.limits, &options);
+    check_limits(&limits)?;
+    let bind_error = |message: String| ServerError::Bind {
+        address: listen.to_string(),
+        message,
+    };
+    let socket = std::net::TcpListener::bind(listen).map_err(|err| bind_error(err.to_string()))?;
+    let address = socket
+        .local_addr()
+        .map_err(|err| bind_error(err.to_string()))?;
+    socket
+        .set_nonblocking(true)
+        .map_err(|err| bind_error(err.to_string()))?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .thread_name("graphersal-server-http")
+        .max_blocking_threads(blocking_threads(limits.max_connections))
+        .enable_io()
+        .enable_time()
+        .build()
+        .map_err(|err| ServerError::Thread {
+            message: err.to_string(),
+        })?;
+    let socket = {
+        let _entered = runtime.enter();
+        tokio::net::TcpListener::from_std(socket).map_err(|err| bind_error(err.to_string()))?
+    };
+    let exposure = if address.ip().is_loopback() {
+        Exposure::Loopback
+    } else {
+        Exposure::Network
+    };
+    let url = url_of(address);
+    let host_check = HostCheck::new(exposure, address.port(), &url)
+        .with_allowed_hosts(config.http.allowed_hosts.clone())
+        .with_hint(host_hint(&url));
+    let facts = crate::control::ServerFacts::now(address, url.clone()).with_memory(
+        crate::usage::MemorySettings {
+            limit: config.limits.memory_limit,
+            headroom: config.limits.memory_headroom,
+        },
+    );
+    let init = Arc::new(crate::browser_init::BrowserInit::new(
+        dir.clone(),
+        crate::browser_init::Listening {
+            address,
+            url: url.clone(),
+            listen_given: options.listen.is_some(),
+            host_check: host_check.clone(),
+            started_at_ms: facts.started_at_ms(),
+            readers: options.readers,
+            exit_after_stop: options.exit_after_stop,
+        },
+    ));
+    let shared = Arc::new(Shared {
+        router: Router::new(host_check.clone())
+            .with_modes(Modes::of(&config))
+            .with_control(facts, options.stop_hook.clone())
+            .with_browser_init(init.clone()),
+        in_flight: AtomicUsize::new(0),
+        limits,
+        body_deadline: options
+            .body_deadline
+            .unwrap_or(UNAUTHENTICATED_BODY_DEADLINE),
+        connections: Arc::new(Semaphore::new(limits.max_connections)),
+        overflow: Arc::new(Semaphore::new(OVERFLOW_CONNECTIONS)),
+        saturated: AtomicBool::new(false),
+    });
+    let (stop, stop_rx) = watch::channel(false);
+    let accept = runtime.spawn(accept(socket, shared.clone(), stop_rx));
+    // Placeholders until the initialization: an empty registry, a loader without MCP (nothing
+    // of the directory is read).
+    let registry = Registry::empty(&dir);
+    let loader = Loader::with_backup_root(registry.clone(), host_check, None, None);
+    tracing::debug!(
+        target: "graphersal_server",
+        "serving {} on {}: waiting for the initialization in the browser",
+        dir.root().display(),
+        url
+    );
+    Ok(Running {
+        dir,
+        shared,
+        listener: Some(Listener {
+            runtime,
+            accept,
+            stop,
+        }),
+        lock: None,
+        registry,
+        loader,
+        address,
+        url,
+        exposure,
+        config,
+        access: None,
+        first_admin: None,
+        unclean: None,
+        directory_upgrade: None,
+        adoption: None,
+        browser_init: Some(init),
+    })
+}
+
 impl Running {
+    /// What the initialization in the browser made, once it ran.
+    fn initialized(&self) -> Option<&crate::browser_init::Initialized> {
+        self.browser_init.as_ref().and_then(|init| init.done())
+    }
+
+    /// Whether the server waits for its initialization in the browser
+    /// ([`ServeOptions::with_init_in_browser`]): `true` until a `POST /api/ui/init` initialized
+    /// the directory; then the server serves as if it had started on it.
+    pub fn awaits_init(&self) -> bool {
+        self.browser_init.is_some() && self.initialized().is_none()
+    }
+
     /// The directory format upgrade this start ran before it read the directory
     /// ([`crate::dir_format`]; `None`: the directory had the current format).
     pub fn directory_upgrade(&self) -> Option<&crate::dir_format::DirectoryUpgrade> {
@@ -704,20 +868,24 @@ impl Running {
         &self.dir
     }
 
-    /// The database registry (scanned at start).
+    /// The database registry (scanned at start, or at the initialization in the browser;
+    /// empty while the server [`Self::awaits_init`]).
     pub fn registry(&self) -> &Arc<Registry> {
-        &self.registry
+        self.initialized()
+            .map_or(&self.registry, |done| &done.registry)
     }
 
     /// The loaded databases and their loads ([`Loader`]).
     pub fn loader(&self) -> &Arc<Loader> {
-        &self.loader
+        self.initialized().map_or(&self.loader, |done| &done.loader)
     }
 
-    /// The access state (users, grants, the authenticator chain, browser sessions): always
-    /// `Some` for a server [`start`] returned.
+    /// The access state (users, grants, the authenticator chain, browser sessions): `Some` for
+    /// a server [`start`] returned, except while it [`Self::awaits_init`].
     pub fn access(&self) -> Option<&Arc<Access>> {
-        self.access.as_ref()
+        self.access
+            .as_ref()
+            .or_else(|| self.initialized().map(|done| &done.access))
     }
 
     /// The first admin made at this start (the directory had no `access.toml`): its token, to
@@ -742,7 +910,7 @@ impl Running {
     /// The reader threads every database it loads gets (`[limits] readers` resolved, or the
     /// `serve --readers` override; `0`: every call on a database's one session thread).
     pub fn readers(&self) -> usize {
-        self.loader.readers()
+        self.loader().readers()
     }
 
     /// Stops the server (module docs): `Err` only when `server.run` cannot be removed (the
@@ -765,7 +933,8 @@ impl Running {
             .block_on(async { tokio::time::timeout(STOP_GRACE, accept).await });
         // The running queries end at their next cancel check instead of being awaited (as the
         // graphersal CLI's dev server stops).
-        let cancelled = self.loader.cancel_runs();
+        let loader = self.loader().clone();
+        let cancelled = loader.cancel_runs();
         if cancelled > 0 {
             tracing::info!(
                 target: "graphersal_server",
@@ -782,18 +951,22 @@ impl Running {
         }
         // The model adoption ends (after the database it is at) before the databases are
         // unloaded and the lock is released: it writes into the server directory.
-        if let Some(adoption) = self.adoption.take() {
+        let adoption = self.adoption.take().or_else(|| {
+            self.initialized()
+                .and_then(|done| crate::browser_init::take(&done.adoption))
+        });
+        if let Some(adoption) = adoption {
             adoption.stop.store(true, Ordering::SeqCst);
             if adoption.thread.join().is_err() {
                 tracing::warn!(target: "graphersal_server", "stopping: the model adoption panicked");
             }
         }
         // Every database unloaded, its Store closed cleanly, before the lock is released.
-        match self.loader.shutdown() {
+        match loader.shutdown() {
             // A clean stop: no database is left to check at the next start, except one whose
             // background verify the stop cut short (it stays in `server.open`).
             Ok(()) => {
-                if let Err(err) = self.loader.end_open_record(&self.dir) {
+                if let Err(err) = loader.end_open_record(&self.dir) {
                     tracing::warn!(target: "graphersal_server", "stopping: {err}");
                 }
             }
@@ -804,6 +977,9 @@ impl Running {
         let removed = RunInfo::remove(&self.dir);
         // The lock last: the run file is gone before another server may start.
         self.lock.take();
+        if let Some(done) = self.initialized() {
+            drop(crate::browser_init::take(&done.lock));
+        }
         tracing::info!(target: "graphersal_server", "stopped serving {}", self.dir.root().display());
         removed
     }
@@ -1204,7 +1380,7 @@ fn probe(shared: &Shared, request: &hyper::Request<Incoming>) -> Option<hyper::R
         return None;
     }
     let method = Method::parse(request.method().as_str());
-    let answer = shared.router.lifecycle.probe(&method, path)?;
+    let answer = shared.router.probe(&method, path)?;
     let (status, headers, body) = crate::router::no_store(answer).into_parts();
     let mut response = build(status, &headers, Outgoing::full(body));
     // A probe's body (none expected) is never read: the connection closes after it.

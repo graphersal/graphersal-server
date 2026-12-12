@@ -141,6 +141,9 @@ pub(crate) struct Router {
     facts: Option<crate::control::ServerFacts>,
     /// What `POST /api/v1/admin/shutdown` calls ([`crate::control`]).
     stop_hook: Option<crate::serve::StopHook>,
+    /// The initialization in the browser this server waits for or ran
+    /// ([`crate::browser_init`]); `None`: it started initialized.
+    browser_init: Option<Arc<crate::browser_init::BrowserInit>>,
 }
 
 /// The `Max-Age` of the login cookie without a session lifetime (`[sessions] lifetime_secs =
@@ -282,7 +285,31 @@ impl Router {
             modes: Modes::default(),
             facts: None,
             stop_hook: None,
+            browser_init: None,
         }
+    }
+
+    /// The router of a server waiting for its initialization in the browser (`init`): until
+    /// it ran, only the probes, the web UI and `/api/ui/init` answer ([`crate::browser_init`]).
+    pub(crate) fn with_browser_init(mut self, init: Arc<crate::browser_init::BrowserInit>) -> Self {
+        self.browser_init = Some(init);
+        self
+    }
+
+    /// The initialization this server still waits for, if any.
+    fn awaited_init(&self) -> Option<&crate::browser_init::BrowserInit> {
+        self.browser_init.as_deref().filter(|init| init.pending())
+    }
+
+    /// The answer of a health probe (`/healthz`, `/readyz`; `None` for every other request):
+    /// the lifecycle's, or `200` with `"initialized": false` while the server waits for its
+    /// initialization in the browser (a stop still answers `503 stopping`).
+    pub(crate) fn probe(&self, method: &Method, url: &str) -> Option<Response> {
+        let answer = self.lifecycle.probe(method, url)?;
+        if self.awaited_init().is_some() && self.lifecycle.state() == Lifecycle::Loading {
+            return Some(crate::browser_init::probe(method, url).unwrap_or(answer));
+        }
+        Some(answer)
     }
 
     /// The router with the server's facts and its stop hook ([`crate::control`]).
@@ -417,8 +444,12 @@ impl Router {
     /// [`Self::answer`] before [`no_store`].
     fn answer_uncached(&self, request: Request<'_>) -> Answer {
         // Probes first: no Host check (a Kubernetes probe names the pod IP), no lock.
-        if let Some(answer) = self.lifecycle.probe(request.method(), request.url()) {
+        if let Some(answer) = self.probe(request.method(), request.url()) {
             return Answer::Response(answer);
+        }
+        // Waiting for the initialization in the browser: the UI and `/api/ui/init` only.
+        if let Some(init) = self.awaited_init() {
+            return Answer::Response(self.answer_uninitialized(init, request));
         }
         // Loading or stopping: 503.
         let Some(loader) = self.loader.get() else {
@@ -485,6 +516,14 @@ impl Router {
             return Answer::Response(self.not_serving());
         };
         let method = request.method().clone();
+        if path == crate::browser_init::INIT {
+            return Answer::Response(crate::browser_init::answer(
+                self.browser_init.as_deref(),
+                self,
+                &request,
+                shown,
+            ));
+        }
         if path == LOGIN || path == LOGOUT {
             let answer = if method != Method::Post {
                 Err(not_allowed(&method, shown))
@@ -880,6 +919,49 @@ impl Router {
         Ok(Response::json(200, &answer))
     }
 
+    /// A request while the server waits for its initialization in the browser
+    /// ([`crate::browser_init`]): the Host/Origin checks, then `/api/ui/init`, the root
+    /// `GET /api/info` (the initialization view of the UI profile), the UI files and the
+    /// playground; every other request `503` (code 7511).
+    fn answer_uninitialized(
+        &self,
+        init: &crate::browser_init::BrowserInit,
+        request: Request<'_>,
+    ) -> Response {
+        if self.lifecycle.state() == Lifecycle::Stopping {
+            return self.not_serving();
+        }
+        if let Err(refused) = self.host_check.check(&request) {
+            return error_response(refused);
+        }
+        let url = request.url().to_string();
+        let shown = url.split_once('?').map_or(url.as_str(), |(path, _)| path);
+        let method = request.method().clone();
+        let path = crate::api_version::canonical(&method, shown);
+        let read = matches!(method, Method::Get | Method::Head);
+        if path == crate::browser_init::INIT && shown != path {
+            return crate::browser_init::answer(Some(init), self, &request, shown);
+        }
+        if (path == "/api/info" || shown == "/api/v1/info") && read {
+            return uninitialized_info(self.show_version_to_anonymous())
+                .map_or_else(error_response, |info| Response::json(200, &info));
+        }
+        let api = path == "/api"
+            || path.starts_with("/api/")
+            || path == crate::mcp::ENDPOINT
+            || mounts::split_db_path(&path).is_some()
+            || crate::api_version::spec_file_of(shown).is_some()
+            || shown == crate::openapi::CLIENT_SPEC_PATH;
+        if api || !read {
+            return crate::browser_init::not_initialized();
+        }
+        let answer = match path.strip_prefix(crate::ui_assets::FILES_PREFIX) {
+            Some(name) => profile_file(&path, name),
+            None => self.serve_ui(&path),
+        };
+        answer.unwrap_or_else(error_response)
+    }
+
     /// A file of the playground at the root (`/` and a directory: its `index.html`).
     fn serve_ui(&self, path: &str) -> Result<Response, Problem> {
         let not_found = || Problem::new(codes::NOT_FOUND, format!("not found: {path}"));
@@ -1226,6 +1308,17 @@ fn anonymous_info(show_version: bool) -> Result<serde_json::Value, Problem> {
         answer["version"] = json!(env!("CARGO_PKG_VERSION"));
         answer["engine_version"] = json!(graphersal_serve::VERSION);
     }
+    Ok(answer)
+}
+
+/// `GET /api/info` while the server waits for its initialization in the browser: what
+/// anonymous gets ([`anonymous_info`]) with the initialization view of the UI profile
+/// (`ui/init-tab.js`), `initialized: false` and the anonymous principal.
+fn uninitialized_info(show_version: bool) -> Result<serde_json::Value, Problem> {
+    let mut answer = anonymous_info(show_version)?;
+    answer["ui_profile"] = ui_profile(crate::ui_assets::View::Uninitialized)?;
+    answer["initialized"] = json!(false);
+    answer["principal"] = json!({ "id": "anonymous", "kind": "anonymous", "admin": false });
     Ok(answer)
 }
 
