@@ -1,7 +1,10 @@
 //! The server's error answers: one problem document of RFC 9457 (`application/problem+json`)
-//! for every error the server makes, and THE code table they come from.
+//! for every error the server makes, and THE server's code table they come from.
 //!
-//! A problem document (JSON keys in this order):
+//! The document type and the code type are the engine's ([`graphersal_serve::Problem`],
+//! [`graphersal_serve::ProblemCode`], graphersal-serve 0.12): the same JSON for the server's own
+//! errors and the answers its databases' engine makes. A problem document (JSON keys in this
+//! order):
 //!
 //! ```json
 //! {"type": "https://server.graphersal.dev/docs/reference/errors.html#7501",
@@ -16,130 +19,107 @@
 //! note); `status` is the code's HTTP status; `detail` says what happened this time; `code`
 //! and `retryable` come from the table; `help` (free text that improves) says what to do;
 //! `details` carries the code's documented data (`revision`, `state`, `login`, `parameter`,
-//! `field`, `name`). `instance` is left out: a server-made error happens before a run exists.
-//! A `503` that may be retried also carries `Retry-After: 1`.
+//! `field`, `name`, `errors`). `instance` is left out: a server-made error happens before a run
+//! exists. A `503` that may be retried also carries `Retry-After: 1`.
 //!
-//! **Numbers.** Shared meanings use the engine's numbers (graphersal-serve's code table): the
-//! general codes `0001`-`0012`, the security codes `2000`, `2005`, `2006`, `5009` (a stale
-//! revision), `6006`, `6008`, `7000`, `7002`, `7003`, `7004` and the generic codes of the groups.
-//! The server owns the sub-ranges `x500`-`x999` of every group and `9500`-`9999`; the engine
-//! never takes a number there. The `x000` code of a group is its generic code (`0001` for the
-//! general group). New codes may be added at any time; a code never changes its meaning or its
-//! status.
-//!
-//! The shape is the engine's `Problem`/`ProblemCode` (graphersal-session 0.12), field for field,
-//! so the engine's type replaces this local one without a change on the wire.
+//! **Numbers.** Shared meanings use the engine's numbers (graphersal-serve's code table,
+//! [`graphersal_serve::codes`]): the server's table takes those entries as they are, only with
+//! the server's documentation page ([`ProblemCode::with_docs`]). The server owns the sub-ranges
+//! `x500`-`x999` of every group and `9500`-`9999`, defined here with [`ProblemCode::new`]; the
+//! engine never takes a number there. The `x000` code of a group is its generic code (`0001`
+//! for the general group). New codes may be added at any time; a code never changes its meaning
+//! or its status. Answers forwarded from a database (`/db/<name>/...`) are the engine's and keep
+//! its `type` URIs (`https://graphersal.dev/http/errors.html#...`).
 
 use graphersal_serve::{HttpError, Response};
-use serde_json::{Map, Value};
+use serde_json::Value;
+
+pub(crate) use graphersal_serve::problem::PROBLEM_CONTENT_TYPE;
+pub(crate) use graphersal_serve::{Problem, ProblemCode};
 
 /// The book page documenting every code; a code's `type` URI is this plus `#<code>` (four
 /// digits).
 pub(crate) const ERRORS_PAGE: &str = "https://server.graphersal.dev/docs/reference/errors.html";
 
-/// The media type of a problem document.
-pub(crate) const PROBLEM_CONTENT_TYPE: &str = "application/problem+json";
-
-/// One entry of the code table: number, snake_case name, stable title, HTTP status, whether a
-/// retry can help, documentation page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct ProblemCode {
-    code: u16,
-    name: &'static str,
-    title: &'static str,
-    status: u16,
-    retryable: bool,
-    docs: &'static str,
+/// The server table's entry of `code`, `None` for a number it does not hold.
+pub(crate) fn code_of(code: u16) -> Option<ProblemCode> {
+    codes::ALL
+        .iter()
+        .find(|entry| entry.code() == code)
+        .copied()
 }
 
-impl ProblemCode {
-    /// A code documented on [`ERRORS_PAGE`].
-    pub(crate) const fn new(
-        code: u16,
-        name: &'static str,
-        title: &'static str,
-        status: u16,
-        retryable: bool,
-    ) -> Self {
-        ProblemCode {
-            code,
-            name,
-            title,
-            status,
-            retryable,
-            docs: ERRORS_PAGE,
-        }
-    }
+/// The code of a number an answer names (the console's admin client reads a server's answer):
+/// the server's table, else the engine's (its entries the server does not answer itself).
+pub(crate) fn any_code_of(code: u16) -> Option<ProblemCode> {
+    code_of(code).or_else(|| ProblemCode::of(code))
+}
 
-    /// The number (JSON `code`).
-    pub(crate) const fn code(&self) -> u16 {
-        self.code
+/// The generic code of an HTTP `status` (an answer that names a status, not a code): the
+/// engine's ([`ProblemCode::for_status`]) with `401` the server's `not_authenticated`, each
+/// documented on [`ERRORS_PAGE`] when the server's table holds it.
+pub(crate) fn code_for_status(status: u16) -> ProblemCode {
+    if status == 401 {
+        return codes::NOT_AUTHENTICATED;
     }
+    let generic = ProblemCode::for_status(status);
+    code_of(generic.code())
+        .filter(|code| code.status() == generic.status())
+        .unwrap_or(generic)
+}
 
-    /// The snake_case name.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) const fn name(&self) -> &'static str {
-        self.name
+/// `problem` with its code documented on the server's page when the server's table holds the
+/// number (an engine helper's error the server answers itself: `json_body`, `text_body`,
+/// `copy_body_to`, `HostCheck`); `detail`, `help` and `details` kept.
+pub(crate) fn server_problem(problem: Problem) -> Problem {
+    let Some(code) = code_of(problem.code().code()) else {
+        return problem;
+    };
+    if code == problem.code() {
+        return problem;
     }
-
-    /// The stable title (JSON `title`).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) const fn title(&self) -> &'static str {
-        self.title
+    let mut out = Problem::new(code, problem.detail());
+    if let Some(help) = problem.help() {
+        out = out.with_help(help);
     }
-
-    /// The HTTP status of every answer of this code.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) const fn status(&self) -> u16 {
-        self.status
+    if let Some(details) = problem.details() {
+        out = out.with_details(details.clone());
     }
+    out
+}
 
-    /// Whether the same request can succeed later (JSON `retryable`).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) const fn retryable(&self) -> bool {
-        self.retryable
-    }
+/// The problem of an engine helper's error ([`server_problem`] of its problem; the engine's
+/// errors carry their code, so nothing is classified by its text).
+pub(crate) fn of_http(err: HttpError) -> Problem {
+    server_problem(Problem::from(err))
+}
 
-    /// The `type` URI: the documentation page and the code's anchor (`...#7501`).
-    pub(crate) fn type_uri(&self) -> String {
-        format!("{}#{:04}", self.docs, self.code)
-    }
+/// The server's answer of a [`Problem`].
+pub(crate) trait ProblemResponse {
+    /// The answer: `application/problem+json` with the code's status, `Cache-Control:
+    /// no-store`, `X-Content-Type-Options: nosniff`; a RETRYABLE `503` also `Retry-After: 1`
+    /// (MCP switched off by `mcp.toml`, `7508`, is a `503` a retry does not help, so it has
+    /// none; the engine's `Response::problem` sends it on every `503`).
+    fn response(&self) -> Response;
+}
 
-    /// The table's entry of `code`, `None` for a number it does not hold.
-    pub(crate) fn of(code: u16) -> Option<ProblemCode> {
-        codes::ALL
-            .binary_search_by_key(&code, |entry| entry.code)
-            .ok()
-            .map(|at| codes::ALL[at])
-    }
-
-    /// The generic code of an HTTP `status` (an answer that names a status, not a code); a
-    /// status without one keeps its status under the general code's name and title.
-    pub(crate) fn for_status(status: u16) -> ProblemCode {
-        match status {
-            400 => codes::INVALID_REQUEST,
-            401 => codes::NOT_AUTHENTICATED,
-            403 => codes::FORBIDDEN,
-            404 => codes::NOT_FOUND,
-            405 => codes::METHOD_NOT_ALLOWED,
-            409 => codes::STATE_CONFLICT,
-            412 => codes::REVISION_MISMATCH,
-            413 => codes::BODY_TOO_LARGE,
-            415 => codes::UNSUPPORTED_MEDIA_TYPE,
-            500 => codes::INTERNAL_ERROR,
-            503 => codes::BUSY,
-            _ => {
-                let mut code = codes::INTERNAL_ERROR;
-                code.status = status;
-                code
-            }
+impl ProblemResponse for Problem {
+    fn response(&self) -> Response {
+        let response = Response::new(self.status(), self.to_json_text().into_bytes())
+            .with_header("Content-Type", PROBLEM_CONTENT_TYPE)
+            .with_header("Cache-Control", "no-store")
+            .with_header("X-Content-Type-Options", "nosniff");
+        if self.status() == 503 && self.code().retryable() {
+            response.with_header("Retry-After", "1")
+        } else {
+            response
         }
     }
 }
 
 macro_rules! code_table {
-    ($($(#[$doc:meta])* $name:ident = $code:literal, $snake:literal, $title:literal, $status:literal, $retry:literal;)+) => {
-        $($(#[$doc])* pub(crate) const $name: ProblemCode = ProblemCode::new($code, $snake, $title, $status, $retry);)+
+    ($($(#[$doc:meta])* $name:ident = $def:expr;)+) => {
+        $($(#[$doc])* pub(crate) const $name: ProblemCode = $def;)+
 
         /// Every code of the table, in ascending order.
         pub(crate) const ALL: &[ProblemCode] = &[$($name),+];
@@ -149,293 +129,142 @@ macro_rules! code_table {
 /// The server's code table (module docs), one constant per code. The book page
 /// `book/src/reference/errors.md` has one row per code (a test checks it).
 pub(crate) mod codes {
-    use super::ProblemCode;
+    use super::{ERRORS_PAGE, ProblemCode};
+    use graphersal_serve::codes as engine;
+
+    /// A code of the engine's table the server answers too, documented on [`ERRORS_PAGE`].
+    const fn shared(code: ProblemCode) -> ProblemCode {
+        code.with_docs(ERRORS_PAGE)
+    }
+
+    /// One of the server's own codes (`x500`-`x999`, `9500`-`9999`), documented on
+    /// [`ERRORS_PAGE`].
+    const fn own(
+        code: u16,
+        name: &'static str,
+        title: &'static str,
+        status: u16,
+        retryable: bool,
+    ) -> ProblemCode {
+        ProblemCode::new(code, name, title, status, retryable).with_docs(ERRORS_PAGE)
+    }
 
     code_table! {
         /// An unexpected failure; also a status the table has no code for.
-        INTERNAL_ERROR = 1, "internal_error", "Internal error", 500, false;
+        INTERNAL_ERROR = shared(engine::INTERNAL_ERROR);
         /// The body is not valid JSON (or not UTF-8).
-        MALFORMED_JSON = 2, "malformed_json", "Malformed JSON body", 400, false;
+        MALFORMED_JSON = shared(engine::MALFORMED_JSON);
         /// The body's media type is not accepted (`Content-Type: application/json` expected).
-        UNSUPPORTED_MEDIA_TYPE = 3, "unsupported_media_type", "Unsupported media type", 415, false;
+        UNSUPPORTED_MEDIA_TYPE = shared(engine::UNSUPPORTED_MEDIA_TYPE);
         /// The body holds a key the endpoint does not know (`details.field`).
-        UNKNOWN_FIELD = 4, "unknown_field", "Unknown field", 400, false;
+        UNKNOWN_FIELD = shared(engine::UNKNOWN_FIELD);
         /// The body lacks a field, has one of the wrong type, or is not an object.
-        INVALID_REQUEST_BODY = 5, "invalid_request_body", "Invalid request body", 400, false;
+        INVALID_REQUEST_BODY = shared(engine::INVALID_REQUEST_BODY);
         /// The body is larger than the endpoint accepts (the JSON limit, the login's 4 KiB, the
         /// upload limit).
-        BODY_TOO_LARGE = 6, "body_too_large", "Request body too large", 413, false;
+        BODY_TOO_LARGE = shared(engine::BODY_TOO_LARGE);
         /// No endpoint at this path (also the admin API for a caller without the admin role).
-        UNKNOWN_ENDPOINT = 7, "unknown_endpoint", "Unknown endpoint", 404, false;
+        UNKNOWN_ENDPOINT = shared(engine::UNKNOWN_ENDPOINT);
         /// The endpoint does not answer this method.
-        METHOD_NOT_ALLOWED = 8, "method_not_allowed", "Method not allowed", 405, false;
+        METHOD_NOT_ALLOWED = shared(engine::METHOD_NOT_ALLOWED);
         /// The endpoint is served under another prefix (`/api/v1/` or `/api/ui/`).
-        ENDPOINT_MOVED = 9, "endpoint_moved", "Endpoint served at another path", 404, false;
+        ENDPOINT_MOVED = shared(engine::ENDPOINT_MOVED);
         /// The feature behind the endpoint is switched off (`server.toml [mcp] enabled = false`).
-        FEATURE_OFF = 10, "feature_off", "Feature switched off", 404, false;
+        FEATURE_OFF = shared(engine::FEATURE_OFF);
         /// A URL query parameter is unknown, repeated or invalid (`details.parameter`).
-        INVALID_QUERY_PARAMETER = 11, "invalid_query_parameter", "Invalid query parameter", 400, false;
+        INVALID_QUERY_PARAMETER = shared(engine::INVALID_QUERY_PARAMETER);
         /// Nothing at this path (a file of the web UI).
-        NOT_FOUND = 12, "not_found", "Not found", 404, false;
+        NOT_FOUND = shared(engine::NOT_FOUND);
         /// A request that cannot be served as asked (the generic validation code).
-        INVALID_REQUEST = 1000, "invalid_request", "Invalid request", 400, false;
+        INVALID_REQUEST = shared(engine::INVALID_REQUEST);
+        /// A definition refused field by field (`details.errors: [{field, message, help?}]`):
+        /// a backup job's absolute `path` of `POST /db/<name>/api/v1/jobs/define`.
+        INVALID_DEFINITION = shared(engine::INVALID_DEFINITION);
         /// A database, alias or user name the naming rules refuse.
-        INVALID_NAME = 1501, "invalid_name", "Invalid name", 400, false;
+        INVALID_NAME = own(1501, "invalid_name", "Invalid name", 400, false);
         /// A value of the request does not fit (a schema, a setting, a path, a model archive).
-        INVALID_INPUT = 1502, "invalid_input", "Invalid input", 400, false;
+        INVALID_INPUT = own(1502, "invalid_input", "Invalid input", 400, false);
         /// An import or model source of no format the server reads.
-        UNSUPPORTED_SOURCE = 1504, "unsupported_source", "Unsupported import or model source", 415, false;
+        UNSUPPORTED_SOURCE = own(1504, "unsupported_source", "Unsupported import or model source", 415, false);
         /// The MCP profile is not valid.
-        INVALID_MCP_PROFILE = 1505, "invalid_mcp_profile", "Invalid MCP profile", 400, false;
+        INVALID_MCP_PROFILE = own(1505, "invalid_mcp_profile", "Invalid MCP profile", 400, false);
         /// The request names no `Host` (the API descriptions need it for their server URL).
-        MISSING_HOST = 1506, "missing_host", "Request names no Host", 400, false;
+        MISSING_HOST = own(1506, "missing_host", "Request names no Host", 400, false);
         /// A request refused for a security reason (the generic security code).
-        FORBIDDEN = 2000, "forbidden", "Forbidden", 403, false;
+        FORBIDDEN = shared(engine::FORBIDDEN);
         /// The `Host` header names no host this server answers for.
-        HOST_REJECTED = 2005, "host_rejected", "Host not allowed", 403, false;
+        HOST_REJECTED = shared(engine::HOST_REJECTED);
         /// The `Origin` header names another site.
-        ORIGIN_REJECTED = 2006, "origin_rejected", "Cross-origin request refused", 403, false;
+        ORIGIN_REJECTED = shared(engine::ORIGIN_REJECTED);
         /// No credentials where they are needed (`details.login`: the login page).
-        NOT_AUTHENTICATED = 2501, "not_authenticated", "Not authenticated", 401, false;
+        NOT_AUTHENTICATED = own(2501, "not_authenticated", "Not authenticated", 401, false);
         /// A bearer token (or a login's token) no user holds.
-        TOKEN_INVALID = 2502, "token_invalid", "Token not valid", 401, false;
+        TOKEN_INVALID = own(2502, "token_invalid", "Token not valid", 401, false);
         /// The session cookie names no live session (it is cleared with the answer).
-        SESSION_ENDED = 2503, "session_ended", "Session ended", 401, false;
+        SESSION_ENDED = own(2503, "session_ended", "Session ended", 401, false);
         /// Needs the operator token or an admin user's token, also with access control off.
-        OPERATOR_REQUIRED = 2504, "operator_required", "Needs the operator or an admin user's token", 403, false;
+        OPERATOR_REQUIRED = own(2504, "operator_required", "Needs the operator or an admin user's token", 403, false);
         /// A persistence failure (the generic persistence code).
-        PERSISTENCE_FAILED = 4000, "persistence_failed", "Persistence failed", 500, false;
+        PERSISTENCE_FAILED = shared(engine::PERSISTENCE_FAILED);
         /// A Store operation of an admin action failed.
-        STORE_FAILED = 4501, "store_failed", "Store operation failed", 500, false;
+        STORE_FAILED = own(4501, "store_failed", "Store operation failed", 500, false);
         /// A file system operation failed.
-        FILE_SYSTEM_ERROR = 4502, "file_system_error", "File system error", 500, false;
+        FILE_SYSTEM_ERROR = own(4502, "file_system_error", "File system error", 500, false);
         /// A server backup archive cannot be restored (damaged, changed, not a server backup).
-        BACKUP_ARCHIVE_INVALID = 4503, "backup_archive_invalid", "Server backup archive invalid", 400, false;
+        BACKUP_ARCHIVE_INVALID = own(4503, "backup_archive_invalid", "Server backup archive invalid", 400, false);
         /// A shared model blob is damaged (its bytes do not match its name).
-        MODEL_DAMAGED = 4504, "model_damaged", "Shared model blob damaged", 500, false;
+        MODEL_DAMAGED = own(4504, "model_damaged", "Shared model blob damaged", 500, false);
         /// `If-Match` names another revision than the current one (`details.revision`).
-        REVISION_MISMATCH = 5009, "revision_mismatch", "Revision mismatch", 412, false;
+        REVISION_MISMATCH = shared(engine::REVISION_MISMATCH);
         /// The job queue cannot take the request now (`Retry-After`).
-        BUSY = 6006, "busy", "Busy", 503, true;
+        BUSY = shared(engine::BUSY);
         /// The server's connection limit is reached (`Retry-After`).
-        TOO_MANY_CONNECTIONS = 6008, "too_many_connections", "Too many connections", 503, true;
+        TOO_MANY_CONNECTIONS = shared(engine::TOO_MANY_CONNECTIONS);
         /// An operation the state of a database or of the server does not allow (the generic
         /// state code).
-        STATE_CONFLICT = 7000, "state_conflict", "State conflict", 409, false;
+        STATE_CONFLICT = shared(engine::STATE_CONFLICT);
         /// The server or the database is still loading (`Retry-After`).
-        LOADING = 7002, "loading", "Loading", 503, true;
+        LOADING = shared(engine::LOADING);
         /// The database is read-only: its read-only flag, or a base (frozen for good).
-        READ_ONLY = 7003, "read_only", "Database is read-only", 409, false;
+        READ_ONLY = shared(engine::READ_ONLY);
         /// The server is stopping (`Retry-After`).
-        STOPPING = 7004, "stopping", "Stopping", 503, true;
+        STOPPING = shared(engine::STOPPING);
         /// No database or alias of this name (or none the caller may reach).
-        DATABASE_NOT_FOUND = 7501, "database_not_found", "Database not found", 404, false;
+        DATABASE_NOT_FOUND = own(7501, "database_not_found", "Database not found", 404, false);
         /// The database is not loaded (`details.state`).
-        DATABASE_NOT_LOADED = 7503, "database_not_loaded", "Database not loaded", 409, false;
+        DATABASE_NOT_LOADED = own(7503, "database_not_loaded", "Database not loaded", 409, false);
         /// The database failed (its configuration or its last load).
-        DATABASE_FAILED = 7504, "database_failed", "Database failed", 409, false;
+        DATABASE_FAILED = own(7504, "database_failed", "Database failed", 409, false);
         /// The database needs an embedding model the server does not hold.
-        DATABASE_NEEDS_MODEL = 7505, "database_needs_model", "Database needs an embedding model", 409, false;
+        DATABASE_NEEDS_MODEL = own(7505, "database_needs_model", "Database needs an embedding model", 409, false);
         /// The name is taken (databases and aliases share one namespace).
-        NAME_IN_USE = 7506, "name_in_use", "Name in use", 409, false;
+        NAME_IN_USE = own(7506, "name_in_use", "Name in use", 409, false);
         /// The database is loaded, loading, unloading or being replaced: unload it, or wait.
-        DATABASE_BUSY = 7507, "database_busy", "Database busy", 409, false;
+        DATABASE_BUSY = own(7507, "database_busy", "Database busy", 409, false);
         /// `mcp.toml` switches MCP off.
-        MCP_SWITCHED_OFF = 7508, "mcp_switched_off", "MCP switched off", 503, false;
+        MCP_SWITCHED_OFF = own(7508, "mcp_switched_off", "MCP switched off", 503, false);
         /// MCP does not offer this name (`mcp.toml`).
-        MCP_NOT_OFFERED = 7509, "mcp_not_offered", "MCP not offered for this name", 404, false;
+        MCP_NOT_OFFERED = own(7509, "mcp_not_offered", "MCP not offered for this name", 404, false);
         /// Another server runs on this server directory.
-        SERVER_DIRECTORY_LOCKED = 7510, "server_directory_locked", "Server directory locked", 409, false;
+        SERVER_DIRECTORY_LOCKED = own(7510, "server_directory_locked", "Server directory locked", 409, false);
         /// A server rule refuses the operation (the generic administration code).
-        REFUSED = 9501, "refused", "Refused by a server rule", 409, false;
+        REFUSED = own(9501, "refused", "Refused by a server rule", 409, false);
         /// No user of this name.
-        USER_NOT_FOUND = 9502, "user_not_found", "User not found", 404, false;
+        USER_NOT_FOUND = own(9502, "user_not_found", "User not found", 404, false);
         /// The change would leave no admin.
-        LAST_ADMIN = 9503, "last_admin", "The last admin cannot be removed", 409, false;
+        LAST_ADMIN = own(9503, "last_admin", "The last admin cannot be removed", 409, false);
         /// No backup of this name.
-        BACKUP_NOT_FOUND = 9504, "backup_not_found", "Backup not found", 404, false;
+        BACKUP_NOT_FOUND = own(9504, "backup_not_found", "Backup not found", 404, false);
         /// The import source does not exist.
-        SOURCE_NOT_FOUND = 9505, "source_not_found", "Import source not found", 404, false;
+        SOURCE_NOT_FOUND = own(9505, "source_not_found", "Import source not found", 404, false);
         /// The shared models hold no model of this name.
-        MODEL_NOT_FOUND = 9506, "model_not_found", "Model not found", 404, false;
+        MODEL_NOT_FOUND = own(9506, "model_not_found", "Model not found", 404, false);
         /// A model blob a Store import needs is nowhere.
-        MODEL_UNAVAILABLE = 9507, "model_unavailable", "Model unavailable", 409, false;
+        MODEL_UNAVAILABLE = own(9507, "model_unavailable", "Model unavailable", 409, false);
         /// A model download is running already, or none runs (offline: none can).
-        MODEL_DOWNLOAD_CONFLICT = 9508, "model_download_conflict", "Model download running or not possible", 409, false;
+        MODEL_DOWNLOAD_CONFLICT = own(9508, "model_download_conflict", "Model download running or not possible", 409, false);
         /// The server cannot be stopped through its API (no stop hook).
-        NOT_STOPPABLE = 9509, "not_stoppable", "Server cannot be stopped through its API", 409, false;
-    }
-}
-
-/// One error answer (module docs): a code and what this occurrence says. Boxed: it travels
-/// as the `Err` of every route.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Problem(Box<Fields>);
-
-/// The members of a [`Problem`] (the engine's `Problem` fields).
-#[derive(Debug, Clone, PartialEq)]
-struct Fields {
-    code: ProblemCode,
-    detail: String,
-    instance: Option<String>,
-    help: Option<String>,
-    details: Option<Value>,
-}
-
-impl Problem {
-    /// A problem of `code` with `detail`.
-    pub(crate) fn new(code: ProblemCode, detail: impl Into<String>) -> Self {
-        Problem(Box::new(Fields {
-            code,
-            detail: detail.into(),
-            instance: None,
-            help: None,
-            details: None,
-        }))
-    }
-
-    /// The problem with its `help` (empty: none).
-    pub(crate) fn with_help(mut self, help: impl Into<String>) -> Self {
-        let help = help.into();
-        self.0.help = (!help.is_empty()).then_some(help);
-        self
-    }
-
-    /// The problem with one more key of `details`.
-    pub(crate) fn with_detail_field(mut self, key: &str, value: Value) -> Self {
-        match &mut self.0.details {
-            Some(Value::Object(map)) => {
-                map.insert(key.to_string(), value);
-            }
-            _ => {
-                let mut map = Map::new();
-                map.insert(key.to_string(), value);
-                self.0.details = Some(Value::Object(map));
-            }
-        }
-        self
-    }
-
-    /// The code.
-    pub(crate) fn code(&self) -> ProblemCode {
-        self.0.code
-    }
-
-    /// The HTTP status (the code's).
-    pub(crate) fn status(&self) -> u16 {
-        self.0.code.status
-    }
-
-    /// What this occurrence says.
-    pub(crate) fn detail(&self) -> &str {
-        &self.0.detail
-    }
-
-    /// The help, if any.
-    pub(crate) fn help(&self) -> Option<&str> {
-        self.0.help.as_deref()
-    }
-
-    /// The structured details, if any.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn details(&self) -> Option<&Value> {
-        self.0.details.as_ref()
-    }
-
-    /// The JSON text: `{type, title, status, detail, instance?, code, retryable, help?,
-    /// details?}` in this order.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn to_json_text(&self) -> String {
-        self.to_json_text_with(&[])
-    }
-
-    /// [`Self::to_json_text`] with `extra` top-level members after the standard ones (the
-    /// 401's `login`, kept for the engine's playground until the next engine minor).
-    fn to_json_text_with(&self, extra: &[(&str, Value)]) -> String {
-        let string = |text: &str| Value::String(text.to_string()).to_string();
-        let mut out = String::with_capacity(160 + self.0.detail.len());
-        out.push_str("{\"type\":");
-        out.push_str(&string(&self.0.code.type_uri()));
-        out.push_str(",\"title\":");
-        out.push_str(&string(self.0.code.title));
-        out.push_str(&format!(",\"status\":{}", self.0.code.status));
-        out.push_str(",\"detail\":");
-        out.push_str(&string(&self.0.detail));
-        if let Some(instance) = &self.0.instance {
-            out.push_str(",\"instance\":");
-            out.push_str(&string(instance));
-        }
-        out.push_str(&format!(
-            ",\"code\":{},\"retryable\":{}",
-            self.0.code.code, self.0.code.retryable
-        ));
-        if let Some(help) = &self.0.help {
-            out.push_str(",\"help\":");
-            out.push_str(&string(help));
-        }
-        if let Some(details) = &self.0.details {
-            out.push_str(",\"details\":");
-            out.push_str(&details.to_string());
-        }
-        for (key, value) in extra {
-            out.push(',');
-            out.push_str(&string(key));
-            out.push(':');
-            out.push_str(&value.to_string());
-        }
-        out.push('}');
-        out
-    }
-
-    /// The answer: `application/problem+json` with the code's status, `Cache-Control:
-    /// no-store`, `X-Content-Type-Options: nosniff`; a retryable `503` also `Retry-After: 1`.
-    pub(crate) fn response(&self) -> Response {
-        self.response_with(&[])
-    }
-
-    /// [`Self::response`] with `extra` top-level members (see [`Self::to_json_text_with`]).
-    pub(crate) fn response_with(&self, extra: &[(&str, Value)]) -> Response {
-        let response = Response::new(self.status(), self.to_json_text_with(extra).into_bytes())
-            .with_header("Content-Type", PROBLEM_CONTENT_TYPE)
-            .with_header("Cache-Control", "no-store")
-            .with_header("X-Content-Type-Options", "nosniff");
-        if self.status() == 503 && self.0.code.retryable {
-            response.with_header("Retry-After", "1")
-        } else {
-            response
-        }
-    }
-}
-
-impl std::fmt::Display for Problem {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0.detail)
-    }
-}
-
-impl std::error::Error for Problem {}
-
-/// An error of graphersal-serve's request helpers (`json_body`, `text_body`, `copy_body_to`)
-/// and its `HostCheck`, classified by its status and text until the engine's errors carry
-/// their code.
-impl From<HttpError> for Problem {
-    fn from(err: HttpError) -> Self {
-        let message = err.message();
-        let code = match err.status() {
-            400 if message.starts_with("malformed JSON body") || message.contains("not UTF-8") => {
-                codes::MALFORMED_JSON
-            }
-            400 => codes::INVALID_REQUEST_BODY,
-            403 if message.starts_with("cross-origin request") => codes::ORIGIN_REJECTED,
-            403 => codes::HOST_REJECTED,
-            404 => codes::UNKNOWN_ENDPOINT,
-            405 => codes::METHOD_NOT_ALLOWED,
-            413 => codes::BODY_TOO_LARGE,
-            415 => codes::UNSUPPORTED_MEDIA_TYPE,
-            500 => codes::INTERNAL_ERROR,
-            other => ProblemCode::for_status(other),
-        };
-        Problem::new(code, message)
+        NOT_STOPPABLE = own(9509, "not_stoppable", "Server cannot be stopped through its API", 409, false);
     }
 }
 
@@ -508,8 +337,8 @@ impl crate::error::ServerError {
             E::Conflict { .. } => codes::REVISION_MISMATCH,
             E::BackupArchive { .. } => codes::BACKUP_ARCHIVE_INVALID,
             E::Remote { status, code, .. } => code
-                .and_then(ProblemCode::of)
-                .unwrap_or_else(|| ProblemCode::for_status(*status)),
+                .and_then(any_code_of)
+                .unwrap_or_else(|| code_for_status(*status)),
             // Failures of the process itself (start, files, threads, the console's own
             // connection): not expected on a request; the generic code.
             E::NotEmpty { .. }
@@ -598,35 +427,6 @@ mod tests {
         code % 1000 < 500 && code < 9000
     }
 
-    /// The engine's numbers the server uses, with the engine's name and status (graphersal-serve
-    /// 0.12's table, copied: the "pin" task replaces this module by the engine's type).
-    const ENGINE: &[(u16, &str, u16)] = &[
-        (1, "internal_error", 500),
-        (2, "malformed_json", 400),
-        (3, "unsupported_media_type", 415),
-        (4, "unknown_field", 400),
-        (5, "invalid_request_body", 400),
-        (6, "body_too_large", 413),
-        (7, "unknown_endpoint", 404),
-        (8, "method_not_allowed", 405),
-        (9, "endpoint_moved", 404),
-        (10, "feature_off", 404),
-        (11, "invalid_query_parameter", 400),
-        (12, "not_found", 404),
-        (1000, "invalid_request", 400),
-        (2000, "forbidden", 403),
-        (2005, "host_rejected", 403),
-        (2006, "origin_rejected", 403),
-        (4000, "persistence_failed", 500),
-        (5009, "revision_mismatch", 412),
-        (6006, "busy", 503),
-        (6008, "too_many_connections", 503),
-        (7000, "state_conflict", 409),
-        (7002, "loading", 503),
-        (7003, "read_only", 409),
-        (7004, "stopping", 503),
-    ];
-
     #[test]
     fn the_code_table_is_consistent() {
         let all = codes::ALL;
@@ -666,13 +466,22 @@ mod tests {
                 assert_eq!(code.status(), 503, "{number}: retryable is 503");
             }
             if is_engine_number(number) {
-                let engine = ENGINE.iter().find(|(n, _, _)| *n == number);
-                let Some((_, name, status)) = engine else {
+                let Some(engine) = ProblemCode::of(number) else {
                     panic!("{number}: below x500 but not one of the engine's numbers");
                 };
-                assert_eq!(code.name(), *name, "{number}: the engine's name");
-                assert_eq!(code.status(), *status, "{number}: the engine's status");
+                assert_eq!(code.name(), engine.name(), "{number}: the engine's name");
+                assert_eq!(code.title(), engine.title(), "{number}: the engine's title");
+                assert_eq!(
+                    code.status(),
+                    engine.status(),
+                    "{number}: the engine's status"
+                );
+                assert_eq!(code.retryable(), engine.retryable(), "{number}: retryable");
             } else {
+                assert!(
+                    ProblemCode::of(number).is_none(),
+                    "{number}: the engine never takes a server number"
+                );
                 assert!(
                     number % 1000 >= 500,
                     "{number}: a server code lies in x500-x999 or 9500-9999"
@@ -683,16 +492,16 @@ mod tests {
                 format!("{ERRORS_PAGE}#{number:04}"),
                 "{number}: type URI"
             );
-            assert_eq!(ProblemCode::of(number), Some(*code));
+            assert_eq!(code_of(number), Some(*code));
         }
         // The generic code of every group the server answers in.
         for generic in [1, 1000, 2000, 4000, 7000] {
-            assert!(ProblemCode::of(generic).is_some(), "generic {generic}");
+            assert!(code_of(generic).is_some(), "generic {generic}");
         }
         // The generic code of every status a code has.
         for code in all {
             assert_eq!(
-                ProblemCode::for_status(code.status()).status(),
+                code_for_status(code.status()).status(),
                 code.status(),
                 "{}: a generic code for its status",
                 code.code()
@@ -891,7 +700,7 @@ mod tests {
             let problem = err.problem();
             assert_eq!(problem.code().code(), *code, "{err:?}");
             assert_eq!(problem.detail(), err.to_string(), "{err:?}");
-            assert!(ProblemCode::of(*code).is_some(), "{code} in the table");
+            assert!(code_of(*code).is_some(), "{code} in the table");
         }
         // The stale revision carries the current one.
         let stale = ServerError::Conflict {
@@ -923,7 +732,7 @@ mod tests {
         assert!(header("Retry-After").is_none());
         let text = String::from_utf8(response.body().to_vec()).unwrap();
         assert_eq!(text, problem.to_json_text());
-        let keys: Vec<String> = serde_json::from_str::<Map<String, Value>>(&text)
+        let keys: Vec<String> = serde_json::from_str::<serde_json::Map<String, Value>>(&text)
             .unwrap()
             .keys()
             .cloned()
@@ -967,26 +776,49 @@ mod tests {
     }
 
     #[test]
-    fn engine_request_errors_get_the_shared_codes() {
+    fn engine_request_errors_keep_their_code_on_the_servers_page() {
+        use graphersal_serve::codes as engine;
         let cases = [
-            (HttpError::bad_request("malformed JSON body: x"), 2),
-            (HttpError::bad_request("the body is not UTF-8"), 2),
-            (HttpError::bad_request("the body must be a JSON object"), 5),
-            (HttpError::new(413, "the body is larger than 1 bytes"), 6),
-            (HttpError::new(415, "send the body as ..."), 3),
             (
-                HttpError::new(403, "cross-origin request from x refused"),
+                HttpError::coded(engine::MALFORMED_JSON, "malformed JSON body: x"),
+                2,
+            ),
+            (HttpError::bad_request("the body must be a JSON object"), 5),
+            (
+                HttpError::coded(engine::BODY_TOO_LARGE, "larger than 1 bytes"),
+                6,
+            ),
+            (
+                HttpError::coded(engine::UNSUPPORTED_MEDIA_TYPE, "send JSON"),
+                3,
+            ),
+            (
+                HttpError::coded(engine::ORIGIN_REJECTED, "cross-origin"),
                 2006,
             ),
-            (HttpError::new(403, "this server answers only ..."), 2005),
+            (
+                HttpError::coded(engine::HOST_REJECTED, "this server answers only"),
+                2005,
+            ),
             (HttpError::new(500, "cannot store the body"), 1),
         ];
         for (err, code) in cases {
             let message = err.message().to_string();
-            let problem = Problem::from(err);
+            let problem = of_http(err.with_help("h"));
             assert_eq!(problem.code().code(), code, "{message}");
             assert_eq!(problem.detail(), message);
+            assert_eq!(problem.help(), Some("h"));
+            assert_eq!(
+                problem.code().type_uri(),
+                format!("{ERRORS_PAGE}#{code:04}")
+            );
         }
+        // A code the server's table lacks keeps the engine's page.
+        let other = of_http(HttpError::coded(engine::READ_ONLY_REQUEST, "reads only"));
+        assert_eq!(other.code(), engine::READ_ONLY_REQUEST);
+        // A 401 without a code is the server's `not_authenticated`.
+        assert_eq!(code_for_status(401), codes::NOT_AUTHENTICATED);
+        assert_eq!(any_code_of(2010), Some(engine::READ_ONLY_REQUEST));
     }
 
     #[test]

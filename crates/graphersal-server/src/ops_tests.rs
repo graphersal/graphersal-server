@@ -75,7 +75,7 @@ fn count(loader: &Loader, name: &str) -> i64 {
         .call(|session| session.info().map_err(String::from))
         .expect("answers")
         .expect("info");
-    info["vertexCount"].as_i64().expect("a count")
+    info["vertex_count"].as_i64().expect("a count")
 }
 
 fn load(loader: &Arc<Loader>, name: &str) -> DbState {
@@ -506,7 +506,12 @@ fn every_admin_action_over_http() {
     assert_eq!(status, 200, "{entry}");
     assert_eq!(entry["load"], "already-loaded");
     let write = json!({"script": WRITE});
-    let (status, answer) = call(address, "POST", "/db/acme/api/execute", Some(write.clone()));
+    let (status, answer) = call(
+        address,
+        "POST",
+        "/db/acme/api/ui/execute",
+        Some(write.clone()),
+    );
     assert_eq!(status, 200, "{answer}");
     assert_eq!(answer["ok"], true, "{answer}");
     let (status, entry) = call(
@@ -517,7 +522,12 @@ fn every_admin_action_over_http() {
     );
     assert_eq!(status, 200, "{entry}");
     assert_eq!(entry["read_only"], true);
-    let (status, answer) = call(address, "POST", "/db/acme/api/execute", Some(write.clone()));
+    let (status, answer) = call(
+        address,
+        "POST",
+        "/db/acme/api/ui/execute",
+        Some(write.clone()),
+    );
     let refused = status >= 400 || answer["ok"] == false;
     assert!(refused, "a write under read-only: {status} {answer}");
     assert!(answer.to_string().contains("read-only"), "{answer}");
@@ -528,7 +538,7 @@ fn every_admin_action_over_http() {
         Some(json!({"read_only": false})),
     );
     assert_eq!(status, 200);
-    let (_, answer) = call(address, "POST", "/db/acme/api/execute", Some(write));
+    let (_, answer) = call(address, "POST", "/db/acme/api/ui/execute", Some(write));
     assert_eq!(answer["ok"], true, "writable again: {answer}");
     let (status, answer) = call(
         address,
@@ -809,8 +819,8 @@ fn the_run_administration_lists_and_cancels_a_databases_runs_over_http() {
         call(
             address,
             "POST",
-            "/db/acme/api/execute",
-            Some(json!({"script": endless, "runId": "r1"})),
+            "/db/acme/api/ui/execute",
+            Some(json!({"script": endless, "run_id": 1})),
         )
     });
     let deadline = std::time::Instant::now() + WAIT;
@@ -832,12 +842,13 @@ fn the_run_administration_lists_and_cancels_a_databases_runs_over_http() {
     };
     assert_eq!(run["database"], "acme");
     assert_eq!(run["kind"], "query");
-    assert_eq!(run["alias"], "r1");
+    assert_eq!(run["run_id"], "1");
     assert_eq!(run["text"], endless);
     assert_eq!(run["cancelled"], false);
-    // `<length>:<identity>/page:<id>`: graphersal-serve keys a run by the identity too.
+    // `<length>:<identity>/<client>`: graphersal-serve keys a run by the identity too (a
+    // request without `X-Graphersal-Client` is `anon:<n>` in graphersal-serve 0.12).
     let client = run["client"].as_str().unwrap();
-    assert!(client.starts_with("8:operator/page"), "{run}");
+    assert!(client.starts_with("8:operator/anon:"), "{run}");
     assert!(
         run["started_at"]
             .as_str()

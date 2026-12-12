@@ -85,8 +85,8 @@ test('fetchDatabases against a mock server, with the host headers', async () => 
 });
 
 test('hostInfo: the root info from api.info.host, {} when the playground passes none', () => {
-  const host = { server: 'graphersal-server', uploadBytes: 1024, mcp: null };
-  assert.equal(hostInfo({ info: { host } }).uploadBytes, 1024);
+  const host = { server: 'graphersal-server', upload_bytes: 1024, mcp: null };
+  assert.equal(hostInfo({ info: { host } }).upload_bytes, 1024);
   assert.deepEqual(hostInfo({ info: { host: null } }), {});
   assert.deepEqual(hostInfo({ info: {} }), {});
   assert.deepEqual(hostInfo(undefined), {});

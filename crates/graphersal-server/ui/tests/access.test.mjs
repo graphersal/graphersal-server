@@ -73,7 +73,7 @@ async function mockServer() {
       });
     }
     if (url.pathname === '/api/info') {
-      return send(200, { protocol: 'graphersal/1', principal: who ? { id: 'bob', kind: 'user', admin: false } : { id: 'anonymous', kind: 'anonymous', admin: false } });
+      return send(200, { api: 'graphersal-database/1', principal: who ? { id: 'bob', kind: 'user', admin: false } : { id: 'anonymous', kind: 'anonymous', admin: false } });
     }
     if (url.pathname.startsWith('/api/v1/admin/')) {
       if (!who) return unauthorized();

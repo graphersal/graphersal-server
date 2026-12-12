@@ -32,6 +32,10 @@
 //! other address (tokens travel in clear text over plain HTTP).
 
 #![warn(missing_docs)]
+// The routes answer `Result<Response, Problem>` with the engine's problem document
+// (`graphersal_serve::Problem`, ~180 bytes): the error is the cold path of one request, so it
+// is not boxed at every route (the server's own copy was boxed before graphersal-serve 0.12).
+#![allow(clippy::result_large_err)]
 
 pub mod access;
 pub mod admin;

@@ -247,7 +247,7 @@ fn h2c_with_prior_knowledge_is_served() {
     // `:authority` passes the Host check.
     let (status, version, info) = h2_request(&running, "GET", "/api/info", b"");
     assert_eq!((status, version), (200, Version::HTTP_2), "{info}");
-    assert!(info["protocol"].is_string(), "{info}");
+    assert!(info["api"].is_string(), "{info}");
     // A body is read (a JSON admin request).
     let (status, _, entry) = h2_request(
         &running,
@@ -538,5 +538,160 @@ fn the_reader_count_comes_from_server_toml_or_the_command_line() {
     )
     .unwrap();
     assert_eq!(running.readers(), 0);
+    running.stop().unwrap();
+}
+
+// Cancel on client disconnect (API v1 fix E1/E): a request whose client is gone while it runs
+// signals its engine runs through `graphersal_serve::Disconnect`.
+
+/// A server with the modern sample database `acme` loaded.
+fn serve_with_acme(temp: &TempDir) -> Running {
+    use graphersal::persist::{Store, StoreOptions};
+    use graphersal::prelude::TraversalGraph;
+    let dir = server(temp);
+    let db = dir.databases().join("acme");
+    std::fs::create_dir_all(&db).unwrap();
+    std::fs::write(db.join("database.toml"), "description = \"modern\"\n").unwrap();
+    Store::create_with(
+        db.join("store"),
+        TraversalGraph::tinkerpop_modern(),
+        StoreOptions::new(),
+    )
+    .unwrap()
+    .close()
+    .unwrap();
+    let running = start(
+        dir.root(),
+        ServeOptions::new().with_listen("127.0.0.1:0".parse().unwrap()),
+    )
+    .unwrap();
+    running.loader().load("acme").unwrap();
+    assert_eq!(
+        running
+            .loader()
+            .wait("acme", Duration::from_secs(120))
+            .unwrap(),
+        crate::registry::DbState::Loaded
+    );
+    running
+}
+
+/// The head and body of `POST /db/acme/api/ui/execute {script}` as the operator.
+fn execute_request(running: &Running, script: &str) -> Vec<u8> {
+    let body = serde_json::json!({ "script": script }).to_string();
+    let token = crate::test_support::operator_token(running.address()).expect("operator token");
+    format!(
+        "POST /db/acme/api/ui/execute HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {token}\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        running.address(),
+        body.len()
+    )
+    .into_bytes()
+}
+
+/// `script` as a complete request on a fresh connection: the JSON body of the answer.
+fn execute_json(running: &Running, script: &str) -> Value {
+    let mut stream = TcpStream::connect(running.address()).unwrap();
+    let mut request = execute_request(running, script);
+    // `Connection: close` so the read ends with the answer.
+    let at = request.windows(2).position(|w| w == b"\r\n").unwrap() + 2;
+    request.splice(at..at, b"Connection: close\r\n".iter().copied());
+    stream.write_all(&request).unwrap();
+    let answer = read_to_close(&mut stream);
+    let body = answer.split_once("\r\n\r\n").expect("an answer").1;
+    serde_json::from_str(body).unwrap_or_else(|err| panic!("{err}: {answer}"))
+}
+
+/// The number of `ghost` vertices (the marker the long write adds).
+fn ghosts(running: &Running) -> i64 {
+    let answer = execute_json(running, "g.v().has_label(\"ghost\").count().next()");
+    answer["execution"]["results"][0]
+        .as_i64()
+        .unwrap_or_else(|| panic!("no count: {answer}"))
+}
+
+/// A write that adds a `ghost` and then runs 7 s or more (a debug build) unless cancelled, and
+/// commits the ghost when it ends; it stays under the memory limit of a traversal.
+const LONG_WRITE: &str = "g.add_v(\"ghost\").v().has_label(\"person\").repeat(__.both()).times(13).path().dedup().count().next()";
+
+/// The time a cancelled long write has to be gone, well over its own running time.
+const LONG_ENOUGH: Duration = Duration::from_secs(12);
+
+#[test]
+fn a_client_disconnect_cancels_its_running_query() {
+    if crate::test_support::skip_on_ci("timing") {
+        return;
+    }
+    let temp = TempDir::new("serve-disconnect");
+    let running = serve_with_acme(&temp);
+    assert_eq!(ghosts(&running), 0);
+
+    // HTTP/1: the client sends the long write and closes the socket while it runs.
+    let mut stream = TcpStream::connect(running.address()).unwrap();
+    stream
+        .write_all(&execute_request(&running, LONG_WRITE))
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(700));
+    drop(stream);
+    // The run is cancelled and its write rolled back: well after the time the query needs, no
+    // ghost was committed (an uncancelled run commits it when it ends).
+    std::thread::sleep(LONG_ENOUGH);
+    assert_eq!(ghosts(&running), 0, "the cancelled write was rolled back");
+    assert_eq!(
+        execute_json(&running, "g.add_v(\"probe\").iterate()")["ok"],
+        true
+    );
+
+    // HTTP/2: the client resets the stream (it drops the request future).
+    let address = running.address();
+    let token = crate::test_support::operator_token(address).unwrap();
+    let body = serde_json::json!({ "script": LONG_WRITE }).to_string();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async move {
+        let stream = tokio::net::TcpStream::connect(address).await.unwrap();
+        let (mut sender, conn) =
+            hyper::client::conn::http2::handshake(TokioExecutor::new(), TokioIo::new(stream))
+                .await
+                .unwrap();
+        tokio::spawn(conn);
+        let request = hyper::Request::builder()
+            .method("POST")
+            .uri(format!("http://{address}/db/acme/api/ui/execute"))
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {token}"))
+            .body(Outgoing::full(body.into_bytes()))
+            .unwrap();
+        // The timeout drops the in-flight request: RST_STREAM.
+        let sent = tokio::time::timeout(Duration::from_millis(700), sender.send_request(request));
+        assert!(sent.await.is_err(), "the long write answered");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    });
+    std::thread::sleep(LONG_ENOUGH);
+    assert_eq!(ghosts(&running), 0, "the reset write was rolled back");
+    running.stop().unwrap();
+}
+
+#[test]
+fn an_answered_request_cancels_nothing() {
+    let temp = TempDir::new("serve-answered");
+    let running = serve_with_acme(&temp);
+    // A write is answered, then its connection closes: the commit stays.
+    let mut stream = TcpStream::connect(running.address()).unwrap();
+    stream
+        .write_all(&execute_request(&running, "g.add_v(\"kept\").iterate()"))
+        .unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    let mut buffer = [0u8; 4096];
+    let n = stream.read(&mut buffer).unwrap();
+    assert!(String::from_utf8_lossy(&buffer[..n]).starts_with("HTTP/1.1 200"));
+    drop(stream);
+    std::thread::sleep(Duration::from_millis(300));
+    let kept = execute_json(&running, "g.v().has_label(\"kept\").count().next()");
+    assert_eq!(kept["execution"]["results"][0], 1, "{kept}");
     running.stop().unwrap();
 }

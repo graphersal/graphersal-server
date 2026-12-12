@@ -1,5 +1,5 @@
 //! The server's own browser UI, built into the binary: the `server` UI profile
-//! (`crates/graphersal-server/ui/profile.json`, delivered as `uiProfile` of the root `GET
+//! (`crates/graphersal-server/ui/profile.json`, delivered as `ui_profile` of the root `GET
 //! /api/info`) and its modules (the Databases, Backups, Import, Export, Models, Runs and Users
 //! tabs over the admin API, the header with the principal and its logout), served by the router
 //! under [`FILES_PREFIX`] before the embedded playground. The profile depends on who asks

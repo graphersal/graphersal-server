@@ -4,7 +4,7 @@
     "title": "graphersal-server HTTP API v1",
     "version": "0.0.0",
     "summary": "The server's own public API: its identity, the caller's databases and the admin API.",
-    "description": "**Public, versioned.** The HTTP API of graphersal-server itself: the probes, the server's identity (`/api/info`), the caller's databases (`/api/v1/databases`) and the admin API below `/api/v1/admin/` (admins only). `info.version` is the server's version.\n\n**Versions.** The API is versioned in its path: the public endpoints are served under `/api/v1/` (this file), the endpoints only the server's own web UI uses under `/api/ui/` (`/openapi-ui.json`, not a public API). The former unversioned `/api/...` paths (0.3 and before) were removed in 0.5.0 and answer `404` (code 0009, `endpoint_moved`, naming the versioned path). `GET /api/info` (also `/api/v1/info`) is the version-neutral discovery endpoint: its `protocol` (`graphersal/1`) names the major version of this API, `apiPaths` and `openapi_files` where it lives. A public endpoint asked under `/api/ui/` (or a UI one under `/api/v1/`) is `404` naming its path. Compatibility: additive changes (new endpoints, new optional request fields, new response fields) come in any release, so a client must ignore response fields it does not know; a removal or other breaking change of a public endpoint goes deprecate-then-remove: never in a patch release, and only after the deprecation window (at least two minor releases). A change that cannot be made compatibly makes a `/api/v2/` beside `v1`. The repository's book, `book/src/reference/admin_api.md`, documents the paths and the deprecated aliases.\n\n**The databases.** Each database (or alias) `<name>` serves its own HTTP API below `/db/<name>/` (queries, schema, saved queries, indexes, jobs, Store, ...), described by the engine's three documents, made for this server: `GET /db/<name>/openapi.json` (the public data access: queries, `POST /db/<name>/api/v1/gql`, reads), `GET /db/<name>/openapi-admin.json` (the public database management) and `GET /db/<name>/openapi-ui.json` (the playground's own endpoints: not a public API). `/api/info` names the path templates as `database_openapi` (the data file) and `database_openapi_files`, `GET /api/v1/databases` the paths of each database as `openapi` and `openapi_files`; generate a client from the data file for data access.\n\n**MCP.** `/mcp` (every database the caller may see) and `/db/<name>/mcp` (one database) are MCP endpoints (Streamable HTTP, JSON-RPC), not REST routes: point an MCP client at them with the same Bearer token. `404` when `server.toml [mcp] enabled = false`, `503` while `mcp.toml` switches MCP off; `/mcp` answers anonymous `401` unless anonymous holds a grant. See the repository's book, `book/src/guide/mcp.md`.\n\n**Security.** Send a user token as `Authorization: Bearer <64 hex digits>` (`bearerAuth`); a browser uses the `gs_session` cookie set by `POST /api/ui/login` (`sessionCookie`). Wrong credentials are `401`, never anonymous. The admin API needs the admin role: anonymous gets `401`, a user without the role `404` as if the API did not exist. With `server.toml [access] enabled = false` every request runs as the admin `everyone`, which is refused (`403`) only the shutdown, the server backup, new users and new tokens.\n\n**Every request** but the probes is checked by `Host` (the listen address's names and `server.toml [http] allowed_hosts`) and `Origin` (a browser page of another origin): `403`. While the server starts or stops it answers `503` with `Retry-After: 1`.\n\n**Conventions.** Request bodies are JSON (`Content-Type: application/json`, at most 16 MiB; unknown fields `400`), except the uploads of import and models. An error is a problem document of RFC 9457 (`application/problem+json`: `type`, `title`, `status`, `detail`, `code`, `retryable`, `help`?, `details`?; schema `Problem`); its `code` is documented on the book page `book/src/reference/errors.md`, published at https://server.graphersal.dev/docs/reference/errors.html (the `type` URIs). Every answer carries `Cache-Control: no-store`, `X-Frame-Options: DENY` and a `Content-Security-Policy` refusing framing. A request that may run without credentials (the login; with access control on, one naming no credentials) has 10 s for its whole body; the login body is at most 4 KiB. Shared objects carry a `revision` (users and grants, aliases, each database's settings, the MCP settings): a change may name the revision it was based on in `If-Match: \"<revision>\"` and is refused with `412` (code `5009`, `details.revision`: the current one) when someone else changed the object since; nothing changes. Every `GET` but the downloads also answers `HEAD`. The admin actions take real database names; names are case-insensitive. The repository's book (`book/src/reference/admin_api.md`) documents every answer in full; this description is deliberately looser.",
+    "description": "**Public, versioned.** The HTTP API of graphersal-server itself: the probes, the server's identity (`/api/info`), the caller's databases (`/api/v1/databases`) and the admin API below `/api/v1/admin/` (admins only). `info.version` is the server's version.\n\n**Versions.** The API is versioned in its path: the public endpoints are served under `/api/v1/` (this file), the endpoints only the server's own web UI uses under `/api/ui/` (`/openapi-ui.json`, not a public API). The former unversioned `/api/...` paths (0.3 and before) were removed in 0.5.0 and answer `404` (code 0009, `endpoint_moved`, naming the versioned path). `GET /api/info` (also `/api/v1/info`) is the version-neutral discovery endpoint: its `api` (`graphersal-database/1`) names the major version of this API, `api_paths` and `openapi_files` where it lives. A public endpoint asked under `/api/ui/` (or a UI one under `/api/v1/`) is `404` naming its path. Compatibility: additive changes (new endpoints, new optional request fields, new response fields) come in any release, so a client must ignore response fields it does not know; a removal or other breaking change of a public endpoint goes deprecate-then-remove: never in a patch release, and only after the deprecation window (at least two minor releases). A change that cannot be made compatibly makes a `/api/v2/` beside `v1`. The repository's book, `book/src/reference/admin_api.md`, documents the paths and the deprecated aliases.\n\n**The databases.** Each database (or alias) `<name>` serves its own HTTP API below `/db/<name>/` (queries, schema, saved queries, indexes, jobs, Store, ...), described by the engine's three documents, made for this server: `GET /db/<name>/openapi.json` (the public data access: queries, `POST /db/<name>/api/v1/gql`, reads), `GET /db/<name>/openapi-admin.json` (the public database management) and `GET /db/<name>/openapi-ui.json` (the playground's own endpoints: not a public API). `/api/info` names the path templates as `database_openapi` (the data file) and `database_openapi_files`, `GET /api/v1/databases` the paths of each database as `openapi` and `openapi_files`; generate a client from the data file for data access.\n\n**MCP.** `/mcp` (every database the caller may see) and `/db/<name>/mcp` (one database) are MCP endpoints (Streamable HTTP, JSON-RPC), not REST routes: point an MCP client at them with the same Bearer token. `404` when `server.toml [mcp] enabled = false`, `503` while `mcp.toml` switches MCP off; `/mcp` answers anonymous `401` unless anonymous holds a grant. See the repository's book, `book/src/guide/mcp.md`.\n\n**Security.** Send a user token as `Authorization: Bearer <64 hex digits>` (`bearerAuth`); a browser uses the `gs_session` cookie set by `POST /api/ui/login` (`sessionCookie`). Wrong credentials are `401`, never anonymous. The admin API needs the admin role: anonymous gets `401`, a user without the role `404` as if the API did not exist. With `server.toml [access] enabled = false` every request runs as the admin `everyone`, which is refused (`403`) only the shutdown, the server backup, new users and new tokens.\n\n**Every request** but the probes is checked by `Host` (the listen address's names and `server.toml [http] allowed_hosts`) and `Origin` (a browser page of another origin): `403`. While the server starts or stops it answers `503` with `Retry-After: 1`.\n\n**Conventions.** Request bodies are JSON (`Content-Type: application/json`, at most 16 MiB; unknown fields `400`), except the uploads of import and models. An error is a problem document of RFC 9457 (`application/problem+json`: `type`, `title`, `status`, `detail`, `code`, `retryable`, `help`?, `details`?; schema `Problem`); its `code` is documented on the book page `book/src/reference/errors.md`, published at https://server.graphersal.dev/docs/reference/errors.html (the `type` URIs). Every answer carries `Cache-Control: no-store`, `X-Frame-Options: DENY` and a `Content-Security-Policy` refusing framing. A request that may run without credentials (the login; with access control on, one naming no credentials) has 10 s for its whole body; the login body is at most 4 KiB. Shared objects carry a `revision` (users and grants, aliases, each database's settings, the MCP settings): a change may name the revision it was based on in `If-Match: \"<revision>\"` and is refused with `412` (code `5009`, `details.revision`: the current one) when someone else changed the object since; nothing changes. Every `GET` but the downloads also answers `HEAD`. The admin actions take real database names; names are case-insensitive. The repository's book (`book/src/reference/admin_api.md`) documents every answer in full; this description is deliberately looser.",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -305,7 +305,7 @@
       "get": {
         "operationId": "getInfo",
         "summary": "Server identity and the caller",
-        "description": "The server's identity, its UI profile for the caller and the caller (`principal`). Anonymous gets only what the login page needs: `server`, `protocol`, `dev`, `uiProfile`, `principal`, `login`, `version` and `engine_version` (both left out when `server.toml [http] show_version_to_anonymous = false`), `openapi`, `openapi_files`, `apiPaths`, `database_openapi`, `database_openapi_files`. `openapi` is the path of this description, `openapi_files` the paths of both descriptions (`server`: this one; `ui`: the UI's, not a public API), `apiPaths` where the public (`v1`: `/api/v1`) and the UI's (`ui`: `/api/ui`) endpoints live, `database_openapi` the path template of a database's data-access description (`/db/{name}/openapi.json`), `database_openapi_files` the path templates of all three descriptions of a database (`data`: `/db/{name}/openapi.json`, `admin`: `/db/{name}/openapi-admin.json`, `ui`: `/db/{name}/openapi-ui.json`, the playground's endpoints: not a public API).",
+        "description": "The server's identity, its UI profile for the caller and the caller (`principal`). Anonymous gets only what the login page needs: `server`, `api`, `dev`, `ui_profile`, `principal`, `login`, `version` and `engine_version` (both left out when `server.toml [http] show_version_to_anonymous = false`), `openapi`, `openapi_files`, `api_paths`, `database_openapi`, `database_openapi_files`. `openapi` is the path of this description, `openapi_files` the paths of both descriptions (`server`: this one; `ui`: the UI's, not a public API), `api_paths` where the public (`v1`: `/api/v1`) and the UI's (`ui`: `/api/ui`) endpoints live, `database_openapi` the path template of a database's data-access description (`/db/{name}/openapi.json`), `database_openapi_files` the path templates of all three descriptions of a database (`data`: `/db/{name}/openapi.json`, `admin`: `/db/{name}/openapi-admin.json`, `ui`: `/db/{name}/openapi-ui.json`, the playground's endpoints: not a public API).",
         "tags": [
           "session"
         ],
@@ -349,7 +349,7 @@
       "get": {
         "operationId": "getInfoUnversioned",
         "summary": "Server identity and the caller (unversioned)",
-        "description": "The version-neutral discovery endpoint (not deprecated): the same as `GET /api/v1/info`.\n\nThe server's identity, its UI profile for the caller and the caller (`principal`). Anonymous gets only what the login page needs: `server`, `protocol`, `dev`, `uiProfile`, `principal`, `login`, `version` and `engine_version` (both left out when `server.toml [http] show_version_to_anonymous = false`), `openapi`, `openapi_files`, `apiPaths`, `database_openapi`, `database_openapi_files`. `openapi` is the path of this description, `openapi_files` the paths of both descriptions (`server`: this one; `ui`: the UI's, not a public API), `apiPaths` where the public (`v1`: `/api/v1`) and the UI's (`ui`: `/api/ui`) endpoints live, `database_openapi` the path template of a database's data-access description (`/db/{name}/openapi.json`), `database_openapi_files` the path templates of all three descriptions of a database (`data`: `/db/{name}/openapi.json`, `admin`: `/db/{name}/openapi-admin.json`, `ui`: `/db/{name}/openapi-ui.json`, the playground's endpoints: not a public API).",
+        "description": "The version-neutral discovery endpoint (not deprecated): the same as `GET /api/v1/info`.\n\nThe server's identity, its UI profile for the caller and the caller (`principal`). Anonymous gets only what the login page needs: `server`, `api`, `dev`, `ui_profile`, `principal`, `login`, `version` and `engine_version` (both left out when `server.toml [http] show_version_to_anonymous = false`), `openapi`, `openapi_files`, `api_paths`, `database_openapi`, `database_openapi_files`. `openapi` is the path of this description, `openapi_files` the paths of both descriptions (`server`: this one; `ui`: the UI's, not a public API), `api_paths` where the public (`v1`: `/api/v1`) and the UI's (`ui`: `/api/ui`) endpoints live, `database_openapi` the path template of a database's data-access description (`/db/{name}/openapi.json`), `database_openapi_files` the path templates of all three descriptions of a database (`data`: `/db/{name}/openapi.json`, `admin`: `/db/{name}/openapi-admin.json`, `ui`: `/db/{name}/openapi-ui.json`, the playground's endpoints: not a public API).",
         "tags": [
           "session"
         ],
@@ -5340,8 +5340,9 @@
           "server": {
             "const": "graphersal-server"
           },
-          "protocol": {
-            "type": "string"
+          "api": {
+            "type": "string",
+            "description": "The API marker of a Graphersal host, `graphersal-database/1` (graphersal-serve's `API`): the playground takes this server as its engine by it; its number is the major version of `/api/v1`."
           },
           "dev": {
             "type": "boolean"
@@ -5355,10 +5356,11 @@
               "string",
               "null"
             ],
-            "description": "The version of the pinned Graphersal engine (graphersal-serve); null when it cannot be told. Shown to anonymous callers like `version`."
+            "description": "The version of the Graphersal engine the server is built with (graphersal-serve's `VERSION`). Shown to anonymous callers like `version`."
           },
-          "uploadBytes": {
-            "type": "integer"
+          "upload_bytes": {
+            "type": "integer",
+            "description": "The largest import or model upload (`server.toml [limits] upload_bytes`)."
           },
           "mcp": {
             "type": [
@@ -5366,8 +5368,9 @@
               "null"
             ]
           },
-          "uiProfile": {
-            "type": "object"
+          "ui_profile": {
+            "type": "object",
+            "description": "The playground's UI profile for the caller (the server's `server` profile)."
           },
           "principal": {
             "$ref": "#/components/schemas/Principal"
@@ -5392,9 +5395,9 @@
               }
             }
           },
-          "apiPaths": {
+          "api_paths": {
             "type": "object",
-            "description": "Where the endpoints live: `v1` (`/api/v1`, the public API; `protocol`'s number is its major version) and `ui` (`/api/ui`, the UI's).",
+            "description": "Where the endpoints live: `v1` (`/api/v1`, the public API; `api`'s number is its major version) and `ui` (`/api/ui`, the UI's).",
             "properties": {
               "v1": {
                 "type": "string"
@@ -6182,7 +6185,7 @@
           "client": {
             "type": "string"
           },
-          "alias": {
+          "run_id": {
             "type": [
               "string",
               "null"
@@ -7725,10 +7728,6 @@
           "details": {
             "type": "object",
             "description": "Data of the code: `revision` (5009), `state` and `name` (a database not loaded), `login` (401), `parameter` (0011), `field` (0004), `served_at` (0009), `name`."
-          },
-          "login": {
-            "type": "string",
-            "description": "A `401` only: the login page (`/`), also in `details.login`. Kept for the engine's playground until the next engine minor; read `details.login`."
           }
         },
         "required": [

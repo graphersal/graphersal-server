@@ -62,7 +62,7 @@
 
 use graphersal_serve::{Method, Request, Response};
 
-use crate::problem::{Problem, codes};
+use crate::problem::{Problem, ProblemResponse, codes};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -565,7 +565,7 @@ pub(super) fn route(
         (Method::Post, ["mcp", "preview"]) => {
             let body = match request.json_body() {
                 Ok(body) => body,
-                Err(err) => return Some(Err(err.into())),
+                Err(err) => return Some(Err(crate::problem::of_http(err))),
             };
             match preview(admin, &body) {
                 Ok(Ok(value)) => Ok(Response::json(200, &value)),

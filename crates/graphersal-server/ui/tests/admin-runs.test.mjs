@@ -17,11 +17,11 @@ const LONG = `g.v().repeat(__.both()).times(${'9'.repeat(200)})`.slice(0, 200);
 async function mockServer() {
   const runs = {
     acme: [
-      { database: 'acme', id: 1, client: 'page:a', alias: 'r1', kind: 'query', state: 'running', cancelled: false, started_at: new Date(1700000000000).toISOString(), duration_ms: 12345, text: 'let n = 0; loop { n += 1; }' },
-      { database: 'acme', id: 2, client: 'mcp:s1', alias: null, kind: 'tool', state: 'queued', cancelled: false, started_at: new Date(1700000001000).toISOString(), duration_ms: 20, text: LONG },
+      { database: 'acme', id: 1, client: 'page:a', run_id: '1', kind: 'query', state: 'running', cancelled: false, started_at: new Date(1700000000000).toISOString(), duration_ms: 12345, text: 'let n = 0; loop { n += 1; }' },
+      { database: 'acme', id: 2, client: 'mcp:s1', run_id: null, kind: 'tool', state: 'queued', cancelled: false, started_at: new Date(1700000001000).toISOString(), duration_ms: 20, text: LONG },
     ],
     idle: [],
-    other: [{ database: 'other', id: 1, client: 'page:b', alias: null, kind: 'query', state: 'running', cancelled: false, started_at: new Date(1700000002000).toISOString(), duration_ms: 5, text: null }],
+    other: [{ database: 'other', id: 1, client: 'page:b', run_id: null, kind: 'query', state: 'running', cancelled: false, started_at: new Date(1700000002000).toISOString(), duration_ms: 5, text: null }],
   };
   const loaded = new Set(['acme', 'idle', 'other']);
   const known = new Set([...loaded, 'cold']);
@@ -113,7 +113,7 @@ test('list and stop runs against the mock: ids are per database', async () => {
 test('run rows: fields kept, defaults for missing ones, malformed rows skipped', () => {
   const rows = runRows({
     runs: [
-      { database: 'acme', id: 3, client: 'page:x', alias: null, kind: 'query', state: 'running', cancelled: false, started_at: '1970-01-01T00:00:00.001Z', duration_ms: 2, text: null },
+      { database: 'acme', id: 3, client: 'page:x', run_id: null, kind: 'query', state: 'running', cancelled: false, started_at: '1970-01-01T00:00:00.001Z', duration_ms: 2, text: null },
       { database: 'acme', id: '4' },
       { id: 5 },
       null,
@@ -121,8 +121,8 @@ test('run rows: fields kept, defaults for missing ones, malformed rows skipped',
     ],
   });
   assert.deepEqual(rows, [
-    { database: 'acme', id: 3, client: 'page:x', alias: '', kind: 'query', state: 'running', cancelled: false, startedAtMs: 1, durationMs: 2, text: '' },
-    { database: 'b', id: 6, client: '', alias: '', kind: '', state: '', cancelled: false, startedAtMs: null, durationMs: null, text: '' },
+    { database: 'acme', id: 3, client: 'page:x', runId: '', kind: 'query', state: 'running', cancelled: false, startedAtMs: 1, durationMs: 2, text: '' },
+    { database: 'b', id: 6, client: '', runId: '', kind: '', state: '', cancelled: false, startedAtMs: null, durationMs: null, text: '' },
   ]);
   assert.deepEqual(runRows(null), []);
   assert.deepEqual(runRows({ runs: 'x' }), []);

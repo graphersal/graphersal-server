@@ -112,7 +112,7 @@ pub(super) fn route(
                         return Some(Err(crate::problem::body_problem(&err)));
                     }
                 },
-                Err(err) => return Some(Err(err.into())),
+                Err(err) => return Some(Err(crate::problem::of_http(err))),
             };
             Ok(repair(admin, name, body.name.as_deref()))
         }

@@ -226,28 +226,40 @@ fn the_server_description_is_a_valid_openapi_document() {
     }
 }
 
-/// The engine's description carries what the server once patched in itself (graphersal-serve
-/// 0.9.0): the `409` of a request marked read-only on every writing route and the file root's
-/// `403`/`500`.
+/// The engine's descriptions carry what the server once inferred or patched in itself: the
+/// write and query markers of every operation (graphersal-serve 0.12, `x-graphersal-writes`,
+/// `x-graphersal-query`) and the file root's `403`/`500`.
 #[test]
-fn the_engine_describes_read_only_requests_and_the_file_root() {
+fn the_engine_marks_writes_and_queries_and_describes_the_file_root() {
     let engine = engine_spec().unwrap();
-    // graphersal-serve 0.11.0: the management routes live in `openapi-admin.json`.
     let admin = engine_spec_of(DatabaseFile::Admin).unwrap();
     assert_eq!(
-        admin["paths"]["/api/schema/set"]["post"]["responses"]["409"]["$ref"],
-        "#/components/responses/E409ReadOnlyRequest"
+        admin["paths"]["/api/v1/schema/set"]["post"]["x-graphersal-writes"],
+        true
+    );
+    assert_eq!(
+        admin["paths"]["/api/v1/schema/stored"]["get"]["x-graphersal-writes"],
+        Value::Null,
+        "stored schema is in the data file"
+    );
+    assert_eq!(
+        engine["paths"]["/api/v1/schema/stored"]["get"]["x-graphersal-writes"],
+        false
+    );
+    assert_eq!(
+        engine["paths"]["/api/v1/gql"]["post"]["x-graphersal-query"],
+        true
     );
     assert!(admin["components"]["responses"]["E403FileRoot"].is_object());
     assert!(admin["components"]["responses"]["E500FileRoot"].is_object());
     assert!(
-        admin["paths"]["/api/store/backup"]["post"]["responses"]["403"]["$ref"]
+        admin["paths"]["/api/v1/store/backup"]["post"]["responses"]["403"]["$ref"]
             .as_str()
             .unwrap()
             .ends_with("E403FileRoot")
     );
     assert!(
-        engine["paths"]["/api/changes"]["get"]["description"]
+        engine["paths"]["/api/v1/changes"]["get"]["description"]
             .as_str()
             .unwrap()
             .contains("another identity")
@@ -296,15 +308,15 @@ fn a_database_description_names_the_mount_security_and_the_access_answers() {
     for (file, patched) in &specs {
         check_structure(patched, file.file_name());
         let before = writes.len();
-        // Counted independently from the engine's own file: an operation whose `409` is the
-        // engine's refusal of a read-only request, on a path the mounts serve.
+        // Counted independently from the engine's own file: an operation it marks as writing
+        // and not as a query, on a path the mounts serve (the MCP endpoint aside: a read grant
+        // gets its read-only profile there).
         let engine = engine_spec_of(*file).unwrap();
         let expected = operations(&engine)
             .into_iter()
-            .filter(|(_, path, _)| !is_not_mounted(path))
+            .filter(|(_, path, _)| !is_not_mounted(path) && path != "/mcp")
             .filter(|(_, _, op)| {
-                let conflict = op["responses"]["409"]["$ref"].as_str().unwrap_or_default();
-                conflict.ends_with("/E409ReadOnlyRequest") || conflict.ends_with("/E409Write")
+                op["x-graphersal-writes"] == true && op["x-graphersal-query"] != true
             })
             .count();
         for (method, path, operation) in operations(patched) {
@@ -322,11 +334,11 @@ fn a_database_description_names_the_mount_security_and_the_access_answers() {
             let access = operation["x-graphersal-access"].as_str().unwrap();
             if access == "write" {
                 writes.insert(at.clone());
-                let text = operation["responses"]["409"]["description"]
-                    .as_str()
-                    .unwrap();
-                assert!(text.contains("read grant"), "{at}: {text}");
-                assert!(text.contains("from the database's engine"), "{at}: {text}");
+                let text = operation["description"].as_str().unwrap();
+                assert!(
+                    text.contains("a read grant answers `403` (code `2010`)"),
+                    "{at}: {text}"
+                );
             }
             assert!(
                 ["read", "query", "write"].contains(&access),
@@ -336,36 +348,42 @@ fn a_database_description_names_the_mount_security_and_the_access_answers() {
         assert_eq!(writes.len() - before, expected, "{}", file.file_name());
         per_file.push(writes.len() - before);
     }
-    // The engine's writing routes (graphersal-serve's route_access `Write`, without the run
-    // administration the mounts keep off): 35 endpoints, each under its versioned path and its
-    // deprecated alias (graphersal-serve 0.11.0), none in the data file.
-    assert_eq!(per_file, [0, 64, 6], "{writes:#?}");
-    let successors = writes
-        .iter()
-        .filter(|at| at.contains(" /api/v1/") || at.contains(" /api/ui/"))
-        .count();
-    assert_eq!(successors, 35, "{writes:#?}");
+    // The engine's writing routes that are no query (`x-graphersal-writes`, without the run
+    // administration the mounts keep off): 36 endpoints under their versioned paths only
+    // (graphersal-serve 0.12 has no unversioned alias), none in the data file.
+    assert_eq!(per_file, [0, 33, 3], "{writes:#?}");
+    assert!(
+        writes
+            .iter()
+            .all(|at| at.contains(" /api/v1/") || at.contains(" /api/ui/")),
+        "{writes:#?}"
+    );
     for at in [
-        "post /api/schema/set",
-        "post /api/element/create",
-        "post /api/save",
-        "post /api/store/backup",
-        "post /api/catalog/load",
-        "post /api/jobs/define",
+        "post /api/v1/schema/set",
+        "post /api/ui/element/create",
+        "post /api/v1/save",
+        "post /api/v1/store/backup",
+        "post /api/v1/catalog/load",
+        "post /api/v1/jobs/define",
     ] {
         assert!(writes.contains(at), "{at}");
     }
+    let ui = &specs[DatabaseFile::Ui.index()].1;
     assert_eq!(
-        spec["paths"]["/api/execute"]["post"]["x-graphersal-access"],
+        ui["paths"]["/api/ui/execute"]["post"]["x-graphersal-access"],
         "query"
     );
     assert_eq!(
-        spec["paths"]["/api/graph"]["get"]["x-graphersal-access"],
+        spec["paths"]["/api/v1/gql"]["post"]["x-graphersal-access"],
+        "query"
+    );
+    assert_eq!(
+        spec["paths"]["/api/v1/graph"]["get"]["x-graphersal-access"],
         "read"
     );
+    assert_eq!(spec["paths"]["/mcp"]["post"]["x-graphersal-access"], "read");
     // A 404 the engine describes too is kept beside the access layer's.
-    let ui = &specs[DatabaseFile::Ui.index()].1;
-    let layout = ui["paths"]["/api/layout"]["post"]["responses"]["404"]["description"]
+    let layout = ui["paths"]["/api/ui/layout"]["post"]["responses"]["404"]["description"]
         .as_str()
         .unwrap();
     assert!(layout.starts_with("graphersal-server:"), "{layout}");
@@ -412,13 +430,12 @@ fn the_offline_base_url_follows_server_toml() {
     assert_eq!(request_base_url(false, None), None);
 }
 
-/// DB-V1: each of the three files of a database (graphersal-serve 0.11.0) is patched in its
-/// versioned and its deprecated operations alike: the not-mounted routes left out in both
-/// forms, the access layer's answers everywhere (no `409` on the descriptions themselves), an
-/// alias marked as its successor, every query route `query` (`gql` and `gremlin` too), and only
-/// the UI file EXPERIMENTAL and internal.
+/// DB-V1: each of the three files of a database (graphersal-serve 0.12, versioned paths only)
+/// is patched: the not-mounted routes left out, the access layer's answers everywhere (no `409`
+/// on the descriptions themselves), every query route `query` (`gql`, `gremlin`, `query` and the
+/// UI's `execute`), and only the UI file EXPERIMENTAL and internal.
 #[test]
-fn every_database_file_is_patched_in_its_versioned_and_deprecated_forms() {
+fn every_database_file_is_patched() {
     for file in DatabaseFile::ALL {
         let engine = engine_spec_of(file).unwrap();
         let spec = database_spec_of(file, &engine, "http://127.0.0.1:8484", "acme", false);
@@ -456,16 +473,15 @@ fn every_database_file_is_patched_in_its_versioned_and_deprecated_forms() {
                 "{at}"
             );
             let access = operation["x-graphersal-access"].as_str().unwrap();
-            if let Some(successor) = operation["x-replacement"].as_str() {
-                assert_eq!(
-                    spec["paths"][successor][&method]["x-graphersal-access"], access,
-                    "{at}: as {successor}"
-                );
-            }
+            assert!(operation.get("x-replacement").is_none(), "{at}: no alias");
             let runs_query = method == "post"
-                && ["execute", "query", "gql", "gremlin"]
-                    .iter()
-                    .any(|end| path == format!("/api/{end}") || path == format!("/api/v1/{end}"));
+                && [
+                    "/api/ui/execute",
+                    "/api/v1/query",
+                    "/api/v1/gql",
+                    "/api/v1/gremlin",
+                ]
+                .contains(&path.as_str());
             assert_eq!(access == "query", runs_query, "{at}: {access}");
         }
         for (rest, of) in DATABASE_SPEC_PATHS {
@@ -561,12 +577,11 @@ fn wire_names(path: &str, value: &Value, out: &mut Vec<(String, String)>) {
 }
 
 /// 0.5.0: both server descriptions name every field and query parameter in snake_case, but
-/// the three root-info fields the engine's playground reads until the next engine minor
-/// (`uiProfile`, `apiPaths`, `uploadBytes`) and MCP's own `serverInfo` (the preview answer
-/// passes graphersal-mcp's `initialize` result through).
+/// MCP's own `serverInfo` (the preview answer passes graphersal-mcp's `initialize` result
+/// through).
 #[test]
 fn server_descriptions_use_snake_case() {
-    const KEPT: [&str; 4] = ["uiProfile", "apiPaths", "uploadBytes", "serverInfo"];
+    const KEPT: [&str; 1] = ["serverInfo"];
     for (what, text) in [
         ("server.json", SERVER_SPEC),
         ("server-ui.json", SERVER_UI_SPEC),

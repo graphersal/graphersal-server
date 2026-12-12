@@ -99,7 +99,7 @@ A principal's level on a database is computed in two steps:
 | Level | What the principal gets on `/db/<name>/...` and over MCP |
 |---|---|
 | none | the database is **hidden**: `404` like an unknown name, never listed (`GET /api/v1/databases`, MCP `list_graphs`), and no alias leads to it unless the alias itself is granted |
-| `read` | every request is read-only: queries run under the reading authorizer, write routes answer `409`, MCP offers the read-only tools |
+| `read` | every request is read-only: queries run under the reading authorizer, write routes answer `403` (code `2010`, the engine's `read_only_request`), MCP offers the read-only tools |
 | `write` | everything the database's own mode allows |
 
 ### Grants on aliases

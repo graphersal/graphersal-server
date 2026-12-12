@@ -116,13 +116,13 @@ test('the engine\'s playground takes the root info as its engine\'s (isEngineInf
   // fields (the Rust test `the_node_tests_root_info_is_the_answer` checks them against the
   // real answer), the profile is added as the binary adds it.
   const root = JSON.parse(readFileSync(join(UI, 'tests', 'root-info.json'), 'utf8'));
-  assert.equal(root.protocol, 'graphersal/1');
-  const uiProfile = { ...profile, version: '0.1.0' };
-  assert.equal(isEngineInfo({ ...root, uiProfile }), true);
-  assert.equal(isEngineInfo({ ...root, uploadBytes: 1024, mcp: null, uiProfile }), true);
-  // The playground recognises a Graphersal host only by its protocol marker: a named host
+  assert.equal(root.api, 'graphersal-database/1');
+  const ui_profile = { ...profile, version: '0.1.0' };
+  assert.equal(isEngineInfo({ ...root, ui_profile }), true);
+  assert.equal(isEngineInfo({ ...root, upload_bytes: 1024, mcp: null, ui_profile }), true);
+  // The playground recognises a Graphersal host only by its API marker: a named host
   // without it is not taken, even with a profile.
-  const { protocol, ...unmarked } = root;
-  assert.equal(isEngineInfo({ ...unmarked, uiProfile }), false, 'no protocol: not a Graphersal host');
-  assert.equal(isEngineInfo({ server: 'graphersal-server', uiProfile }), false, 'a name and a profile are not enough');
+  const { api, ...unmarked } = root;
+  assert.equal(isEngineInfo({ ...unmarked, ui_profile }), false, 'no api marker: not a Graphersal host');
+  assert.equal(isEngineInfo({ server: 'graphersal-server', ui_profile }), false, 'a name and a profile are not enough');
 });

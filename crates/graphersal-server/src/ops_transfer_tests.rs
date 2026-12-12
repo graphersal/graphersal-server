@@ -96,7 +96,7 @@ fn served_count(loader: &Loader, name: &str) -> i64 {
         .call(|session| session.info().map_err(String::from))
         .expect("answers")
         .expect("info");
-    info["vertexCount"].as_i64().expect("a count")
+    info["vertex_count"].as_i64().expect("a count")
 }
 
 /// A base database `name` holding the modern sample (6 vertices).

@@ -138,10 +138,10 @@ load() {
   fail "load $1: still loading after 60 s"
 }
 
-# execute DB SCRIPT: runs SCRIPT on /db/DB/api/execute (status 200, ok true); the first result
+# execute DB SCRIPT: runs SCRIPT on /db/DB/api/ui/execute (status 200, ok true); the first result
 # in $RESULT.
 execute() {
-  jreq POST "/db/$1/api/execute" "$(python3 -I -c 'import json,sys; print(json.dumps({"script": sys.argv[1]}))' "$2")"
+  jreq POST "/db/$1/api/ui/execute" "$(python3 -I -c 'import json,sys; print(json.dumps({"script": sys.argv[1]}))' "$2")"
   expect_status 200
   expect_json ok true
   RESULT=$(jget execution.results.0)
@@ -245,10 +245,10 @@ if grep -q "$(printf '\033')" "$LOG"; then fail "ANSI codes in the log"; fi
 req GET /api/info
 expect_status 200
 expect_json server graphersal-server
-expect_json protocol graphersal/1
+expect_json api graphersal-database/1
 expect_json dev false
-expect_json uiProfile.name server
-expect_json uiProfile.styles.0 server-ui.css
+expect_json ui_profile.name server
+expect_json ui_profile.styles.0 server-ui.css
 expect_json admin null
 expect_json product null
 [ -z "${SMOKE_VERSION:-}" ] || expect_json version "$SMOKE_VERSION"
@@ -259,11 +259,12 @@ AUTH= req GET /api/info
 expect_status 200
 expect_json principal.kind anonymous
 expect_json login /
-expect_json uiProfile.name server
-expect_json uploadBytes null
+expect_json ui_profile.name server
+expect_json upload_bytes null
 AUTH= req GET /api/v1/admin/databases
 expect_status 401
-expect_json login /
+expect_json details.login /
+expect_json login null
 AUTH= req GET /db/acme/api/info
 expect_status 401
 AUTH= req GET /db/acme/
@@ -303,7 +304,7 @@ expect_json code 9
 expect_json details.served_at /api/v1/admin/databases
 req GET /api/v1/info
 expect_status 200
-expect_json apiPaths.v1 /api/v1
+expect_json api_paths.v1 /api/v1
 expect_json openapi_files.ui /openapi-ui.json
 [ -z "$(header Deprecation)" ] || fail "/api/v1/info is deprecated"
 AUTH= req GET /api/ui/admin/databases
@@ -330,7 +331,7 @@ grep -q "timeouts: *request head 30 s, idle connection 60 s$" "$LOG" ||
 if curl -V | grep -q HTTP2; then
   req GET /api/info --http2-prior-knowledge
   expect_status 200
-  expect_json protocol graphersal/1
+  expect_json api graphersal-database/1
   head -n 1 "$HEAD" | grep -q '^HTTP/2 200' || fail "not an HTTP/2 answer: $(head -n 1 "$HEAD")"
 fi
 ok
@@ -362,7 +363,7 @@ expect_status 200
 expect_json applied '["limits.upload_bytes"]'
 expect_json restart_pending '["limits.max_connections"]'
 req GET /api/info
-expect_json uploadBytes 3221225472
+expect_json upload_bytes 3221225472
 "$BIN" config get limits.max_connections --dir "$DIR" >"$WORK/config.out" 2>&1 ||
   fail "config get: $(cat "$WORK/config.out")"
 grep -q "restart pending" "$WORK/config.out" || fail "config get: $(cat "$WORK/config.out")"
@@ -402,12 +403,13 @@ expect_status 200
 expect_json database acme
 expect_json home /
 expect_json admin null
-expect_json server graphersal-server
-expect_json protocol graphersal/1
+expect_json server.name graphersal-server
+[ -z "${SMOKE_VERSION:-}" ] || expect_json server.version "$SMOKE_VERSION"
+expect_json api graphersal-database/1
 expect_json dev false
 ok
 
-STEP="write and read through /db/<name>/api/execute"
+STEP="write and read through /db/<name>/api/ui/execute"
 execute acme 'g.add_v("person").property("name", "ada").iterate()'
 execute acme 'g.v().has_label("person").count().next()'
 [ "$RESULT" = 1 ] || fail "acme holds $RESULT persons, expected 1"
@@ -416,19 +418,15 @@ execute acme-l 'g.v().has_label("person").count().next()'
 [ "$RESULT" = 2 ] || fail "acme-l holds $RESULT persons, expected 2"
 ok
 
-STEP="database api v1: GQL, a deprecated per-database path, the three descriptions"
+STEP="database api v1: GQL, a former unversioned per-database path, the three descriptions"
 jreq POST /db/acme/api/v1/gql '{"query": "MATCH (p:person) RETURN p.name AS name"}'
 expect_status 200
-expect_json ok true
+expect_json ok null
 expect_json results.0.name ada
 [ -z "$(header Deprecation)" ] || fail "a v1 database answer says Deprecation: $(header Deprecation)"
 req GET /db/acme/api/graph
-expect_status 200
-[ -n "$(header Deprecation)" ] || fail "the deprecated /db/acme/api/graph has no Deprecation"
-case "$(header Link)" in
-  "</db/acme/api/v1/graph>; rel=\"successor-version\""*) ;;
-  *) fail "the deprecated per-database path's Link: $(header Link)" ;;
-esac
+expect_status 404
+expect_json code 9
 for spec in openapi.json openapi-admin.json openapi-ui.json; do
   req GET "/db/acme/$spec"
   expect_status 200
@@ -510,7 +508,7 @@ READER_TOKEN=$(sed -n 's/^  token: *//p' "$WORK/reader.out")
   fail "user grant: $(cat "$WORK/grant.err")"
 AUTH=$READER_TOKEN execute acme 'g.v().has_label("person").count().next()'
 [ "$RESULT" = 1 ] || fail "the reader counts $RESULT persons on acme, expected 1"
-AUTH=$READER_TOKEN jreq POST /db/acme/api/execute '{"script": "g.add_v(\"person\").iterate()"}'
+AUTH=$READER_TOKEN jreq POST /db/acme/api/ui/execute '{"script": "g.add_v(\"person\").iterate()"}'
 if [ "$STATUS" = 200 ] && [ "$(jget ok)" = true ]; then
   fail "a read-only user's write succeeded: $(head -c 400 "$BODY")"
 fi
@@ -568,7 +566,7 @@ STEP="read-only refuses a write"
 jreq PUT /api/v1/admin/databases/acme/read-only '{"read_only": true}'
 expect_status 200
 expect_json read_only true
-jreq POST /db/acme/api/execute '{"script": "g.add_v(\"person\").iterate()"}'
+jreq POST /db/acme/api/ui/execute '{"script": "g.add_v(\"person\").iterate()"}'
 if [ "$STATUS" = 200 ] && [ "$(jget ok)" = true ]; then
   fail "a write on a read-only database succeeded"
 fi
@@ -601,7 +599,7 @@ jreq PUT /api/v1/admin/databases/acme/settings '{"limits": {"max_operations": 10
 expect_status 200
 expect_json limits.reload_needed false
 HEAVY='let n = 0; while n < 20000 { n += 1; } n'
-jreq POST /db/acme/api/execute "$(python3 -I -c 'import json,sys; print(json.dumps({"script": sys.argv[1]}))' "$HEAVY")"
+jreq POST /db/acme/api/ui/execute "$(python3 -I -c 'import json,sys; print(json.dumps({"script": sys.argv[1]}))' "$HEAVY")"
 [ "$(jget ok)" = false ] || fail "the limit did not apply at once: $(head -c 400 "$BODY")"
 expect_body_contains "operations"
 jreq PUT /api/v1/admin/databases/acme/settings '{"limits": {"max_operations": null}}'
@@ -644,8 +642,8 @@ expect_status 404
 # A page's endless query, in the background; the admin sees it and stops it.
 curl -sS -o "$WORK/endless.json" --max-time 120 -H 'Content-Type: application/json' \
   -H 'X-Graphersal-Client: smoke' -H "Authorization: Bearer $AUTH" \
-  --data-binary '{"script": "let n = 0; loop { n += 1; }", "runId": "endless"}' \
-  "${URL}/db/acme/api/execute" &
+  --data-binary '{"script": "let n = 0; loop { n += 1; }", "run_id": 4242}' \
+  "${URL}/db/acme/api/ui/execute" &
 ENDLESS_PID=$!
 RUN_ID=""
 for _ in $(seq 1 300); do
@@ -654,7 +652,7 @@ for _ in $(seq 1 300); do
   RUN_ID=$(python3 -I -c '
 import json, sys
 runs = json.load(open(sys.argv[1])).get("runs", [])
-print(next((str(r["id"]) for r in runs if r.get("alias") == "endless" and r.get("state") == "running"), ""))
+print(next((str(r["id"]) for r in runs if r.get("run_id") == "4242" and r.get("state") == "running"), ""))
 ' "$BODY")
   [ -n "$RUN_ID" ] && break
   sleep 0.1

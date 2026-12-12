@@ -26,16 +26,18 @@ Every error the server itself answers is a problem document of
 | `code` | The number. Branch on it, not on the text. |
 | `retryable` | Whether the same request can succeed later without a change. A retryable `503` also sends `Retry-After: 1`. |
 | `help` | What to do, when the server knows. Free text that improves between releases. |
-| `details` | Data of the code, listed in its row below (`revision`, `state`, `login`, `name`, `parameter`, `field`, `served_at`). |
+| `details` | Data of the code, listed in its row below (`revision`, `state`, `login`, `name`, `parameter`, `field`, `served_at`, `errors`). |
 
-`instance` is not sent: the server answers these errors before a run exists.
+`instance` is not sent: the server answers these errors before a run exists. A `401` names the
+login page in `details.login` only (0.5.0 removed the top-level `login` member).
 
-A `401` also carries the login page as the top-level member `login` (the same value as
-`details.login`). The embedded playground reads it; it goes away with the next engine minor
-release, so read `details.login`.
-
-Answers of a database's own API below `/db/<name>/` come from the Graphersal engine: they use
-the engine's codes and its own error page. The probes `/healthz` and `/readyz` answer
+The server's problem documents are the engine's: the same members, the same media type, the
+same code table for shared numbers (graphersal-serve's `Problem` and `ProblemCode`). Answers of
+a database's own API below `/db/<name>/` come from the Graphersal engine: they use the engine's
+codes and `type` URIs on the engine's error page (for example a write under a read grant is
+`403` with code `2010` `read_only_request`, a read-only database `409` with `7003`). Every code
+of both tables, with its status, title and whether a retry helps, is listed in
+`info.x-graphersal-error-codes` of [`client.json`](../guide/http_clients.md#clientjson-for-generated-clients). The probes `/healthz` and `/readyz` answer
 `{"status"}`, never a problem document.
 
 **Numbers.** Codes are grouped by range. The `x000` code of a group is its generic code
@@ -66,6 +68,7 @@ may be added in any release; a code never changes its meaning or its status.
 | Code | Name | Status | Title | Retry | When |
 |---|---|---|---|---|---|
 | <a id="1000"></a>`1000` | `invalid_request` | 400 | Invalid request | no | A request that cannot be served as asked (the generic validation code). |
+| <a id="1040"></a>`1040` | `invalid_definition` | 400 | Invalid definition | no | A definition refused field by field (`details.errors: [{field, message, help?}]`): a backup job's absolute `path` of `POST /db/<name>/api/v1/jobs/define`. |
 | <a id="1501"></a>`1501` | `invalid_name` | 400 | Invalid name | no | A database, alias or user name the naming rules refuse. |
 | <a id="1502"></a>`1502` | `invalid_input` | 400 | Invalid input | no | A value of the request does not fit (a schema, a setting, a path, a model archive). |
 | <a id="1504"></a>`1504` | `unsupported_source` | 415 | Unsupported import or model source | no | An import or model source of no format the server reads. |

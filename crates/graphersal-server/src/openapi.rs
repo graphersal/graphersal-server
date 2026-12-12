@@ -10,31 +10,30 @@
 //!   screen's view, the MCP profile editor's helpers; not a public API), `openapi/server-ui.json`
 //!   made the same way. Both public (no credentials: they carry no data). A test walks the route
 //!   tables of the router and the admin API, so a route cannot stay undescribed.
-//! - The three descriptions of one database's own HTTP API, as graphersal-serve 0.11.0 splits
-//!   it ([`DatabaseFile`]): `GET /db/<name>/openapi.json` (also `/db/<name>/api/v1/openapi.json`
-//!   and the deprecated `/db/<name>/api/openapi.json`, answered with the engine's `Deprecation`
-//!   and `Link` headers): the public data access; `GET /db/<name>/openapi-admin.json` (also
+//! - The three descriptions of one database's own HTTP API, as graphersal-serve splits it
+//!   ([`DatabaseFile`]): `GET /db/<name>/openapi.json` (also `/db/<name>/api/v1/openapi.json`):
+//!   the public data access; `GET /db/<name>/openapi-admin.json` (also
 //!   `/db/<name>/api/v1/openapi-admin.json`): the public database management;
 //!   `GET /db/<name>/openapi-ui.json` (also `/db/<name>/api/ui/openapi.json`): the playground's
 //!   own endpoints (not a public API, EXPERIMENTAL). Each is built from the engine's file of
 //!   that kind (taken from the pinned crate by asking a throwaway context once:
-//!   [`engine_spec_of`]; the engine's files carry the `409` of a request marked read-only on
-//!   every writing route and the file root's `403`/`500`), then made for this server
+//!   [`engine_spec_of`]; the engine's files mark every operation `x-graphersal-writes` and the
+//!   queries `x-graphersal-query`, and carry the `403` of a request marked read-only and the
+//!   file root's `403`/`500`), then made for this server
 //!   ([`database_spec_of`]): `servers` = the request's URL
 //!   followed by `/db/<name>` (an alias's name stays the alias's), the security schemes `bearerAuth` and
 //!   `sessionCookie` (plus `{}` when the name is open to anonymous: an anonymous grant, or
 //!   access control off), the access layer's answers on every operation (`401` anonymous, `404`
-//!   hidden or unknown, `409` not loaded, a read grant on a writing route), and
-//!   `x-graphersal-access` (`read` | `query` | `write`) on every operation. The routes the
-//!   server does not serve below a mount are left out, in both their versioned and their
-//!   deprecated form (the AI Chat, the engine's run administration, the probes: the server's
-//!   own are in its description). Every principal
+//!   hidden or unknown, `409` not loaded, `503` loading), and `x-graphersal-access` (`read` |
+//!   `query` | `write`, from the engine's markers) on every operation. The routes the server
+//!   does not serve below a mount are left out (the AI Chat, the engine's run administration,
+//!   the probes: the server's own are in its description). Every principal
 //!   that reaches the name gets the SAME document (no filtering by level: a reader sees the
 //!   writing operations, marked `write`); it is answered also while the database is not loaded.
 //!
 //! - `GET /openapi-client.json`: the static client-core description `client.json` ([`CLIENT_SPEC_PATH`],
 //!   [`crate::client_spec`]), the checked-in file of the release, built by the same patch function
-//!   ([`patch_database_paths`]) as the per-database descriptions.
+//!   (`patch_database_paths`) as the per-database descriptions.
 //!
 //! The base URL is `<scheme>://<Host>` of the request (`server.toml [http] public_scheme`; the
 //! `Host` passed the Host check, so it is the listen address's or an `[http] allowed_hosts`
@@ -130,28 +129,16 @@ pub(crate) fn database_files_json(name: &str) -> Value {
 }
 
 /// The paths below a mount (relative to `/db/<name>/`) that answer one of the database's
-/// descriptions: the engine's forms of each (graphersal-serve's `openapi_file_of`): the root
-/// one, the versioned one and, for the data file, the deprecated `api/openapi.json`.
-pub(crate) const DATABASE_SPEC_PATHS: [(&str, DatabaseFile); 7] = [
+/// descriptions: the engine's two forms of each (the root one and the versioned one;
+/// graphersal-serve 0.12 has no unversioned alias any more).
+pub(crate) const DATABASE_SPEC_PATHS: [(&str, DatabaseFile); 6] = [
     ("openapi.json", DatabaseFile::Data),
     ("api/v1/openapi.json", DatabaseFile::Data),
-    ("api/openapi.json", DatabaseFile::Data),
     ("openapi-admin.json", DatabaseFile::Admin),
     ("api/v1/openapi-admin.json", DatabaseFile::Admin),
     ("openapi-ui.json", DatabaseFile::Ui),
     ("api/ui/openapi.json", DatabaseFile::Ui),
 ];
-
-/// The deprecated alias among [`DATABASE_SPEC_PATHS`] and its successor (both relative to the
-/// mount), as the engine names them.
-pub(crate) const DEPRECATED_DATABASE_SPEC_PATH: (&str, &str) =
-    ("api/openapi.json", "api/v1/openapi.json");
-
-/// The `Deprecation` header graphersal-serve sends on its deprecated aliases (RFC 9745: the
-/// release date of graphersal-serve 0.11.0, which deprecated the unversioned `/api/...`
-/// paths). The router answers a database's deprecated `api/openapi.json` itself, so it sends
-/// the same value; a test compares it with what the engine sends through a mount.
-pub(crate) const ENGINE_DEPRECATION_HEADER: &str = "@1796169600";
 
 /// The database description a path below a mount (relative to `/db/<name>/`) answers, if any.
 pub(crate) fn database_file_of(rest: &str) -> Option<DatabaseFile> {
@@ -204,31 +191,13 @@ const SERVER_UI_SPEC: &str = include_str!("../openapi/server-ui.json");
 /// The paths of the engine's descriptions the server does not serve below `/db/<name>/`: the
 /// probes (`/healthz`, `/readyz`: the server's own, in its description), the engine's run
 /// administration (off on every mount: the admin API's runs instead) and the AI Chat (a dev
-/// server's; the server has none), each in its versioned and its deprecated form. Prefixes end
-/// with `/`.
-const NOT_MOUNTED: [&str; 8] = [
+/// server's; the server has none). Prefixes end with `/`.
+const NOT_MOUNTED: [&str; 5] = [
     "/healthz",
     "/readyz",
     "/api/v1/admin/runs",
     "/api/v1/admin/runs/cancel",
-    "/api/admin/runs",
-    "/api/admin/runs/cancel",
     "/api/ui/ai/",
-    "/api/ai/",
-];
-
-/// The engine routes that run a script, a GQL text, a Gremlin text with parameters or a saved
-/// query (each in its versioned and its deprecated form): on a read grant they run under the
-/// reading authorizer (a write fails and changes nothing).
-const QUERY_OPERATIONS: [(&str, &str); 8] = [
-    ("post", "/api/v1/execute"),
-    ("post", "/api/v1/query"),
-    ("post", "/api/v1/gql"),
-    ("post", "/api/v1/gremlin"),
-    ("post", "/api/execute"),
-    ("post", "/api/query"),
-    ("post", "/api/gql"),
-    ("post", "/api/gremlin"),
 ];
 
 /// The HTTP methods of an OpenAPI path item.
@@ -279,15 +248,6 @@ pub fn engine_spec_of(file: DatabaseFile) -> Result<Value, ServerError> {
             name: file.file_name().to_string(),
             message,
         })
-}
-
-/// The version of the pinned engine (graphersal-serve's `info.version` of its data-access
-/// description, [`engine_spec_of`]), `None` when that cannot be built: the root info's
-/// `engine_version`.
-pub(crate) fn engine_version() -> Option<String> {
-    engine_spec_of(DatabaseFile::Data)
-        .ok()
-        .and_then(|spec| spec["info"]["version"].as_str().map(str::to_string))
 }
 
 /// graphersal-serve's own `GET /<file>` of a context over the empty sample graph.
@@ -392,7 +352,7 @@ pub(crate) fn patch_database_paths(spec: &mut Value, anonymous: bool) {
                 if !METHODS.contains(&method.as_str()) {
                     continue;
                 }
-                patch_operation(operation, method, path, &shared);
+                patch_operation(operation, path, &shared);
             }
         }
     }
@@ -471,22 +431,20 @@ fn frame_database_doc(
         "summary": summary,
         "description": format!(
             "{lead} (graphersal-serve {engine_version}; `info.version` is the server's). Every \
-             path below is relative to the server URL in `servers`. The paths under `/api/v1/` \
-             (`/api/ui/` for the UI's) are the current ones; the former unversioned `/api/...` \
-             paths are deprecated aliases (`deprecated: true`, `x-deprecated-since`, \
-             `x-replacement`; answers with the headers `Deprecation` and `Link`), as the \
-             engine keeps them.\n\n\
+             path below is relative to the server URL in `servers`. The public paths are under \
+             `/api/v1/` (`/api/ui/` for the UI's).\n\n\
              **Security.** Send a user token as `Authorization: Bearer <64 hex digits>` \
              (`bearerAuth`), or the browser session cookie `gs_session` of the server's login \
              (`sessionCookie`). The access layer answers before the database: anonymous \
              without a grant gets `401` for every name; a caller without a grant on the name \
              gets `404` as if the database did not exist; a database that is not loaded \
-             answers `409` (`503` with `Retry-After: 1` while it loads). The server's own \
-             answers are problem documents (`application/problem+json`, schema `Problem`); the \
-             engine's keep their own form. A read grant reaches every operation, but the writing ones \
-             (`x-graphersal-access: write`) answer `409` and the queries \
-             (`x-graphersal-access: query`) run under the reading authorizer. Wrong \
-             credentials are `401`, never anonymous.{anonymous_text}\n\n\
+             answers `409` (`503` with `Retry-After: 1` while it loads). Every error answer, \
+             the server's and the engine's, is a problem document (`application/problem+json`, \
+             schema `Problem`). A read grant reaches every operation, but the writing ones \
+             (`x-graphersal-access: write`, the engine's `x-graphersal-writes`) answer `403` \
+             (code `2010`) and the queries (`x-graphersal-access: query`, the engine's \
+             `x-graphersal-query`) run under the reading authorizer. Wrong credentials are \
+             `401`, never anonymous.{anonymous_text}\n\n\
              The server's own routes (login, the caller's databases, the admin API) are \
              described at `/openapi.json` of the server.{conventions}",
             engine_version = engine_version.as_str().unwrap_or("?"),
@@ -508,14 +466,14 @@ fn frame_database_doc(
 }
 
 /// One operation of a database's description, patched (module docs).
-fn patch_operation(operation: &mut Value, method: &str, path: &str, shared: &Value) {
-    let access = access_class(operation, method, path);
+fn patch_operation(operation: &mut Value, path: &str, shared: &Value) {
+    let access = access_class(operation, path);
     let Some(op) = operation.as_object_mut() else {
         return;
     };
     op.insert("x-graphersal-access".to_string(), json!(access));
     let note = match access {
-        "write" => " **Writes:** needs a write grant; a read grant answers `409`.",
+        "write" => " **Writes:** needs a write grant; a read grant answers `403` (code `2010`).",
         "query" => {
             " **Query:** a read grant runs it under the reading authorizer (a write fails and \
              changes nothing); a write grant may write."
@@ -542,12 +500,7 @@ fn patch_operation(operation: &mut Value, method: &str, path: &str, shared: &Val
     merge_response(responses, "401", "AccessUnauthorized", shared);
     merge_response(responses, "404", "AccessNotFound", shared);
     if !spec_route {
-        let conflict = if access == "write" {
-            "AccessConflictWrite"
-        } else {
-            "AccessConflict"
-        };
-        merge_response(responses, "409", conflict, shared);
+        merge_response(responses, "409", "AccessConflict", shared);
         if path != "/mcp" {
             merge_response(responses, "503", "AccessLoading", shared);
         }
@@ -570,16 +523,16 @@ fn patch_operation(operation: &mut Value, method: &str, path: &str, shared: &Val
     }
 }
 
-/// `read`, `query` or `write`: a writing route is one whose `409` is the engine's refusal of a
-/// request marked read-only (`E409ReadOnlyRequest`, `E409Write`); a query runs a script.
-fn access_class(operation: &Value, method: &str, path: &str) -> &'static str {
-    if QUERY_OPERATIONS.contains(&(method, path)) {
-        return "query";
-    }
-    let conflict = operation["responses"]["409"]["$ref"]
-        .as_str()
-        .unwrap_or_default();
-    if conflict.ends_with("/E409ReadOnlyRequest") || conflict.ends_with("/E409Write") {
+/// `read`, `query` or `write`, from the engine's markers (graphersal-serve 0.12): a query
+/// (`x-graphersal-query: true`) runs a script, a GQL or Gremlin text or a saved query; a writing
+/// route has `x-graphersal-writes: true`. The MCP endpoint stays `read`: a read grant gets its
+/// read-only profile there, never the engine's `403` (its description says so).
+fn access_class(operation: &Value, path: &str) -> &'static str {
+    if path == "/mcp" {
+        "read"
+    } else if operation["x-graphersal-query"] == json!(true) {
+        "query"
+    } else if operation["x-graphersal-writes"] == json!(true) {
         "write"
     } else {
         "read"
@@ -656,7 +609,7 @@ fn problem_schema() -> Value {
 }
 
 /// The access layer's answers added to every operation of a database's description.
-fn access_responses() -> [(&'static str, Value); 6] {
+fn access_responses() -> [(&'static str, Value); 5] {
     let error = |description: &str| {
         json!({
             "description": description,
@@ -689,15 +642,6 @@ fn access_responses() -> [(&'static str, Value); 6] {
                 "graphersal-server: the database is not loaded (code `7503`; failed `7504`, \
                  needs an embedding model `7505`; `details.state`; an admin loads it: `POST \
                  /api/v1/admin/databases/<name>/load`).",
-            ),
-        ),
-        (
-            "AccessConflictWrite",
-            error(
-                "graphersal-server: the database is not loaded (code `7503`, `7504`, `7505`; \
-                 `details.state`), or the caller has only a read grant (`the graph is served \
-                 read-only: writes are refused`; ask for write access), or the database is \
-                 read-only.",
             ),
         ),
         (

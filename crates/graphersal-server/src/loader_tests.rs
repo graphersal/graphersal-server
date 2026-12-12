@@ -88,7 +88,7 @@ fn info(context: &Context) -> Value {
 }
 
 fn vertices(context: &Context) -> i64 {
-    info(context)["vertexCount"].as_i64().expect("a count")
+    info(context)["vertex_count"].as_i64().expect("a count")
 }
 
 /// Runs `script`: `Ok(answer)` or `Err(error text)`.
@@ -500,13 +500,16 @@ fn query_limits_stop_a_heavy_query_of_a_limited_database_only() {
     let err = run(&limited, "g.v().out().to_list()").expect_err("stopped by max_traversers");
     assert!(err.contains("max_traversers"), "{err}");
     let presets = presets_of(&loader, "limited");
-    assert_eq!(presets["scriptLimits"]["max_operations"], 1000, "{presets}");
+    assert_eq!(
+        presets["script_limits"]["max_operations"], 1000,
+        "{presets}"
+    );
     assert_eq!(
         presets["options"]["traversal.max_traversers"], 2,
         "{presets}"
     );
     assert_eq!(presets["options"]["evaluationTimeout"], 60000, "{presets}");
-    assert_eq!(presets["scriptTimeoutMs"], 60000, "{presets}");
+    assert_eq!(presets["script_timeout_ms"], 60000, "{presets}");
 
     let free = loader.context("free").unwrap();
     assert_eq!(
@@ -516,14 +519,14 @@ fn query_limits_stop_a_heavy_query_of_a_limited_database_only() {
     run(&free, "g.v().out().to_list()").expect("not limited");
     let presets = presets_of(&loader, "free");
     assert!(
-        presets["scriptLimits"].as_object().unwrap().is_empty(),
+        presets["script_limits"].as_object().unwrap().is_empty(),
         "{presets}"
     );
     assert!(
         presets["options"].get("evaluationTimeout").is_none(),
         "{presets}"
     );
-    assert_eq!(presets["scriptTimeoutMs"], Value::Null, "{presets}");
+    assert_eq!(presets["script_timeout_ms"], Value::Null, "{presets}");
 
     let partial = loader.context("partial").unwrap();
     run(&partial, "g.v().out().to_list()").expect("max_traversers lifted");
@@ -575,10 +578,10 @@ fn no_query_limit_by_default() {
         "{presets}"
     );
     assert!(
-        presets["scriptLimits"].as_object().unwrap().is_empty(),
+        presets["script_limits"].as_object().unwrap().is_empty(),
         "{presets}"
     );
-    assert_eq!(presets["scriptTimeoutMs"], Value::Null, "{presets}");
+    assert_eq!(presets["script_timeout_ms"], Value::Null, "{presets}");
 }
 
 #[test]
@@ -627,7 +630,7 @@ fn query_limits_apply_at_the_next_load_and_bad_ones_fail_it() {
     // Fixed: loads again.
     server_toml(&dir, "[limits.query]\ntimeout_ms = 60000\n");
     assert_eq!(load(&loader, "acme"), DbState::Loaded);
-    assert_eq!(presets_of(&loader, "acme")["scriptTimeoutMs"], 60000);
+    assert_eq!(presets_of(&loader, "acme")["script_timeout_ms"], 60000);
     assert!(loader.unload("acme").unwrap());
 }
 
@@ -677,8 +680,8 @@ fn query_limits_are_applied_to_a_loaded_database_without_a_reload() {
         let err = run(&loader.context(name).unwrap(), HEAVY_SCRIPT).expect_err(name);
         assert!(err.contains("operations"), "{name}: {err}");
     }
-    assert_eq!(presets_of(&loader, "acme")["scriptTimeoutMs"], 50000);
-    assert_eq!(presets_of(&loader, "other")["scriptTimeoutMs"], 60000);
+    assert_eq!(presets_of(&loader, "acme")["script_timeout_ms"], 50000);
+    assert_eq!(presets_of(&loader, "other")["script_timeout_ms"], 60000);
     // Not loaded: nothing to apply, no error.
     assert!(loader.unload("other").unwrap());
     loader.apply_limits("other").unwrap();
@@ -1046,7 +1049,10 @@ fn people(context: &Arc<Context>) -> i64 {
         context,
         &serde_json::json!({"query": "MATCH (p:person) RETURN count(p) AS n"}),
     );
-    assert_eq!(answer["ok"], true, "{answer}");
+    assert!(
+        answer.get("ok").is_none(),
+        "no ok member in a success: {answer}"
+    );
     answer["results"][0]["n"].as_i64().expect("a count")
 }
 
@@ -1111,4 +1117,40 @@ fn an_unload_under_reading_load_closes_the_store_cleanly() {
     }
     assert!(freed(&weak), "the readers released the Store");
     assert_eq!(closed_store(&dir, "acme"), (6, true));
+}
+
+/// The graph resolver (graphersal-serve 0.12's coded `HttpError`): a request that reaches it for
+/// a database unloaded in between gets the same problem document as the router's own answer
+/// (`7503`, `details.state`), and one naming no database the `0007` 404; both with the server's
+/// `type` URIs.
+#[test]
+fn the_resolver_answers_the_routers_problem_documents() {
+    use graphersal_serve::{GraphResolver, Method, Request};
+    let temp = TempDir::new("loader-resolver");
+    let dir = server(&temp);
+    store_db(&dir, "acme", "", TraversalGraph::tinkerpop_modern());
+    let loader = loader_of(&dir);
+    let resolver = crate::mounts::Databases {
+        loader: loader.clone(),
+    };
+    let named = Request::new(Method::Get, "/api/info", std::io::empty())
+        .with_header(crate::mounts::GRAPH_HEADER, "acme");
+    let refused = resolver.resolve(&named).err().expect("not loaded");
+    let problem = refused.problem();
+    assert_eq!(problem.status(), 409);
+    assert_eq!(problem.code().code(), 7503);
+    assert_eq!(
+        problem.code().type_uri(),
+        format!("{}#7503", crate::problem::ERRORS_PAGE)
+    );
+    assert_eq!(problem.details().unwrap()["state"], "unloaded");
+    assert_eq!(problem.details().unwrap()["name"], "acme");
+    assert!(problem.help().unwrap().contains("/load"), "{problem:?}");
+    let unnamed = Request::new(Method::Get, "/api/info", std::io::empty());
+    let refused = resolver.resolve(&unnamed).err().expect("no database named");
+    assert_eq!(refused.problem().code().code(), 7);
+    assert_eq!(refused.status(), 404);
+    assert_eq!(load(&loader, "acme"), DbState::Loaded);
+    assert!(resolver.resolve(&named).is_ok());
+    assert!(loader.unload("acme").unwrap());
 }

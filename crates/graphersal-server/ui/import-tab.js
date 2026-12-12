@@ -1,6 +1,6 @@
 // The Import tab of the `server` profile: a new database from a file uploaded from this browser
 // (`POST api/admin/import?name=...` with the file as the raw body, through XMLHttpRequest for the
-// progress bar; the size is checked against the root `/api/info` `uploadBytes`, which the
+// progress bar; the size is checked against the root `/api/info` `upload_bytes`, which the
 // playground passes as `api.info.host`, before anything is sent), from the server's import inbox
 // (`imports/` of the server directory, listed by `GET api/admin/imports`: pick one entry, sent as
 // `{inbox}`; ./admin-api.js `inboxRows`) or from a path on the server's machine (the JSON form). Sources: a packed snapshot

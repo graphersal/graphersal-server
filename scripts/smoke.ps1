@@ -206,10 +206,10 @@ function Load([string]$name) {
     Fail "load ${name}: still loading after 60 s"
 }
 
-# execute DB SCRIPT: runs SCRIPT on /db/DB/api/execute (status 200, ok true); the first result
+# execute DB SCRIPT: runs SCRIPT on /db/DB/api/ui/execute (status 200, ok true); the first result
 # in $script:Result.
 function Execute([string]$db, [string]$text, $Auth = $script:AUTH) {
-    Req POST "/db/$db/api/execute" -Json (JsonOf @{ script = $text }) -Auth $Auth
+    Req POST "/db/$db/api/ui/execute" -Json (JsonOf @{ script = $text }) -Auth $Auth
     Expect-Status 200
     Expect-Json ok true
     $script:Result = J execution.results.0
@@ -335,10 +335,10 @@ try {
     Req GET /api/info
     Expect-Status 200
     Expect-Json server graphersal-server
-    Expect-Json protocol graphersal/1
+    Expect-Json api graphersal-database/1
     Expect-Json dev false
-    Expect-Json uiProfile.name server
-    Expect-Json uiProfile.styles.0 server-ui.css
+    Expect-Json ui_profile.name server
+    Expect-Json ui_profile.styles.0 server-ui.css
     Expect-Json admin null
     Expect-Json product null
     if ($Version) { Expect-Json version $Version }
@@ -349,11 +349,12 @@ try {
     Expect-Status 200
     Expect-Json principal.kind anonymous
     Expect-Json login /
-    Expect-Json uiProfile.name server
-    Expect-Json uploadBytes null
+    Expect-Json ui_profile.name server
+    Expect-Json upload_bytes null
     Req GET /api/v1/admin/databases -Auth ""
     Expect-Status 401
-    Expect-Json login /
+    Expect-Json details.login /
+    Expect-Json login null
     Req GET /db/acme/api/info -Auth ""
     Expect-Status 401
     Req-NoRedirect /db/acme/
@@ -390,7 +391,7 @@ try {
     Expect-Json details.served_at /api/v1/admin/databases
     Req GET /api/v1/info
     Expect-Status 200
-    Expect-Json apiPaths.v1 /api/v1
+    Expect-Json api_paths.v1 /api/v1
     Expect-Json openapi_files.ui /openapi-ui.json
     Expect ((Header Deprecation) -eq "") "/api/v1/info is deprecated"
     Req GET /api/ui/admin/databases -Auth ""
@@ -443,7 +444,7 @@ try {
     Expect-Json applied '["limits.upload_bytes"]'
     Expect-Json restart_pending '["limits.max_connections"]'
     Req GET /api/info
-    Expect-Json uploadBytes 3221225472
+    Expect-Json upload_bytes 3221225472
     $code = Run-Bin @("config", "get", "limits.max_connections", "--dir", $dir) "config.out" "config.err"
     Expect ($code -eq 0) "config get: $(Text (W 'config.out')) $(Text (W 'config.err'))"
     Expect ((Text (W "config.out")) + (Text (W "config.err"))).Contains("restart pending") "config get: $(Text (W 'config.out'))"
@@ -483,12 +484,12 @@ try {
     Expect-Json database acme
     Expect-Json home /
     Expect-Json admin null
-    Expect-Json server graphersal-server
-    Expect-Json protocol graphersal/1
+    Expect-Json server.name graphersal-server
+    Expect-Json api graphersal-database/1
     Expect-Json dev false
     Ok
 
-    $script:step = "write and read through /db/<name>/api/execute"
+    $script:step = "write and read through /db/<name>/api/ui/execute"
     Execute acme 'g.add_v("person").property("name", "ada").iterate()'
     Execute acme 'g.v().has_label("person").count().next()'
     Expect ($script:Result -eq "1") "acme holds $($script:Result) persons, expected 1"
@@ -497,21 +498,15 @@ try {
     Expect ($script:Result -eq "2") "acme-l holds $($script:Result) persons, expected 2"
     Ok
 
-    $script:step = "database api v1: GQL, a deprecated per-database path, the three descriptions"
+    $script:step = "database api v1: GQL, a former unversioned per-database path, the three descriptions"
     Req POST /db/acme/api/v1/gql -Json '{"query": "MATCH (p:person) RETURN p.name AS name"}'
     Expect-Status 200
-    Expect-Json ok true
+    Expect-Json ok null
     Expect-Json results.0.name ada
     Expect ((Header Deprecation) -eq "") "a v1 database answer says Deprecation: $(Header Deprecation)"
     Req GET /db/acme/api/graph
-    Expect-Status 200
-    Expect ((Header Deprecation) -ne "") "the deprecated /db/acme/api/graph has no Deprecation"
-    $link = ""
-    foreach ($key in $script:Head.Keys) {
-        if ($key -ieq "Link") { $link = (@($script:Head[$key]) -join ", ") }
-    }
-    Expect ($link.StartsWith('</db/acme/api/v1/graph>; rel="successor-version"')) `
-        "the deprecated per-database path's Link: $link"
+    Expect-Status 404
+    Expect-Json code 9
     foreach ($spec in @("openapi.json", "openapi-admin.json", "openapi-ui.json")) {
         Req GET "/db/acme/$spec"
         Expect-Status 200
@@ -596,7 +591,7 @@ try {
     Expect ($code -eq 0) "user grant: $(Text (W 'grant.err'))"
     Execute acme 'g.v().has_label("person").count().next()' -Auth $readerToken
     Expect ($script:Result -eq "1") "the reader counts $($script:Result) persons on acme, expected 1"
-    Req POST /db/acme/api/execute -Json '{"script": "g.add_v(\"person\").iterate()"}' -Auth $readerToken
+    Req POST /db/acme/api/ui/execute -Json '{"script": "g.add_v(\"person\").iterate()"}' -Auth $readerToken
     Expect (-not ($script:Status -eq 200 -and (J ok) -eq "true")) "a read-only user's write succeeded: $(Head400 $script:Body)"
     Execute acme 'g.v().has_label("person").count().next()'
     Expect ($script:Result -eq "1") "acme counts $($script:Result) after the reader's refused write"
@@ -652,7 +647,7 @@ try {
     Req PUT /api/v1/admin/databases/acme/read-only -Json '{"read_only": true}'
     Expect-Status 200
     Expect-Json read_only true
-    Req POST /db/acme/api/execute -Json '{"script": "g.add_v(\"person\").iterate()"}'
+    Req POST /db/acme/api/ui/execute -Json '{"script": "g.add_v(\"person\").iterate()"}'
     Expect (-not ($script:Status -eq 200 -and (J ok) -eq "true")) "a write on a read-only database succeeded"
     Expect-BodyContains "read-only"
     Req PUT /api/v1/admin/databases/acme/read-only -Json '{"read_only": false}'
@@ -683,7 +678,7 @@ try {
     Expect-Status 200
     Expect-Json limits.reload_needed false
     $heavy = 'let n = 0; while n < 20000 { n += 1; } n'
-    Req POST /db/acme/api/execute -Json (JsonOf @{ script = $heavy })
+    Req POST /db/acme/api/ui/execute -Json (JsonOf @{ script = $heavy })
     Expect ((J ok) -eq "false") "the limit did not apply at once: $(Head400 $script:Body)"
     Expect-BodyContains "operations"
     Req PUT /api/v1/admin/databases/acme/settings -Json '{"limits": {"max_operations": null}}'
@@ -726,16 +721,16 @@ try {
     # A page's endless query, in the background; the admin sees it and stops it.
     $endless = Start-ThreadJob -ArgumentList $script:url, $script:AUTH, (W "endless.json") -ScriptBlock {
         param($url, $token, $out)
-        $r = Invoke-WebRequest -Method POST -Uri "$url/db/acme/api/execute" -SkipHttpErrorCheck -TimeoutSec 120 `
+        $r = Invoke-WebRequest -Method POST -Uri "$url/db/acme/api/ui/execute" -SkipHttpErrorCheck -TimeoutSec 120 `
             -ContentType "application/json" -Headers @{ Authorization = "Bearer $token"; "X-Graphersal-Client" = "smoke" } `
-            -Body '{"script": "let n = 0; loop { n += 1; }", "runId": "endless"}'
+            -Body '{"script": "let n = 0; loop { n += 1; }", "run_id": 4242}'
         Set-Content -Path $out -Value $r.Content -NoNewline
     }
     $runId = ""
     for ($i = 0; $i -lt 300; $i++) {
         Req GET /api/v1/admin/databases/acme/runs
         Expect-Status 200
-        $run = @($script:Json.runs | Where-Object { $_.PSObject.Properties["alias"] -and $_.alias -eq "endless" -and $_.state -eq "running" }) | Select-Object -First 1
+        $run = @($script:Json.runs | Where-Object { $_.PSObject.Properties["run_id"] -and $_.run_id -eq "4242" -and $_.state -eq "running" }) | Select-Object -First 1
         if ($run) { $runId = [string]$run.id; break }
         Start-Sleep -Milliseconds 100
     }

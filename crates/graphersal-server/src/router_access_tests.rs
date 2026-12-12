@@ -195,7 +195,11 @@ fn header<'r>(response: &'r Response, name: &str) -> Option<&'r str> {
 /// A `401` that names the login page.
 fn assert_unauthorized(response: &Response, what: &str) {
     assert_eq!(response.status(), 401, "{what}");
-    assert_eq!(json_of(response)["login"], "/", "{what}");
+    assert_eq!(json_of(response)["details"]["login"], "/", "{what}");
+    assert!(
+        json_of(response).get("login").is_none(),
+        "{what}: only details.login (0.5.0)"
+    );
     assert_eq!(
         header(response, "WWW-Authenticate"),
         Some("Bearer"),
@@ -208,7 +212,7 @@ fn execute(fx: &Fixture, who: Who<'_>, db: &str, script: &str) -> Value {
     let answer = post(
         fx,
         who,
-        &format!("/db/{db}/api/execute"),
+        &format!("/db/{db}/api/ui/execute"),
         json!({ "script": script }),
     );
     assert_eq!(
@@ -385,12 +389,12 @@ fn database_routes_follow_the_grant_and_hide_the_rest() {
     execute(&fx, Who::Bearer(alice), "w", WRITE);
     assert_eq!(person_count(&fx, "w"), before + 2);
     let info = json_of(&get(&fx, Who::Bearer(bob), "/db/w/api/info"));
-    assert_eq!(info["readOnly"], false, "{info}");
+    assert_eq!(info["read_only"], false, "{info}");
     // Read: the reader reads, and every write is refused (script, commit routes).
     let before = person_count(&fx, "r");
     for name in ["r", "cur"] {
         let info = json_of(&get(&fx, Who::Bearer(bob), &format!("/db/{name}/api/info")));
-        assert_eq!(info["readOnly"], true, "{name}: {info}");
+        assert_eq!(info["read_only"], true, "{name}: {info}");
         assert_eq!(info["database"], "r", "{info}");
         let read = execute(&fx, Who::Bearer(bob), name, "g.v().count()");
         assert!(read.to_string().contains('6'), "{read}");
@@ -402,20 +406,22 @@ fn database_routes_follow_the_grant_and_hide_the_rest() {
         let define = post(
             &fx,
             Who::Bearer(bob),
-            &format!("/db/{name}/api/queries/define"),
+            &format!("/db/{name}/api/v1/queries/define"),
             json!({"name": "q", "script": "g.v().count()"}),
         );
+        // A read grant's write: the engine's 403, code 2010 (graphersal-serve 0.12).
         assert_eq!(
             define.status(),
-            409,
+            403,
             "{}",
             String::from_utf8_lossy(define.body())
         );
+        assert_eq!(json_of(&define)["code"], 2010);
     }
     assert_eq!(person_count(&fx, "r"), before, "nothing changed");
     let info = json_of(&get(&fx, Who::Bearer(alice), "/db/r/api/info"));
     assert_eq!(
-        info["readOnly"], false,
+        info["read_only"], false,
         "the admin writes everywhere: {info}"
     );
     // An anonymous grant opens a database to everyone (read here), logged in or not.
@@ -424,7 +430,7 @@ fn database_routes_follow_the_grant_and_hide_the_rest() {
     for who in [Who::Anonymous, Who::Bearer(carol)] {
         let info = get(&fx, who, "/db/h/api/info");
         assert_eq!(info.status(), 200);
-        assert_eq!(json_of(&info)["readOnly"], true);
+        assert_eq!(json_of(&info)["read_only"], true);
     }
     assert_eq!(get(&fx, Who::Anonymous, "/db/h/").status(), 200, "its page");
 }
@@ -749,14 +755,14 @@ fn browser_login_and_logout() {
 fn the_root_info_is_minimal_for_anonymous_and_names_the_principal() {
     let fx = fixture("access-info");
     let anonymous = json_of(&get(&fx, Who::Anonymous, "/api/info"));
-    assert_eq!(anonymous["protocol"], "graphersal/1");
-    assert_eq!(anonymous["uiProfile"]["name"], "server");
+    assert_eq!(anonymous["api"], "graphersal-database/1");
+    assert_eq!(anonymous["ui_profile"]["name"], "server");
     assert_eq!(anonymous["login"], "/");
     assert_eq!(
         anonymous["principal"],
         json!({"id": "anonymous", "kind": "anonymous", "admin": false})
     );
-    for key in ["uploadBytes", "mcp", "experimental"] {
+    for key in ["upload_bytes", "mcp", "experimental"] {
         assert!(anonymous.get(key).is_none(), "{key}: {anonymous}");
     }
     // 0.5.0: the versions are shown to anonymous too (unless `show_version_to_anonymous`).
@@ -766,8 +772,8 @@ fn the_root_info_is_minimal_for_anonymous_and_names_the_principal() {
         bob["principal"],
         json!({"id": "bob", "kind": "user", "admin": false})
     );
-    assert!(bob["uploadBytes"].is_u64(), "{bob}");
-    assert_eq!(bob["protocol"], "graphersal/1");
+    assert!(bob["upload_bytes"].is_u64(), "{bob}");
+    assert_eq!(bob["api"], "graphersal-database/1");
     let alice = json_of(&get(&fx, Who::Bearer(&fx.alice), "/api/info"));
     assert_eq!(alice["principal"]["admin"], true);
     let operator = json_of(&get(&fx, Who::Bearer(OPERATOR), "/api/info"));
@@ -1378,7 +1384,7 @@ fn the_root_profile_follows_the_principal() {
     let fx = fixture("access-profile");
     let tabs = |who| -> (Vec<String>, Value) {
         let info = expect(get(&fx, who, "/api/info"), 200);
-        let profile = info["uiProfile"].clone();
+        let profile = info["ui_profile"].clone();
         assert_eq!(profile["name"], "server");
         assert_eq!(profile["header"]["module"], "header.js");
         let ids = profile["tabs"]
@@ -1452,8 +1458,8 @@ fn access_off_makes_every_request_an_admin() {
     assert_eq!(principal(Who::Bearer(OPERATOR))["kind"], "operator");
     // The admin view of the UI, the admin API, every database read-write.
     let info = expect(get(&fx, Who::Anonymous, "/api/info"), 200);
-    assert_eq!(info["uiProfile"]["startTab"], "databases", "{info}");
-    assert!(info.get("uploadBytes").is_some(), "{info}");
+    assert_eq!(info["ui_profile"]["startTab"], "databases", "{info}");
+    assert!(info.get("upload_bytes").is_some(), "{info}");
     expect(get(&fx, Who::Anonymous, "/api/v1/admin/databases"), 200);
     expect(get(&fx, Who::Anonymous, "/api/v1/admin/users"), 200);
     for db in ["w", "r", "h", "hid"] {
@@ -1849,7 +1855,7 @@ fn a_grant_on_an_alias_reaches_its_current_target_only_through_the_alias() {
     let refused = post(
         &fx,
         Who::Bearer(carol),
-        "/db/hid/api/execute",
+        "/db/hid/api/ui/execute",
         json!({ "script": WRITE }),
     );
     let text = String::from_utf8_lossy(refused.body()).to_lowercase();
@@ -1917,7 +1923,7 @@ fn a_grant_on_an_alias_reaches_its_current_target_only_through_the_alias() {
         used.contains("\"graph\":\"hid\""),
         "the real name stays out: {used}"
     );
-    assert!(used.contains("\"readOnly\":true"), "{used}");
+    assert!(used.contains("\"read_only\":true"), "{used}");
     let (real, error) = mcp_tool(
         &fx,
         Who::Bearer(carol),
@@ -2593,7 +2599,7 @@ fn mcp_switches_turn_off_hide_and_force_read_only() {
         .find(|g| g["name"] == "w")
         .unwrap()
         .clone();
-    assert_eq!(w["readOnly"], true, "{listing}");
+    assert_eq!(w["read_only"], true, "{listing}");
     let before = person_count(&fx, "w");
     let (text, error) = mcp_tool(
         &fx,
@@ -2865,7 +2871,7 @@ fn run_as_operator(fx: &Fixture, db: &str, script: &str) -> Value {
     json_of(&post(
         fx,
         Who::Bearer(OPERATOR),
-        &format!("/db/{db}/api/execute"),
+        &format!("/db/{db}/api/ui/execute"),
         json!({ "script": script }),
     ))
 }
@@ -3668,11 +3674,11 @@ fn a_database_description_follows_the_grant_and_the_url() {
     // graphersal-serve 0.11.0: the management routes are in the database's admin file.
     let reader_admin = json_of(&get(&fx, bob, "/db/r/openapi-admin.json"));
     assert_eq!(
-        reader_admin["paths"]["/api/schema/set"]["post"]["x-graphersal-access"],
+        reader_admin["paths"]["/api/v1/schema/set"]["post"]["x-graphersal-access"],
         "write"
     );
     // The alias's name stays in the URL; the other path answers the same.
-    let alias = json_of(&get(&fx, bob, "/db/cur/api/openapi.json"));
+    let alias = json_of(&get(&fx, bob, "/db/cur/api/v1/openapi.json"));
     assert_eq!(alias["servers"][0]["url"], format!("http://{HOST}/db/cur"));
     assert_eq!(alias["info"]["x-graphersal-database"], "cur");
     // The access layer answers as on every database route.
@@ -4296,12 +4302,12 @@ fn a_reader_cannot_see_or_cancel_another_identitys_runs() {
         &fx,
         Who::Bearer(OPERATOR),
         Method::Post,
-        "/db/r/api/execute",
+        "/db/r/api/ui/execute",
         Some(json!({"script": WRITE})),
         &victim,
     );
     assert_eq!(commit.status(), 200);
-    let feed = expect(get(&fx, Who::Bearer(&fx.bob), "/db/r/api/changes"), 200);
+    let feed = expect(get(&fx, Who::Bearer(&fx.bob), "/db/r/api/v1/changes"), 200);
     assert!(!feed.to_string().contains("victim-page-1"), "{feed}");
     let last = feed["recent"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(last["by"], "another identity", "{feed}");
@@ -4311,7 +4317,7 @@ fn a_reader_cannot_see_or_cancel_another_identitys_runs() {
             &fx,
             Who::Bearer(OPERATOR),
             Method::Get,
-            "/db/r/api/changes",
+            "/db/r/api/v1/changes",
             None,
             &victim,
         ),
@@ -4330,7 +4336,7 @@ fn a_reader_cannot_see_or_cancel_another_identitys_runs() {
                 &fx,
                 Who::Bearer(OPERATOR),
                 Method::Post,
-                "/db/r/api/execute",
+                "/db/r/api/ui/execute",
                 Some(json!({"script": "let n = 0; loop { n += 1; }"})),
                 &victim,
             )
@@ -4357,7 +4363,7 @@ fn a_reader_cannot_see_or_cancel_another_identitys_runs() {
             &fx,
             Who::Bearer(&fx.bob),
             Method::Post,
-            "/db/r/api/cancel",
+            "/db/r/api/v1/cancel",
             None,
             &victim,
         );
@@ -4366,15 +4372,14 @@ fn a_reader_cannot_see_or_cancel_another_identitys_runs() {
             &fx,
             Who::Bearer(&fx.bob),
             Method::Post,
-            "/db/r/api/cancel",
+            "/db/r/api/v1/cancel",
             None,
             &[],
         );
-        assert_eq!(
-            expect(answer, 200)["cancelled"],
-            false,
-            "no shared empty key"
-        );
+        // No shared empty key: graphersal-serve 0.12 refuses a cancel without a client id
+        // (400, code 1041 invalid_run_id).
+        assert_eq!(answer.status(), 400, "no shared empty key");
+        assert_eq!(json_of(&answer)["code"], 1041, "no shared empty key");
         let runs = expect(
             get(&fx, Who::Bearer(OPERATOR), "/api/v1/admin/databases/r/runs"),
             200,
@@ -4392,7 +4397,7 @@ fn a_reader_cannot_see_or_cancel_another_identitys_runs() {
             &fx,
             Who::Bearer(OPERATOR),
             Method::Post,
-            "/db/r/api/cancel",
+            "/db/r/api/v1/cancel",
             None,
             &victim,
         );
@@ -5246,7 +5251,7 @@ fn mcp_directory_gives_each_databases_guidance_after_use_graph() {
             .iter()
             .find(|g| g["name"] == name)
             .unwrap()
-            .get("hasInstructions")
+            .get("has_instructions")
             .cloned()
     };
     assert_eq!(marked("w"), Some(json!(true)));
@@ -5638,17 +5643,15 @@ fn is_utc_instant(text: &str) -> bool {
 /// Every key of `value` (at JSON path `path`) breaking the wire convention: a camelCase name,
 /// an instant (`at`, `*_at`) that is neither RFC 3339 UTC nor null, a duration in seconds
 /// (`*_secs`) or a `*_ms` that is not a whole number. Not walked: the maps whose keys are
-/// user-named (alias names, MCP profile documents) and the parts made by the engine or kept
-/// for its playground until the next engine minor (`uiProfile`, `apiPaths`, `uploadBytes` and
-/// the MCP status `mcp` of the root info).
+/// user-named (alias names, MCP profile documents) and the playground's UI profile document
+/// (`ui_profile`: the engine's profile format, its own key names).
 fn wire_problems(path: &str, value: &Value, out: &mut Vec<String>) {
-    const NOT_WALKED: [&str; 4] = ["uiProfile", "aliases", "profile", "effective"];
-    const KEPT: [&str; 3] = ["uiProfile", "apiPaths", "uploadBytes"];
+    const NOT_WALKED: [&str; 4] = ["ui_profile", "aliases", "profile", "effective"];
     match value {
         Value::Object(map) => {
             for (key, inner) in map {
                 let here = format!("{path}.{key}");
-                if crate::wire::is_camel(key) && !(path == "$" && KEPT.contains(&key.as_str())) {
+                if crate::wire::is_camel(key) {
                     out.push(format!("camelCase {here}"));
                 }
                 let instant = key == "at" || key.ends_with("_at");
@@ -5661,8 +5664,7 @@ fn wire_problems(path: &str, value: &Value, out: &mut Vec<String>) {
                 if key.ends_with("_ms") && !inner.is_null() && !inner.is_u64() {
                     out.push(format!("duration {here} = {inner}"));
                 }
-                let engine_made = path == "$" && key == "mcp";
-                if !NOT_WALKED.contains(&key.as_str()) && !engine_made {
+                if !NOT_WALKED.contains(&key.as_str()) {
                     wire_problems(&here, inner, out);
                 }
             }
@@ -5863,6 +5865,48 @@ fn anonymous_info_shows_the_version_unless_hidden() {
     assert!(bob["engine_version"].is_string());
 }
 
+/// A database's `GET /db/<name>/api/info` names this server's version (`server.version`,
+/// `ContextBuilder::server_version`) and the engine's (`engine_version`); with `[http]
+/// show_version_to_anonymous = false` an anonymous request is marked to hide both
+/// (`Request::mark_hide_versions`), a logged-in one still sees them.
+#[test]
+fn a_database_info_names_the_versions_and_hides_them_from_anonymous_on_request() {
+    let shown = |fx: &Fixture, who| {
+        let info = json_of(&get(fx, who, "/db/h/api/info"));
+        assert_eq!(info["server"]["name"], "graphersal-server", "{info}");
+        info
+    };
+    let fx = fixture("wire-db-version");
+    let grant = Grant::new(Subject::parse("anonymous").unwrap(), "h", Level::Read).unwrap();
+    fx.access.grant(&Principal::operator(), grant).unwrap();
+    for who in [Who::Anonymous, Who::Bearer(OPERATOR)] {
+        let info = shown(&fx, who);
+        assert_eq!(
+            info["server"]["version"],
+            env!("CARGO_PKG_VERSION"),
+            "{info}"
+        );
+        assert_eq!(info["engine_version"], graphersal_serve::VERSION, "{info}");
+    }
+    drop(fx);
+    let mut config = crate::config::ServerConfig::default();
+    config.http.show_version_to_anonymous = false;
+    let fx = fixture_configured(
+        "wire-db-version-hidden",
+        Vec::new(),
+        Modes::default(),
+        Some(config),
+    );
+    let grant = Grant::new(Subject::parse("anonymous").unwrap(), "h", Level::Read).unwrap();
+    fx.access.grant(&Principal::operator(), grant).unwrap();
+    let anonymous = shown(&fx, Who::Anonymous);
+    assert!(anonymous["server"].get("version").is_none(), "{anonymous}");
+    assert!(anonymous.get("engine_version").is_none(), "{anonymous}");
+    let operator = shown(&fx, Who::Bearer(OPERATOR));
+    assert_eq!(operator["server"]["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(operator["engine_version"], graphersal_serve::VERSION);
+}
+
 /// The caller's databases: `level` is what the caller may do (its grant capped by the mode),
 /// `read_only` the database's own mode, whatever the grant.
 #[test]
@@ -5934,7 +5978,7 @@ fn assert_problem(response: &Response, status: u16, code: u16, what: &str) -> Va
         "{what}"
     );
     let problem = json_of(response);
-    let entry = crate::problem::ProblemCode::of(code)
+    let entry = crate::problem::code_of(code)
         .unwrap_or_else(|| panic!("{what}: {code} is not in the table"));
     assert_eq!(problem["code"], code, "{what}: {body}");
     assert_eq!(problem["status"], status, "{what}: {body}");
@@ -6188,14 +6232,14 @@ fn every_error_answer_is_a_problem_document() {
     assert!(cases.len() >= 25);
 }
 
-/// A `401` carries `details.login` and, until the next engine minor, the top-level `login`.
+/// A `401` carries `details.login` (0.5.0: no top-level `login` any more).
 #[test]
 fn a_401_is_a_problem_document_naming_the_login_page() {
     let fx = fixture("problem-401");
     let refused = get(&fx, Who::Anonymous, "/api/v1/admin/databases");
     let problem = assert_problem(&refused, 401, 2501, "anonymous");
     assert_eq!(problem["details"]["login"], "/");
-    assert_eq!(problem["login"], "/");
+    assert!(problem.get("login").is_none(), "{problem}");
     assert_eq!(header(&refused, "WWW-Authenticate"), Some("Bearer"));
     let ended = get(&fx, Who::Cookie("not-a-session"), "/api/v1/admin/databases");
     let problem = assert_problem(&ended, 401, 2503, "an ended session");

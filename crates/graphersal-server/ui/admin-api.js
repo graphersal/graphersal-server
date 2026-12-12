@@ -11,7 +11,7 @@
 // routes. Paths are relative to the server root (the base the client is created with). The
 // builders name each endpoint by its unversioned path (`api/admin/...`, `api/login`); every
 // request goes out through `apiPath`: at its versioned path (`api/v1/...`, or `api/ui/...` for
-// the endpoints only this UI uses), with the prefixes the server announces (`apiPaths` of the
+// the endpoints only this UI uses), with the prefixes the server announces (`api_paths` of the
 // root `/api/info`, as graphersal's playground does with an engine's) or else the default ones
 // (the unversioned paths of 0.3 and before are no longer served).
 
@@ -22,7 +22,7 @@ const DEFAULT_PATHS = Object.freeze({ v1: '/api/v1', ui: '/api/ui' });
 let announced = null;
 
 /**
- * The prefixes the root `/api/info` announces as `apiPaths` (`{v1: "/api/v1", ui: "/api/ui"}`),
+ * The prefixes the root `/api/info` announces as `api_paths` (`{v1: "/api/v1", ui: "/api/ui"}`),
  * kept for every later request (`apiPath`); anything else (absent, malformed) clears them, so
  * the requests use the default prefixes. The profile calls it
  * with `api.info.host` (./shared.js `announceApi`); the modules never fetch the root info.
@@ -229,7 +229,7 @@ export function parseAdminError(status, text) {
   const error = str(data && data.detail) || str(data && data.title) || `HTTP ${status}`;
   const help = str(data && data.help);
   const state = str(details.state);
-  const login = str(details.login) || str(data && data.login);
+  const login = str(details.login);
   const revision = str(details.revision);
   const code = data && typeof data.code === 'number' ? data.code : 0;
   return new AdminError(error, { status, help, state, login, revision, code });
@@ -1195,9 +1195,9 @@ export async function fetchServerBackup({ base, fetch = globalThis.fetch, header
   return { blob: await r.blob(), fileName: fileNameOf(r.headers.get('Content-Disposition'), target.fileName), skipped };
 }
 
-/** The upload size limit (`uploadBytes` of the root `/api/info`), or null when not announced. */
+/** The upload size limit (`upload_bytes` of the root `/api/info`), or null when not announced. */
 export function uploadLimit(info) {
-  const n = info && info.uploadBytes;
+  const n = info && info.upload_bytes;
   return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null;
 }
 
@@ -1790,7 +1790,7 @@ export const RUNS_POLL_MS = 2000;
 
 /**
  * The runs of a `GET api/admin/runs` or `GET api/admin/databases/<name>/runs` answer as rows
- * `{database, id, client, alias, kind, state, cancelled, startedAtMs, durationMs, text}`, in the
+ * `{database, id, client, runId, kind, state, cancelled, startedAtMs, durationMs, text}`, in the
  * order sent (by database, oldest first); malformed ones skipped.
  */
 export function runRows(answer) {
@@ -1801,7 +1801,7 @@ export function runRows(answer) {
       database: r.database,
       id: r.id,
       client: typeof r.client === 'string' ? r.client : '',
-      alias: typeof r.alias === 'string' ? r.alias : '',
+      runId: typeof r.run_id === 'string' ? r.run_id : '',
       kind: typeof r.kind === 'string' ? r.kind : '',
       state: typeof r.state === 'string' ? r.state : '',
       cancelled: r.cancelled === true,

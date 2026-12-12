@@ -26,8 +26,9 @@ pub struct DatabaseRun {
     pub id: u64,
     /// The client's key: `page:<client id>`, `mcp:<session>` or `mcp`, ...
     pub client: String,
-    /// The client's own id of the run (a page's `runId`, an MCP request id), if it sent one.
-    pub alias: Option<String>,
+    /// The client's own id of the run (a request's `run_id`, an MCP request id), if it sent
+    /// one.
+    pub run_id: Option<String>,
     /// What the run does: `query`, `layout`, `tool`, `other`.
     pub kind: &'static str,
     /// `queued` (its job waits) or `running`.
@@ -50,7 +51,7 @@ impl DatabaseRun {
             database: database.to_string(),
             id: info.id(),
             client: info.client().to_string(),
-            alias: info.alias().map(str::to_string),
+            run_id: info.alias().map(str::to_string),
             kind: info.kind().name(),
             state: entry.state().name(),
             cancelled: entry.is_cancelled(),

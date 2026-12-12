@@ -760,7 +760,7 @@ fn uploads_over_the_limit_are_refused_with_413() {
     )
     .unwrap();
     assert_eq!(status, 200);
-    assert_eq!(info["uploadBytes"], 1048576);
+    assert_eq!(info["upload_bytes"], 1048576);
     let (status, _) = crate::client::request(
         address,
         crate::test_support::operator_token(address).as_deref(),

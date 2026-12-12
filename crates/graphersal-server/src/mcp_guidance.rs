@@ -26,7 +26,7 @@
 //! A request without a session gets it with every call.
 //!
 //! **Also**: `list_graphs` marks each database or alias that has a profile of its own with
-//! `"hasInstructions": true`; a call of a built-in tool the database does not offer to the
+//! `"has_instructions": true`; a call of a built-in tool the database does not offer to the
 //! caller is refused (graphersal-mcp's `unknown tool` error) with the tools that are
 //! available there and a pointer to the block.
 //!
@@ -608,7 +608,7 @@ fn refused(answer: &mut Value, target: &Target) -> bool {
 }
 
 /// Marks each graph of a `list_graphs` answer that has a profile of its own with
-/// `"hasInstructions": true` (the entries keep graphersal-mcp's key order): whether one was.
+/// `"has_instructions": true` (the entries keep graphersal-mcp's key order): whether one was.
 fn mark_instructions(directory: &Directory<'_>, control: &McpControl, answer: &mut Value) -> bool {
     let Some(text) = answer
         .pointer("/result/content/0/text")
@@ -635,7 +635,7 @@ fn mark_instructions(directory: &Directory<'_>, control: &McpControl, answer: &m
         .iter()
         .map(|graph| {
             let name = graph["name"].as_str().unwrap_or_default();
-            let real = graph["aliasOf"].as_str().unwrap_or(name);
+            let real = graph["alias_of"].as_str().unwrap_or(name);
             let own = directory.resolve(name).is_ok()
                 && matches!(
                     control.effective_profile(name, real).1,
@@ -649,25 +649,25 @@ fn mark_instructions(directory: &Directory<'_>, control: &McpControl, answer: &m
         return false;
     }
     let text = format!(
-        "{note}{{\"graphs\":[{}],\"selected\":{},\"selectedGraph\":{}}}",
+        "{note}{{\"graphs\":[{}],\"selected\":{},\"selected_graph\":{}}}",
         entries.join(","),
         listing["selected"],
-        listing["selectedGraph"]
+        listing["selected_graph"]
     );
     answer["result"]["content"][0]["text"] = Value::String(text);
     true
 }
 
-/// A `list_graphs` entry as text in graphersal-mcp's key order, `hasInstructions` last when
+/// A `list_graphs` entry as text in graphersal-mcp's key order, `has_instructions` last when
 /// `own`; keys it does not know follow in their own order.
 fn ordered(graph: &Value, own: bool) -> String {
     const ORDER: [&str; 7] = [
         "name",
-        "aliasOf",
+        "alias_of",
         "kind",
         "state",
         "reason",
-        "readOnly",
+        "read_only",
         "description",
     ];
     let Some(fields) = graph.as_object() else {
@@ -684,11 +684,11 @@ fn ordered(graph: &Value, own: bool) -> String {
     pairs.extend(
         fields
             .iter()
-            .filter(|(key, _)| !ORDER.contains(&key.as_str()) && key.as_str() != "hasInstructions")
+            .filter(|(key, _)| !ORDER.contains(&key.as_str()) && key.as_str() != "has_instructions")
             .map(|(key, value)| format!("{}:{value}", json!(key))),
     );
     if own {
-        pairs.push("\"hasInstructions\":true".to_string());
+        pairs.push("\"has_instructions\":true".to_string());
     }
     format!("{{{}}}", pairs.join(","))
 }
@@ -818,14 +818,14 @@ mod tests {
 
     #[test]
     fn a_listing_entry_keeps_the_key_order() {
-        let entry = json!({"name": "a", "kind": "plain", "state": "loaded", "readOnly": false});
+        let entry = json!({"name": "a", "kind": "plain", "state": "loaded", "read_only": false});
         assert_eq!(
             ordered(&entry, true),
-            r#"{"name":"a","kind":"plain","state":"loaded","readOnly":false,"hasInstructions":true}"#
+            r#"{"name":"a","kind":"plain","state":"loaded","read_only":false,"has_instructions":true}"#
         );
         assert_eq!(
             ordered(&entry, false),
-            r#"{"name":"a","kind":"plain","state":"loaded","readOnly":false}"#
+            r#"{"name":"a","kind":"plain","state":"loaded","read_only":false}"#
         );
     }
 }

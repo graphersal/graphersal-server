@@ -87,9 +87,9 @@ Graphersal 0.11.0, whose database API is versioned in its path like the server's
   catalog, jobs, the Store), both public and covered by the engine's policy;
 - the endpoints only the playground uses live under `/db/<name>/api/ui/...`, described by
   `/db/<name>/openapi-ui.json`: not a public API, no guarantee;
-- the unversioned paths `/db/<name>/api/...` of Graphersal 0.10 are deprecated aliases
-  (deprecated since Graphersal 0.11.0, with the engine's `Deprecation` and `Link` headers, the
-  links under the mount), kept for at least two minor releases of the engine.
+- the unversioned paths `/db/<name>/api/...` of Graphersal 0.10 (deprecated aliases in 0.11)
+  were removed by Graphersal 0.12's one-time in-place fix of v1: they answer `404` (code
+  `0009`) naming the served path.
 
 The server answers the three description files itself, with its access layer patched in
 (servers, security, the `401`/`404`/`409` of the access layer, `x-graphersal-access`), at every

@@ -51,7 +51,7 @@ use crate::layout::ServerDir;
 use crate::loader::Loader;
 use crate::mcp_control::{McpUsage, ObservedRequest, ObservedSessions};
 use crate::mcp_guidance::ReadOnlyWhy;
-use crate::problem::{Problem, codes};
+use crate::problem::{Problem, ProblemResponse, codes};
 use crate::registry::{DatabaseEntry, DbState};
 use crate::sessions::McpSessionFile;
 

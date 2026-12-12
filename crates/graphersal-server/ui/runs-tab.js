@@ -131,7 +131,7 @@ export default {
       <tbody>
         <tr v-for="r in runs" :key="r.database + '/' + r.id" :data-run="r.database + '/' + r.id">
           <td><a href="#" @click.prevent="openDb(r.database)">{{ r.database }}</a></td>
-          <td class="num mono">{{ r.id }}<div v-if="r.alias" class="muted srv-sub">{{ r.alias }}</div></td>
+          <td class="num mono">{{ r.id }}<div v-if="r.runId" class="muted srv-sub">{{ r.runId }}</div></td>
           <td class="mono">{{ r.client }}<div class="muted srv-sub">{{ r.kind }}</div></td>
           <td>{{ r.cancelled ? 'stopping' : r.state }}</td>
           <td class="num">{{ durationText(r.durationMs) }}</td>

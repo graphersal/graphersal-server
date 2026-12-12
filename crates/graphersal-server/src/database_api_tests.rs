@@ -1,14 +1,14 @@
-//! The per-database HTTP API of graphersal-serve 0.11 over a router (DB-V1): the versioned
-//! `/db/<name>/api/v1/...` and `/db/<name>/api/ui/...` paths go through the mount like the
-//! deprecated `/db/<name>/api/...` ones (whose answers carry the engine's `Deprecation` and a
-//! `Link` under the mount), under the same access layer; the three descriptions of a database
+//! The per-database HTTP API of graphersal-serve 0.12 over a router (DB-V1): the versioned
+//! `/db/<name>/api/v1/...` and `/db/<name>/api/ui/...` paths go through the mount (the former
+//! unversioned `/db/<name>/api/...` ones are the engine's `404` naming the served path), under
+//! the same access layer; the three descriptions of a database
 //! are answered by the router at every path the engine answers them at; the root info and
 //! "my databases" name them; the router's per-database path checks match the engine's paths.
 
 use serde_json::json;
 
 use super::*;
-use crate::openapi::{DatabaseFile, ENGINE_DEPRECATION_HEADER};
+use crate::openapi::DatabaseFile;
 
 /// `POST path {"query": query}` as `who`.
 fn gql(fx: &Fixture, who: Who<'_>, path: &str, query: &str) -> Response {
@@ -31,7 +31,7 @@ fn gql_person_count(fx: &Fixture, db: &str) -> i64 {
 }
 
 #[test]
-fn versioned_database_paths_go_through_the_mount_and_legacy_ones_say_they_are_deprecated() {
+fn versioned_database_paths_go_through_the_mount_and_unversioned_ones_are_moved() {
     let fx = fixture("dbv1-paths");
     let bob = Who::Bearer(&fx.bob);
     // POST /api/v1/gql: the engine's new endpoint, below the mount.
@@ -44,34 +44,25 @@ fn versioned_database_paths_go_through_the_mount_and_legacy_ones_say_they_are_de
     assert_eq!(answer.status(), 200, "{}", json_of(&answer));
     assert!(header(&answer, "Deprecation").is_none());
     let body = json_of(&answer);
-    assert_eq!(body["ok"], true, "{body}");
+    assert!(
+        body.get("ok").is_none(),
+        "no ok member in a success: {body}"
+    );
     assert_eq!(body["results"].as_array().unwrap().len(), 4, "{body}");
-    // The same under the deprecated path: the engine's headers, its links under the mount.
+    // The former unversioned path: the engine's 404 naming the served one (0009).
     let legacy = gql(
         &fx,
         bob,
         "/db/w/api/gql",
         "MATCH (p:person) RETURN p.name AS name",
     );
-    assert_eq!(legacy.status(), 200);
-    assert_eq!(json_of(&legacy)["results"], body["results"]);
-    assert_eq!(
-        header(&legacy, "Deprecation"),
-        Some(ENGINE_DEPRECATION_HEADER),
-        "the router's copy of the engine's header is the engine's"
-    );
-    assert_eq!(
-        header(&legacy, "Link"),
-        Some(
-            "</db/w/api/v1/gql>; rel=\"successor-version\", </db/w/openapi.json>; \
-             rel=\"deprecation\"; type=\"application/json\""
-        )
-    );
-    // The other public form, the UI form, and the deprecated execute.
+    assert_eq!(legacy.status(), 404);
+    assert_eq!(json_of(&legacy)["code"], 9, "{}", json_of(&legacy));
+    // The UI form: the playground's execute and meta graph.
     let execute = post(
         &fx,
         bob,
-        "/db/w/api/v1/execute",
+        "/db/w/api/ui/execute",
         json!({"script": "g.v().count()"}),
     );
     assert_eq!(execute.status(), 200, "{}", json_of(&execute));
@@ -80,12 +71,8 @@ fn versioned_database_paths_go_through_the_mount_and_legacy_ones_say_they_are_de
     assert_eq!(meta.status(), 200, "{}", json_of(&meta));
     assert!(header(&meta, "Deprecation").is_none());
     let old_meta = get(&fx, bob, "/db/w/api/meta-graph");
-    assert_eq!(old_meta.status(), 200);
-    assert!(
-        header(&old_meta, "Link").is_some_and(|l| l.starts_with("</db/w/api/ui/meta-graph>")),
-        "{:?}",
-        header(&old_meta, "Link")
-    );
+    assert_eq!(old_meta.status(), 404);
+    assert_eq!(json_of(&old_meta)["code"], 9, "{}", json_of(&old_meta));
     // A misplaced path is the engine's 404 naming the right one.
     let misplaced = get(&fx, bob, "/db/w/api/ui/graph");
     assert_eq!(misplaced.status(), 404);
@@ -95,11 +82,11 @@ fn versioned_database_paths_go_through_the_mount_and_legacy_ones_say_they_are_de
     assert_eq!(info["database"], "w");
     assert_eq!(info["home"], "/");
     for file in DatabaseFile::ALL {
-        let path = info["openapiFiles"][file.as_str()].as_str().unwrap();
+        let path = info["openapi_files"][file.as_str()].as_str().unwrap();
         assert_eq!(path, file.path_of("w"), "{info}");
         assert_eq!(get(&fx, bob, path).status(), 200, "{path}");
     }
-    assert_eq!(info["apiPaths"]["v1"], "/db/w/api/v1", "{info}");
+    assert_eq!(info["api_paths"]["v1"], "/db/w/api/v1", "{info}");
     // The access layer is the same on the versioned paths.
     let query = "MATCH (p:person) RETURN p.name AS name";
     assert_unauthorized(
@@ -116,10 +103,10 @@ fn versioned_database_paths_go_through_the_mount_and_legacy_ones_say_they_are_de
     let insert = "INSERT (:person {name: 'zed'})";
     let written = gql(&fx, bob, "/db/w/api/v1/gql", insert);
     assert_eq!(written.status(), 200, "{}", json_of(&written));
-    assert_eq!(json_of(&written)["ok"], true);
+    assert_eq!(json_of(&written)["mutated"], true);
     assert_eq!(gql_person_count(&fx, "w"), before + 1);
     let before = gql_person_count(&fx, "r");
-    for path in ["/db/r/api/v1/gql", "/db/cur/api/v1/gql", "/db/r/api/gql"] {
+    for path in ["/db/r/api/v1/gql", "/db/cur/api/v1/gql"] {
         let refused = gql(&fx, bob, path, insert);
         assert!(
             refused.status() != 200 || json_of(&refused)["ok"] == false,
@@ -127,7 +114,7 @@ fn versioned_database_paths_go_through_the_mount_and_legacy_ones_say_they_are_de
             json_of(&refused)
         );
     }
-    for path in ["/db/r/api/v1/execute", "/db/cur/api/v1/execute"] {
+    for path in ["/db/r/api/ui/execute", "/db/cur/api/ui/execute"] {
         let refused = post(&fx, bob, path, json!({ "script": WRITE }));
         assert!(
             refused.status() != 200 || json_of(&refused)["ok"] == false,
@@ -141,7 +128,9 @@ fn versioned_database_paths_go_through_the_mount_and_legacy_ones_say_they_are_de
         "/db/r/api/v1/schema/set",
         json!({"schema": {"vertices": {}}}),
     );
-    assert_eq!(refused.status(), 409, "{}", json_of(&refused));
+    // A read grant's write: the engine's 403 (2010, read_only_request; graphersal-serve 0.12).
+    assert_eq!(refused.status(), 403, "{}", json_of(&refused));
+    assert_eq!(json_of(&refused)["code"], 2010, "{}", json_of(&refused));
     assert_eq!(gql_person_count(&fx, "r"), before);
     // Reads through the alias under v1 work.
     assert_eq!(gql(&fx, bob, "/db/cur/api/v1/gql", query).status(), 200);
@@ -164,22 +153,8 @@ fn the_three_database_descriptions_are_answered_at_every_engine_path() {
             file == DatabaseFile::Ui,
             "{path}: only the UI file is EXPERIMENTAL"
         );
-        // Only the deprecated path says so, as the engine does.
-        if rest == "api/openapi.json" {
-            assert_eq!(
-                header(&answer, "Deprecation"),
-                Some(ENGINE_DEPRECATION_HEADER)
-            );
-            assert_eq!(
-                header(&answer, "Link"),
-                Some(
-                    "</db/w/api/v1/openapi.json>; rel=\"successor-version\", \
-                     </db/w/openapi.json>; rel=\"deprecation\"; type=\"application/json\""
-                )
-            );
-        } else {
-            assert!(header(&answer, "Deprecation").is_none(), "{path}");
-        }
+        // No deprecated alias any more (graphersal-serve 0.12).
+        assert!(header(&answer, "Deprecation").is_none(), "{path}");
         // The access layer as on every database route.
         assert_unauthorized(&get(&fx, Who::Anonymous, &path), "anonymous");
         assert_eq!(get(&fx, Who::Bearer(&fx.carol), &path).status(), 404);
@@ -195,9 +170,9 @@ fn the_three_database_descriptions_are_answered_at_every_engine_path() {
         admin["paths"]["/api/v1/schema/set"]["post"]["x-graphersal-access"],
         "write"
     );
-    assert_eq!(
-        admin["paths"]["/api/schema/set"]["post"]["x-graphersal-access"],
-        "write"
+    assert!(
+        admin["paths"]["/api/schema/set"].is_null(),
+        "no unversioned alias in graphersal-serve 0.12"
     );
     // An alias's name stays in the URL.
     let ui = json_of(&get(&fx, bob, "/db/cur/api/ui/openapi.json"));
@@ -251,10 +226,7 @@ fn the_routers_database_paths_are_the_engines() {
             }
         }
     }
-    let checked: BTreeSet<String> = super::super::JOBS_DEFINE
-        .iter()
-        .map(|p| p.to_string())
-        .collect();
+    let checked: BTreeSet<String> = [super::super::JOBS_DEFINE.to_string()].into();
     assert_eq!(defines, checked);
     let answered: BTreeSet<(String, &str)> = crate::openapi::DATABASE_SPEC_PATHS
         .iter()

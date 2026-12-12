@@ -73,7 +73,7 @@ fn served_count(dir: &ServerDir, name: &str) -> i64 {
         .expect("info");
     drop(context);
     loader.shutdown().expect("unloads");
-    info["vertexCount"].as_i64().expect("a count")
+    info["vertex_count"].as_i64().expect("a count")
 }
 
 /// A base database `name` holding the modern sample (6 vertices).

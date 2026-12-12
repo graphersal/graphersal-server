@@ -485,7 +485,7 @@ fn execute(address: SocketAddr, name: &str, script: &str) -> Value {
     let (status, answer) = call(
         address,
         "POST",
-        &format!("/db/{name}/api/execute"),
+        &format!("/db/{name}/api/ui/execute"),
         Some(json!({ "script": script })),
     );
     assert_eq!(status, 200, "{answer}");

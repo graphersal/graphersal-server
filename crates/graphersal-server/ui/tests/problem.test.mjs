@@ -49,7 +49,7 @@ test('details.state of a loading database (503) and details.login of a 401', () 
   assert.equal(loading.status, 503);
   const login = parseAdminError(401, problem(401, 2501, 'Not authenticated', 'log in first', { details: { login: '/' } }));
   assert.equal(login.login, '/');
-  assert.equal(parseAdminError(401, problem(401, 2501, 'Not authenticated', 'log in first', { login: '/' })).login, '/', 'the top-level login kept for the playground');
+  assert.equal(parseAdminError(401, problem(401, 2501, 'Not authenticated', 'log in first', { login: '/' })).login, '', 'only details.login (0.5.0)');
 });
 
 test('instants are RFC 3339 text', () => {
