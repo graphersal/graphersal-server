@@ -1,4 +1,4 @@
-//! `graphersal-server`: the command line (EXPERIMENTAL).
+//! `graphersal-server`: the command line.
 //!
 //! ```text
 //! graphersal-server init DIR
@@ -76,7 +76,7 @@ fn exit(code: u8) -> ExitCode {
     }
 }
 
-const USAGE: &str = "graphersal-server (EXPERIMENTAL): many Graphersal graph databases in one
+const USAGE: &str = "graphersal-server: many Graphersal graph databases in one
 server directory, over HTTP. Users and grants in access.toml; tokens travel in clear text
 over plain HTTP: keep it on a loopback address or behind a TLS proxy.
 

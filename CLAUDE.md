@@ -17,7 +17,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   server's own `server` UI profile) and `mcp` (each
   context a host of the shared MCP endpoint); graphersal-mcp (the endpoint, directory mode).
 - The four Graphersal crates (graphersal, graphersal-serve, graphersal-session, graphersal-mcp)
-  from crates.io, pinned exactly (EXPERIMENTAL crates, exact pin during 0.x), all on the same
+  from crates.io, pinned exactly (internal crates, not covered by the compatibility policy; exact pin during 0.x), all on the same
   version (today `=0.11.1`); `Cargo.lock` is committed and CI builds `--locked`. Never commit
   path dependencies or a `[patch]` section (`cargo publish` and `cargo deny` refuse them).
   graphersal also with `model-download` (S1: the server-side
@@ -246,7 +246,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   once from a throwaway context (`engine_spec_of(file)`, `engine_spec` = data; S1 dropped the old `openapi/engine-patch.json`: graphersal-serve 0.9.0
   describes all of it; to patch the engine's description again, reintroduce such a file with a
   test that fails once the pin carries the entry), then `database_spec_of(file, ..)`
-  (`database_spec` = data; only the UI file keeps EXPERIMENTAL/`x-internal`; info
+  (`database_spec` = data; only the UI file keeps the `x-experimental`/`x-internal` markers (the marker's name is kept; it means internal); info
   `x-graphersal-database-file`): servers = `<public_scheme>://<Host>/db/<name>`, security schemes
   `bearerAuth`/`sessionCookie` (+ `{}` when anonymous reaches the name or access is off), the
   access layer's 401/404/409/503 on every operation, `x-graphersal-access` read|query|write from
@@ -469,9 +469,9 @@ cited from tracked files). When this file disagrees with the code, the code wins
 - `api_version` (APIV1, private; module docs = the contract): the server's own HTTP API is
   versioned in its path (user decision 2026-12-01, graphersal-serve's convention): public
   endpoints under `/api/v1/` (`openapi/server.json`, served at `/openapi.json` +
-  `/api/v1/openapi.json`, NOT experimental), the UI-internal ones under `/api/ui/`
+  `/api/v1/openapi.json`, public, covered by the compatibility policy), the UI-internal ones under `/api/ui/`
   (`openapi/server-ui.json` at `/openapi-ui.json` + `/api/ui/openapi.json`, `x-internal: true`
-  on every operation, EXPERIMENTAL): `login`, `logout`, `GET admin/databases/{name}/settings`
+  on every operation, internal, no guarantee): `login`, `logout`, `GET admin/databases/{name}/settings`
   (PUT stays public), `admin/mcp/builtin`, `admin/mcp/preview`. ONE table `class_of(method,
   endpoint)`; `ApiPath::parse` (form V1|Ui|Legacy), `misplaced` (wrong form, also the unversioned
   `/api/<endpoint>` form removed in 0.5.0 but `info` = `404` code 0009 `endpoint_moved`, `"unknown

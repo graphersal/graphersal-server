@@ -107,7 +107,7 @@ FROM runtime-${LIBC}
 ARG LIBC
 ARG ALLOCATOR
 LABEL org.opencontainers.image.title="graphersal-server" \
-      org.opencontainers.image.description="EXPERIMENTAL server for many Graphersal graph databases in one server directory, over HTTP, with a web UI and MCP" \
+      org.opencontainers.image.description="Server for many Graphersal graph databases in one server directory, over HTTP, with a web UI and MCP" \
       org.opencontainers.image.source="https://github.com/graphersal/graphersal-server" \
       org.opencontainers.image.url="https://github.com/graphersal/graphersal-server" \
       org.opencontainers.image.documentation="https://github.com/graphersal/graphersal-server/blob/main/book/src/guide/docker.md" \

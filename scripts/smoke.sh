@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end smoke test of graphersal-server (EXPERIMENTAL).
+# End-to-end smoke test of graphersal-server.
 #
 # Builds the binary, makes a server directory in a temporary directory, serves it on
 # 127.0.0.1:0 (the URL read from server.run) and walks through the admin API, the database

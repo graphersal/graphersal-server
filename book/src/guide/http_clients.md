@@ -15,7 +15,7 @@ access control in [Users, Tokens and Grants](access.md); the MCP endpoints, whic
 | the client core | `GET /openapi-client.json` (public, no token) | | the 19 client-core operations of the server and of every database in ONE static file (`client.json`): see [`client.json`](#clientjson-for-generated-clients) |
 | a database's data access | `GET /db/<name>/openapi.json` (also `/db/<name>/api/v1/openapi.json`) | `graphersal-server openapi --dir DIR --db NAME` | the public data access of the database below `/db/<name>/api/v1/`: queries (GQL `POST /api/v1/gql`, Gremlin with parameters `POST /api/v1/gremlin`, saved queries `POST /api/v1/query`), their profiling and cancelling, the graph's summary, schema, statistics, elements, the change feed, the saved query list, the MCP endpoint |
 | a database's management | `GET /db/<name>/openapi-admin.json` (also `/db/<name>/api/v1/openapi-admin.json`) | `graphersal-server openapi --dir DIR --db NAME --file admin` | the public management of the database: schema writes, saved query definitions, indexes, compression, jobs, the Store (checkpoints, backups, history), memory and workload reports, export, layers, the journal |
-| a database's playground endpoints | `GET /db/<name>/openapi-ui.json` (also `/db/<name>/api/ui/openapi.json`) | `graphersal-server openapi --dir DIR --db NAME --file ui` | the endpoints only the playground uses (`/db/<name>/api/ui/...`): **not a public API** (EXPERIMENTAL, every operation `x-internal: true`) |
+| a database's playground endpoints | `GET /db/<name>/openapi-ui.json` (also `/db/<name>/api/ui/openapi.json`) | `graphersal-server openapi --dir DIR --db NAME --file ui` | the endpoints only the playground uses (`/db/<name>/api/ui/...`): **not a public API** (internal, not covered by the compatibility policy; every operation `x-internal: true`) |
 
 All are OpenAPI 3.1 JSON. Use a database's data-access description for data access (its
 management description to manage it), the server's for administration. `GET /api/info` names
@@ -94,8 +94,8 @@ anonymous grant, or a token nobody holds), `404` (unknown or not granted), `409`
 `503` (loading); where the engine itself answers the same code the description names both.
 The routes the server does not serve below a mount are left out (the probes, the engine's own
 run administration, the AI Chat of the dev server). The MCP endpoint `/mcp` stays `read`: a
-read grant gets the read-only MCP profile there. The two public files are not EXPERIMENTAL (the engine's
-compatibility policy covers them); the playground's file is.
+read grant gets the read-only MCP profile there. The two public files are covered by the engine's
+compatibility policy; the playground's file is not.
 
 The engine's part comes from graphersal-serve (the version this server is built with): its write
 and query markers, its problem documents (the `Problem` schema, the same as the server's), the

@@ -18,9 +18,9 @@ use crate::text::{self, Note, Section};
 /// The banner of a server on the loopback.
 const BANNER: &str = "\
 ==============================================================================
- graphersal-server - EXPERIMENTAL: many Graphersal graph databases over HTTP
+ graphersal-server: many Graphersal graph databases over HTTP
  Users and grants in access.toml. Loopback only. Every database is a Store.
- The admin API and the server directory change without notice.
+ The public HTTP API follows the compatibility policy (see the book).
 ==============================================================================";
 
 /// The line of [`BANNER`] a non-loopback server replaces.
@@ -169,10 +169,7 @@ fn sections(running: &Running, config: Option<&ServerConfig>) -> Vec<Section> {
 
     let mut server = Section::new("Server");
     server.unwrapped("directory", running.dir().root().display().to_string());
-    server.row(
-        "version",
-        format!("{} (EXPERIMENTAL)", env!("CARGO_PKG_VERSION")),
-    );
+    server.row("version", env!("CARGO_PKG_VERSION").to_string());
     server.row("allocator", crate::allocator::describe());
     server.row(
         "format",

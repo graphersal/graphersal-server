@@ -1,5 +1,6 @@
-//! **EXPERIMENTAL**: `graphersal-server`, one process serving many Graphersal graph databases
-//! from one server directory over HTTP.
+//! `graphersal-server`, one process serving many Graphersal graph databases from one server
+//! directory over HTTP. The library API of this crate is internal, not covered by the
+//! compatibility policy: the crate is published for its binary.
 //!
 //! This version holds the server directory ([`ServerDir`], `init`), its configuration
 //! ([`ServerConfig`], `server.toml`), the server lock ([`ServerLock`]), the run file

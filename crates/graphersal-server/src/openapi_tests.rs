@@ -433,7 +433,7 @@ fn the_offline_base_url_follows_server_toml() {
 /// DB-V1: each of the three files of a database (graphersal-serve 0.12, versioned paths only)
 /// is patched: the not-mounted routes left out, the access layer's answers everywhere (no `409`
 /// on the descriptions themselves), every query route `query` (`gql`, `gremlin`, `query` and the
-/// UI's `execute`), and only the UI file EXPERIMENTAL and internal.
+/// UI's `execute`), and only the UI file internal.
 #[test]
 fn every_database_file_is_patched() {
     for file in DatabaseFile::ALL {
@@ -445,7 +445,11 @@ fn every_database_file_is_patched() {
         assert_eq!(spec["info"]["x-graphersal-database-file"], file.as_str());
         let title = spec["info"]["title"].as_str().unwrap();
         let internal = file == DatabaseFile::Ui;
-        assert_eq!(title.contains("EXPERIMENTAL"), internal, "{what}: {title}");
+        assert_eq!(
+            title.contains("NOT A PUBLIC API"),
+            internal,
+            "{what}: {title}"
+        );
         assert_eq!(
             spec["info"]["x-experimental"].as_bool(),
             internal.then_some(true)

@@ -715,7 +715,7 @@ fn normal_ip(ip: IpAddr) -> String {
 pub fn default_config_text() -> String {
     let defaults = DatabaseDefaults::default();
     format!(
-        "# graphersal-server configuration (EXPERIMENTAL).\n\
+        "# graphersal-server configuration.\n\
          \n\
          # The address the server listens on: IP:PORT (or localhost:PORT); port 0 picks a free\n\
          # port. Requests need a user token or a browser login (access.toml); over plain HTTP\n\

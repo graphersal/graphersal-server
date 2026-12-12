@@ -151,7 +151,7 @@ fn the_three_database_descriptions_are_answered_at_every_engine_path() {
         assert_eq!(
             spec["info"]["x-experimental"].as_bool().unwrap_or(false),
             file == DatabaseFile::Ui,
-            "{path}: only the UI file is EXPERIMENTAL"
+            "{path}: only the UI file is internal"
         );
         // No deprecated alias any more (graphersal-serve 0.12).
         assert!(header(&answer, "Deprecation").is_none(), "{path}");

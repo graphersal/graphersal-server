@@ -3929,7 +3929,7 @@ fn start_status_and_stop_run_a_server_in_the_background() {
         "{out}"
     );
     assert!(
-        err.contains("graphersal-server - EXPERIMENTAL"),
+        err.contains("graphersal-server: many Graphersal graph databases"),
         "the start block: {err}"
     );
     assert!(
