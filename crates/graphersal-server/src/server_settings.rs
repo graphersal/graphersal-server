@@ -518,7 +518,7 @@ pub struct Edited {
 }
 
 /// The header of a rewritten `server.toml` ([`Edited::rewritten`]).
-const REWRITTEN_HEADER: &str = "# graphersal-server configuration (EXPERIMENTAL).\n\
+const REWRITTEN_HEADER: &str = "# graphersal-server configuration.\n\
      # Rewritten by a settings change (the file's own comments could not be kept); every key\n\
      # and its default: the configuration reference of the book.\n\n";
 

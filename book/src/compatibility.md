@@ -12,7 +12,7 @@ not that it changes slowly.
 - **Version numbers.** graphersal-server has its own version number and follows
   [Semantic Versioning](https://semver.org). Before 1.0, a **minor release** (0.4 to 0.5) may
   break a surface; a **patch release** (0.4.0 to 0.4.1) does not, except for the surfaces
-  marked internal or EXPERIMENTAL below. Every break is listed in the minor release's notes
+  marked internal below. Every break is listed in the minor release's notes
   with what to do ([Release Notes](release_notes/index.md) are the record; there is no
   separate changelog).
 - **Additive changes are free**: a new endpoint, answer field, optional request field, command,
@@ -24,9 +24,9 @@ not that it changes slowly.
 - **The deprecation window is at least two minor releases**: an element deprecated in 0.N is
   still present in 0.N+1 and may be removed from 0.N+2 on. It may stay longer; it is never
   removed in a patch release.
-- **No guarantee** for what is internal or EXPERIMENTAL: the HTTP routes only the server's own
+- **No guarantee** for what is internal: the HTTP routes only the server's own
   web UI uses (`/api/ui/...`), the web UI itself, the Rust library API of the
-  `graphersal-server` crate (EXPERIMENTAL in its docs: the crate is published for its binary),
+  `graphersal-server` crate (internal, not covered by this policy: the crate is published for its binary),
   and the MCP tool set (below). They may change in any release, a patch release included.
 
 ## Surface by surface
@@ -37,7 +37,7 @@ The server's own HTTP API (the probes, `GET /api/info`, `GET /api/v1/databases` 
 API) is versioned in its path:
 
 - **Public**, under `/api/v1/...`, described by `GET /openapi.json`
-  (`crates/graphersal-server/openapi/server.json`; not EXPERIMENTAL). Additions come in any
+  (`crates/graphersal-server/openapi/server.json`). Additions come in any
   release; a removal or another breaking change goes deprecate-then-remove with the window
   above. An incompatible redesign would come as a new path version (`/api/v2/`) beside `v1`.
   `GET /api/info` stays unversioned (it is also at `/api/v1/info`): it is the discovery

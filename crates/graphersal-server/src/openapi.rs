@@ -15,7 +15,7 @@
 //!   the public data access; `GET /db/<name>/openapi-admin.json` (also
 //!   `/db/<name>/api/v1/openapi-admin.json`): the public database management;
 //!   `GET /db/<name>/openapi-ui.json` (also `/db/<name>/api/ui/openapi.json`): the playground's
-//!   own endpoints (not a public API, EXPERIMENTAL). Each is built from the engine's file of
+//!   own endpoints (not a public API, internal). Each is built from the engine's file of
 //!   that kind (taken from the pinned crate by asking a throwaway context once:
 //!   [`engine_spec_of`]; the engine's files mark every operation `x-graphersal-writes` and the
 //!   queries `x-graphersal-query`, and carry the `403` of a request marked read-only and the
@@ -411,7 +411,7 @@ fn frame_database_doc(
         DatabaseFile::Ui => (
             format!(
                 "graphersal-server database '{name}': UI-internal endpoints (NOT A PUBLIC API, \
-                 EXPERIMENTAL)"
+                 internal)"
             ),
             format!(
                 "The endpoints only Graphersal's own playground uses (`/api/ui/`) on the \

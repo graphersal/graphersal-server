@@ -4,7 +4,7 @@
 // ui/backups-tab.js, ui/export-tab.js, ui/import-tab.js, ui/models-tab.js); moved here from the
 // engine's playground, where it was the landing view's admin panel.
 //
-// The contract is book/src/reference/admin_api.md (EXPERIMENTAL): every route below `api/admin/`, JSON bodies
+// The contract is book/src/reference/admin_api.md: every route below `api/admin/`, JSON bodies
 // with `Content-Type: application/json` (unknown fields are refused, so the builders send only
 // the documented ones), errors `{"error": <sentence>, "help"?: <text>}` shown verbatim
 // (`AdminError`). Actions take REAL database names; an alias is changed only through the alias

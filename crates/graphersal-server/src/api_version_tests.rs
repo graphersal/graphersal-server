@@ -251,7 +251,7 @@ fn every_operation_sits_in_its_file_and_no_unversioned_alias_is_described() {
             class == ApiClass::Ui,
             "{name}"
         );
-        // Only the UI file is EXPERIMENTAL; the public file carries no such marker.
+        // Only the UI file is internal; the public file carries no such marker.
         let experimental = class == ApiClass::Ui;
         assert_eq!(
             spec["info"].get("x-experimental").and_then(Value::as_bool),
@@ -262,7 +262,7 @@ fn every_operation_sits_in_its_file_and_no_unversioned_alias_is_described() {
             spec["info"]["title"]
                 .as_str()
                 .unwrap_or_default()
-                .contains("EXPERIMENTAL"),
+                .contains("NOT A PUBLIC API"),
             experimental,
             "{name}"
         );

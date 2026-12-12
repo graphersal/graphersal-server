@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "graphersal-server UI-internal HTTP endpoints (NOT A PUBLIC API, EXPERIMENTAL)",
+    "title": "graphersal-server UI-internal HTTP endpoints (NOT A PUBLIC API, internal)",
     "version": "0.0.0",
     "summary": "Endpoints only graphersal-server's own web UI uses: not a public API, may change in any release without backward compatibility.",
     "description": "**NOT A PUBLIC API.** These endpoints serve only graphersal-server's own web UI (the admin tabs and the sign-in page served at `/`) and its console: the browser login and logout (a browser session cookie; every other client sends `Authorization: Bearer <token>` and never needs them), the settings screen's aggregated view of a database, the MCP profile editor's built-in texts and preview. They live under `/api/ui/` (unversioned) and may change or disappear in ANY release, minor or patch, without a deprecation window and without backward compatibility; every operation carries `x-internal: true`. Do not build a client on them: the public API is `/openapi.json` (`/api/v1/`). The former `/api/...` paths of these endpoints are still answered as deprecated aliases (listed here with `deprecated: true`) until the UI no longer needs them; nothing about them is promised.\n\nSecurity, conventions and the checks every request passes: as in `/openapi.json`.",
