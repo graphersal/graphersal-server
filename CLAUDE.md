@@ -1273,3 +1273,4 @@ mdbook build book                            # the book (book/CLAUDE.md); must b
   uses `server.run` only via `RunInfo::read_live` (lock held, owner's file); `--token-file`
   (`main.rs` `token_args`) and a warning for `--token`. Tests: `router_access_tests.rs` (end),
   `serve_tests.rs` (end), `server_tests.rs` `a_token_*`.
+- **README links are absolute.** The root `README.md` is the crate's `readme` (crates.io), which resolves a relative link against `crates/graphersal-server/`, so images and documents 404 there. Images are `https://raw.githubusercontent.com/graphersal/graphersal-server/main/...`, documents `https://github.com/graphersal/graphersal-server/blob/main/...`. A fix reaches crates.io only with the next published version.

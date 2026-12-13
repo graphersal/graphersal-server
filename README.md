@@ -11,11 +11,11 @@ the graph for GraphRAG.
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE-APACHE)
 
 **[Documentation](https://server.graphersal.dev/docs/)** ·
-**[Command cheat sheet](book/src/cheat_sheet.md)** ·
+**[Command cheat sheet](https://github.com/graphersal/graphersal-server/blob/main/book/src/cheat_sheet.md)** ·
 **[Graphersal, the engine](https://graphersal.dev)** ·
 **[Try the engine in your browser](https://play.graphersal.dev)**
 
-![The server's web UI: the databases with their state, memory and size](book/src/images/web-ui-databases.png)
+![The server's web UI: the databases with their state, memory and size](https://raw.githubusercontent.com/graphersal/graphersal-server/main/book/src/images/web-ui-databases.png)
 
 ## Why graphersal-server
 
@@ -132,7 +132,7 @@ cargo install --locked graphersal-server     # from source, on any platform
 ```
 
 Docker: the repository's `Dockerfile` builds a small image with `/data` as the server directory
-([Running in Docker](book/src/guide/docker.md)):
+([Running in Docker](https://github.com/graphersal/graphersal-server/blob/main/book/src/guide/docker.md)):
 
 ```bash
 docker build -t graphersal-server .
@@ -142,9 +142,9 @@ docker logs gsrv                             # the first admin token
 
 To skip the compilation, `docker/prebuilt/Dockerfile` builds the same image from a released Linux
 x86_64 binary, checked against the release's `SHA256SUMS`
-([README](docker/prebuilt/README.md)).
+([README](https://github.com/graphersal/graphersal-server/blob/main/docker/prebuilt/README.md)).
 
-More: [Installation](book/src/getting_started/installation.md).
+More: [Installation](https://github.com/graphersal/graphersal-server/blob/main/book/src/getting_started/installation.md).
 
 ## Quick start
 
@@ -187,32 +187,32 @@ claude mcp add --transport http --header "Authorization: Bearer <token>" \
 ```
 
 The server listens on the loopback address by default. To serve other machines, put a TLS
-reverse proxy in front ([Security Model](book/src/guide/security.md)). Lost the admin token?
+reverse proxy in front ([Security Model](https://github.com/graphersal/graphersal-server/blob/main/book/src/guide/security.md)). Lost the admin token?
 `graphersal-server user token admin --dir ./srv` prints a new one.
 
 ## Documentation
 
-The book: **<https://server.graphersal.dev/docs/>** (its source is [`book/src/`](book/src/SUMMARY.md)).
-Start with the [Feature Tour](book/src/features.md), [First Start](book/src/getting_started/first_start.md)
-and the [Command Cheat Sheet](book/src/cheat_sheet.md). The query languages, the playground and
+The book: **<https://server.graphersal.dev/docs/>** (its source is [`book/src/`](https://github.com/graphersal/graphersal-server/blob/main/book/src/SUMMARY.md)).
+Start with the [Feature Tour](https://github.com/graphersal/graphersal-server/blob/main/book/src/features.md), [First Start](https://github.com/graphersal/graphersal-server/blob/main/book/src/getting_started/first_start.md)
+and the [Command Cheat Sheet](https://github.com/graphersal/graphersal-server/blob/main/book/src/cheat_sheet.md). The query languages, the playground and
 the Store are documented in the [Graphersal book](https://graphersal.dev).
 
 ## Versions
 
 graphersal-server follows semantic versioning. Before 1.0, a minor version (0.3 to 0.4) may
 change commands, files or routes; every such change is listed in the
-[release notes](book/src/release_notes/index.md). The public HTTP API (`/api/v1/`) removes
+[release notes](https://github.com/graphersal/graphersal-server/blob/main/book/src/release_notes/index.md). The public HTTP API (`/api/v1/`) removes
 nothing without a deprecation window of at least two minor releases; the
-[Compatibility Policy](book/src/compatibility.md) has the rules for every surface. Each release
+[Compatibility Policy](https://github.com/graphersal/graphersal-server/blob/main/book/src/compatibility.md) has the rules for every surface. Each release
 is built on one exact Graphersal version.
 
 ## Contributing and security
 
-Issues and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) (build, tests, the
+Issues and pull requests are welcome: [CONTRIBUTING.md](https://github.com/graphersal/graphersal-server/blob/main/CONTRIBUTING.md) (build, tests, the
 Contributor License Agreement). Please report vulnerabilities privately:
-[SECURITY.md](SECURITY.md).
+[SECURITY.md](https://github.com/graphersal/graphersal-server/blob/main/SECURITY.md).
 
 ## Licence
 
-Licensed under the [Apache License, Version 2.0](LICENSE-APACHE). See [NOTICE](NOTICE). The name
-"Graphersal" is covered by the [trademark policy](TRADEMARKS.md).
+Licensed under the [Apache License, Version 2.0](https://github.com/graphersal/graphersal-server/blob/main/LICENSE-APACHE). See [NOTICE](https://github.com/graphersal/graphersal-server/blob/main/NOTICE). The name
+"Graphersal" is covered by the [trademark policy](https://github.com/graphersal/graphersal-server/blob/main/TRADEMARKS.md).
