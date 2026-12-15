@@ -22,6 +22,7 @@ import {
 } from './admin-api.js';
 import {
   admin, ROOT, headers, list, reload, notify, useFreshData, useSort, SortTh, FormError, announceApi,
+  LastResult, lastResult,
 } from './shared.js';
 
 /** The sortable columns of the inbox table. */
@@ -36,12 +37,14 @@ import { hostInfo } from './databases.js';
 const freshForm = (source = 'upload') => ({ source, file: null, path: '', inbox: '', name: '', base: '', format: '', description: '', role: 'normal', mcp: false, rebaseJobs: false });
 
 export default {
-  components: { SortTh, FormError },
+  components: { SortTh, FormError, LastResult },
   props: { api: { type: Object, required: true }, params: { type: Object, default: () => ({}) } },
   setup(props) {
     announceApi(props.api);
     const form = reactive(freshForm());
     const s = reactive({ busy: false, problems: [], error: null, loaded: 0, total: 0, sent: false });
+    // How the last import ended: the form is cleared for the next one, the result stays here.
+    const last = ref(null);
     const inbox = reactive({ dir: '', rows: [], loading: false, error: null, loaded: false });
     const fileInput = ref(null);
     let running = null;
@@ -96,7 +99,7 @@ export default {
       const hint = needsModelHint(answer);
       const jobs = Array.isArray(imp.jobs_outside) ? imp.jobs_outside : [];
       const warn = answer.state === 'needs-model' || jobs.some((j) => j && j.will_run !== true);
-      notify({
+      const notice = {
         tone: warn ? 'warn' : outcomeTone(answer),
         text: outcomeText('import', subject, answer),
         help: [hint, ...notes].filter(Boolean).join('\n'),
@@ -104,7 +107,9 @@ export default {
           { text: 'Databases', run: () => props.api.navigate('databases') },
           ...(answer.state === 'needs-model' ? [{ text: 'Models', run: () => props.api.navigate('models') }] : []),
         ],
-      });
+      };
+      notify(notice);
+      last.value = lastResult(notice);
     }
 
     async function submit() {
@@ -113,6 +118,7 @@ export default {
       s.problems = built.problems || [];
       s.error = null;
       if (built.problems) return;
+      last.value = null;
       const subject = form.name.trim().toLowerCase();
       s.busy = true;
       try {
@@ -134,6 +140,8 @@ export default {
         if (form.source === 'inbox') await loadInbox();
       } catch (err) {
         s.error = { text: err && err.message ? err.message : String(err), help: err && err.help ? err.help : '' };
+        // The form keeps its input and shows the error; the page also says which import failed.
+        last.value = lastResult({ tone: 'error', text: `Importing "${subject}" failed: ${s.error.text}`, help: s.error.help });
       } finally {
         s.busy = false;
         running = null;
@@ -154,7 +162,7 @@ export default {
     const inboxList = computed(() => inboxSort.rows(inbox.rows));
 
     return {
-      form, s, inbox, inboxSort, inboxList, loadInbox, pickInbox, fileInput, bases, limit, fileProblem, percent, cancel, submit, pickFile, pathChanged,
+      form, s, last, inbox, inboxSort, inboxList, loadInbox, pickInbox, fileInput, bases, limit, fileProblem, percent, cancel, submit, pickFile, pathChanged,
       progressText, bytesText, formats: IMPORT_FORMATS, frozen: BASE_IS_FROZEN, nameHint: NAME_HINT, mcpHelp: MCP_NEW_HELP, rebaseHelp: REBASE_JOBS_HELP,
       touchName: () => { nameTouched = true; },
       openDatabases: () => props.api.navigate('databases'),
@@ -164,6 +172,7 @@ export default {
   template: `
   <div class="srv-tab">
     <div class="srv-head"><h1>Import a database</h1></div>
+    <last-result :result="last" @dismiss="last = null"></last-result>
     <form class="srv-form srv-narrow" @submit.prevent="submit">
       <fieldset :disabled="s.busy">
         <legend>Source</legend>

@@ -39,6 +39,7 @@
 
 - [Compatibility Policy](compatibility.md)
 - [Release Notes](release_notes/index.md)
+  - [0.5.1](release_notes/0.5.1.md)
   - [0.5.0](release_notes/0.5.0.md)
   - [0.4.1](release_notes/0.4.1.md)
   - [0.4.0](release_notes/0.4.0.md)

@@ -647,12 +647,18 @@ pub fn start(
             running.dir.clone(),
             facts.started_at_ms(),
         )));
+    // After an unclean shutdown: every database the last server had open is checked in the
+    // background (crate::recovery): what loading it needs is verified FIRST, then it is loaded
+    // when it has `auto_load`; a database without `auto_load` stays unloaded. The databases
+    // with `auto_load = true` that were not open load at once, as at every start.
+    let checked = match (&previous, running.loader.recovery().cloned()) {
+        (Some(previous), Some(_)) => crate::recovery::names_to_check(previous, &running.loader),
+        _ => Vec::new(),
+    };
     // The databases with `auto_load = true`, each on a background thread of its own.
-    running.loader.auto_load();
-    // After an unclean shutdown: every database the last server had open is loaded again and
-    // checked in the background (crate::recovery).
+    running.loader.auto_load_except(&checked);
     if let (Some(previous), Some(recovery)) = (&previous, running.loader.recovery().cloned()) {
-        let names = crate::recovery::names_to_check(previous, &running.loader);
+        let names = checked;
         let admin = crate::ops::Admin::online(running.loader.clone());
         running.unclean = Some(crate::recovery::start_check(
             &running.loader,

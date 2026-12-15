@@ -16,12 +16,23 @@
 //!   lock held, a `server.open` or a stale `server.run` ([`detect`]): the last server did not
 //!   stop cleanly. It says so (a warning in the log, an audit record
 //!   [`AuditEvent::UncleanShutdown`], the start block's "Unclean shutdown" section) and checks
-//!   every database of the open set. **A database is served as soon as its Store has opened**:
-//!   it is loaded again (whether or not `auto_load` is on: the server serves again what it
-//!   served before the kill) and the open itself is the recovery (the last snapshot plus the
-//!   WAL replayed, an interrupted last write cut: the engine's [`OpenReport`]). Its state is
-//!   `loaded` and it answers reads and writes from then on. The engine's verify of the Store
-//!   runs afterwards, in the BACKGROUND, concurrently with serving. It is INCREMENTAL
+//!   every database of the open set. **The check loads nothing by itself: the load decision is
+//!   the database's own (`auto_load`), never the check's.** A database whose `auto_load` is off
+//!   stays unloaded however it was open before the kill (a server holds tens of databases and
+//!   memory for the few it loads at start: loading all of them would be killed by the OOM killer
+//!   again, in a loop); its Store is verified from its files and the next load recovers it as
+//!   after any unclean stop. The check of a database has two parts, which the engine verifies
+//!   separately (`VerifyScope`, checksums only, no graph built, memory for one chunk): first
+//!   what LOADING needs (`GRAPH`, the WAL set, the newest snapshot and the WAL after it:
+//!   [`Admin::verify_load_background`]); then, a database with `auto_load` is loaded **as soon
+//!   as that first part ended** (its Store's open is the recovery: the last snapshot plus the
+//!   WAL replayed, an interrupted last write cut, the engine's [`OpenReport`]); a first part
+//!   that found damage still loads it (the engine opens a damaged Store read-only), the
+//!   damage is reported; its state is `loaded` and it answers reads and writes from then on;
+//!   last the REST (older snapshots, older WAL, attic, blobs, models) is verified in the
+//!   BACKGROUND, concurrently with serving, and joined with the first part's facts. The
+//!   databases with `auto_load` that were not open load at once as at every start. The verify
+//!   is INCREMENTAL
 //!   ([`Store::verify_with`](graphersal::persist::Store::verify_with) with
 //!   `VerifyOptions::with_incremental`): what an earlier verify of the Store read whole and
 //!   what is unchanged since (the Store's `VERIFIED` record, written by every verify of an open
@@ -30,14 +41,16 @@
 //!   The result shows `incremental`, `files_checked` and `files_skipped` ([`VerifyFacts`]). An
 //!   admin's `db verify` stays a FULL verify, the deep check that also finds damage inside a
 //!   file an earlier verify read:
-//!   - the check of a database goes `checking` (its Store is opening) -> `verifying` (served;
-//!     its open report is published as [`RecoveryFacts`] already) -> its result ([`CheckOutcome`],
+//!   - the check of a database goes `checking` (the first part, then its load) -> `verifying`
+//!     (served when it has `auto_load`, else unloaded; its open report, when loaded, is
+//!     published as [`RecoveryFacts`] already) -> its result ([`CheckOutcome`],
 //!     [`VerifyFacts`]); [`RECOVERY_FILE`] (`recovery.json`, [`UncleanShutdown`]) shows each
 //!     step (`outcome: "verifying"`);
 //!   - at most `VERIFY_WORKERS` verifies run at once, on threads of their own
 //!     (`graphersal-server-recovery-N`, never the session thread of a database; the verify
-//!     takes no lock the queries need: it reads the files under the engine's shared pin). A
-//!     database whose Store is still opening does not hold a worker;
+//!     takes no lock the queries need: it reads the files under the engine's shared pin). The
+//!     load of a database with `auto_load` happens on the worker that checks it (at most
+//!     `VERIFY_WORKERS` loads at once);
 //!   - **damage found by the verify.** A verify that finds damage under the damage policy
 //!     `maintenance` freezes the open Store (the engine refuses further commits: a commit in
 //!     flight either finished before or is refused with the engine's error, never half
@@ -64,7 +77,8 @@
 //!     list ([`OpenFile::interrupted`]; the loader keeps it like a database whose close failed,
 //!     and `Loader::end_open_record` removes `server.open` at the end of the stop only when no
 //!     database is marked). The next start treats it like any database of the open set after
-//!     an unclean shutdown ([`detect`] -> check: load, verify in the background, from the
+//!     an unclean shutdown ([`detect`] -> check: verify what loading needs, load it when it has
+//!     `auto_load`, verify the rest in the background, from the
 //!     start), and says why: the check's message names it ([`DatabaseCheck::message`]) and the
 //!     start block's headline says the last server was stopped, not killed
 //!     ([`UncleanShutdown::headline`]; the mark of the report is in memory only, no field of
@@ -90,7 +104,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use graphersal::persist::{OpenReport, VerifyReport};
+use graphersal::persist::{OpenReport, VerifyReport, VerifyScope};
 use serde::{Deserialize, Serialize};
 
 use crate::audit::AuditEvent;
@@ -553,7 +567,7 @@ pub struct VerifyFacts {
     pub problems: Vec<ProblemFacts>,
     /// Observations that are not damage.
     pub notes: Vec<String>,
-    /// Snapshots checked (fully decoded).
+    /// Snapshots checked (every checksum; no element is decoded).
     pub snapshots_checked: usize,
     /// WAL segments checked.
     pub segments_checked: usize,
@@ -633,6 +647,40 @@ impl VerifyFacts {
             incremental: report.incremental,
             files_checked: report.files_checked,
             files_skipped: report.files_skipped,
+        }
+    }
+
+    /// Joins the facts of a verify of another part of the same Store (the check after an
+    /// unclean shutdown verifies what loading needs first, the rest after): the problems and
+    /// notes of both, the counts added, the commit range widened. `how` and the verdict stay
+    /// this one's (the verdict follows the problems again where it was `ok`).
+    pub fn absorb(&mut self, other: VerifyFacts) {
+        self.ok = self.ok && other.ok;
+        let mut problems = other.problems;
+        problems.append(&mut self.problems);
+        self.problems = problems;
+        let mut notes = other.notes;
+        for note in std::mem::take(&mut self.notes) {
+            if !notes.contains(&note) {
+                notes.push(note);
+            }
+        }
+        self.notes = notes;
+        self.snapshots_checked += other.snapshots_checked;
+        self.segments_checked += other.segments_checked;
+        self.records_checked += other.records_checked;
+        self.first_commit = match (self.first_commit, other.first_commit) {
+            (0, x) | (x, 0) => x,
+            (a, b) => a.min(b),
+        };
+        self.last_commit = self.last_commit.max(other.last_commit);
+        self.models_checked += other.models_checked;
+        self.blobs_checked += other.blobs_checked;
+        self.incremental = self.incremental || other.incremental;
+        self.files_checked += other.files_checked;
+        self.files_skipped += other.files_skipped;
+        if !self.ok {
+            self.verdict = VERDICT_DAMAGED.to_string();
         }
     }
 
@@ -1256,9 +1304,6 @@ pub(crate) fn names_to_check(previous: &Previous, loader: &Loader) -> Vec<String
 /// every file of a Store: it is I/O heavy, so a few at a time leave the disk to the queries.
 pub(crate) const VERIFY_WORKERS: usize = 2;
 
-/// How often a check worker looks for a database whose load ended.
-const CLAIM_POLL: Duration = Duration::from_millis(50);
-
 /// Starts the unclean-shutdown check (module docs): announces it (log + audit), starts loading
 /// every database of `names` (they are served as soon as their Store opened) and verifies them
 /// in the background on [`VERIFY_WORKERS`] threads. Answers the report as begun.
@@ -1284,18 +1329,12 @@ pub(crate) fn start_check(
         pid: previous.pid,
         databases: names.clone(),
     });
-    // Each database starts loading now (beside the auto-load ones), so they load in parallel.
-    for name in &names {
-        if loader.registry().get(name).is_ok()
-            && let Err(err) = loader.load(name)
-        {
-            tracing::warn!(target: "graphersal_server", "unclean shutdown: cannot load '{name}': {err}");
-        }
-    }
+    // Nothing is loaded here: a check verifies what a load needs first, and loads the databases
+    // with `auto_load` after it ([`check_one`]); the others stay unloaded.
     if names.is_empty() {
         return report;
     }
-    // Loading now (or waiting for its turn): checking, until its Store opened.
+    // Waiting for its turn: checking.
     for name in &names {
         let mut checking = DatabaseCheck::pending(name);
         checking.outcome = CheckOutcome::Checking;
@@ -1307,15 +1346,19 @@ pub(crate) fn start_check(
         recovery.update(checking);
     }
     let workers = VERIFY_WORKERS.min(names.len());
-    let queue = Arc::new(Mutex::new(names.into_iter().collect::<VecDeque<_>>()));
+    let work = Arc::new(CheckWork {
+        queue: Mutex::new(names.into_iter().collect::<VecDeque<_>>()),
+        staged: Mutex::new(VecDeque::new()),
+        loading: AtomicUsize::new(0),
+    });
     let live = Arc::new(AtomicUsize::new(workers));
     for index in 0..workers {
         let (w_loader, w_recovery, w_admin) = (loader.clone(), recovery.clone(), admin.clone());
-        let (w_queue, w_live) = (queue.clone(), live.clone());
+        let (w_work, w_live) = (work.clone(), live.clone());
         let spawned = std::thread::Builder::new()
             .name(format!("graphersal-server-recovery-{index}"))
             .spawn(move || {
-                check_worker(&w_loader, &w_recovery, &w_admin, &w_queue);
+                check_worker(&w_loader, &w_recovery, &w_admin, &w_work);
                 if w_live.fetch_sub(1, Ordering::SeqCst) == 1 && !w_recovery.is_stopped() {
                     w_recovery.finish();
                     tracing::info!(
@@ -1342,33 +1385,34 @@ pub(crate) fn start_check(
     report
 }
 
-/// One check thread: takes the next database whose load ended (a database still loading waits
-/// for its turn without holding the thread) until the queue is empty or the server stops.
-fn check_worker(
-    loader: &Arc<Loader>,
-    recovery: &Arc<Recovery>,
-    admin: &Admin,
-    queue: &Mutex<VecDeque<String>>,
-) {
-    loop {
-        if loader.is_stopping() || recovery.is_stopped() {
-            return;
-        }
-        let next = {
-            let mut queue = queue.lock().unwrap_or_else(|p| p.into_inner());
-            if queue.is_empty() {
-                return;
-            }
-            let ready = queue.iter().position(|name| !loader.is_loading(name));
-            ready.and_then(|index| queue.remove(index))
-        };
-        let Some(name) = next else {
-            std::thread::sleep(CLAIM_POLL);
-            continue;
-        };
-        let Some(check) = check_one(loader, recovery, admin, &name) else {
-            continue;
-        };
+/// The work of the check threads: the databases still to start (the first part of their verify,
+/// then their load), those started and waiting for the verify of the rest, and how many are
+/// being started (a thread that finds both queues empty ends only when none is).
+struct CheckWork {
+    queue: Mutex<VecDeque<String>>,
+    staged: Mutex<VecDeque<Staged>>,
+    loading: AtomicUsize,
+}
+
+/// A database whose first part ended and that is loaded (or stays unloaded): its check waits for
+/// the verify of the rest.
+struct Staged {
+    name: String,
+    check: DatabaseCheck,
+    note: Option<&'static str>,
+    state: DbState,
+    load_facts: VerifyFacts,
+}
+
+/// How often a check thread looks for work another thread is still producing.
+const CLAIM_POLL: Duration = Duration::from_millis(50);
+
+/// One check thread. FIRST every database is started (what loading it needs is verified, then it
+/// is loaded when it has `auto_load`), so no database waits for another one's long verify before
+/// it is served; THEN the rest of each is verified, [`VERIFY_WORKERS`] at a time. It ends when
+/// nothing is left or the server stops.
+fn check_worker(loader: &Arc<Loader>, recovery: &Arc<Recovery>, admin: &Admin, work: &CheckWork) {
+    let finish = |check: DatabaseCheck| {
         log_check(&check);
         admin.audit().record(AuditEvent::DatabaseChecked {
             name: check.name.clone(),
@@ -1376,51 +1420,199 @@ fn check_worker(
             detail: check_detail(&check),
         });
         recovery.update(check);
+    };
+    loop {
+        if loader.is_stopping() || recovery.is_stopped() {
+            return;
+        }
+        let name = {
+            let mut queue = work.queue.lock().unwrap_or_else(|p| p.into_inner());
+            let name = queue.pop_front();
+            if name.is_some() {
+                work.loading.fetch_add(1, Ordering::SeqCst);
+            }
+            name
+        };
+        if let Some(name) = name {
+            let started = start_one(loader, recovery, admin, &name);
+            match started {
+                Started::Ended(check) => finish(*check),
+                Started::Staged(staged) => work
+                    .staged
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .push_back(*staged),
+                Started::Stopped => {}
+            }
+            work.loading.fetch_sub(1, Ordering::SeqCst);
+            continue;
+        }
+        let staged = work
+            .staged
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .pop_front();
+        match staged {
+            Some(staged) => {
+                if let Some(check) = verify_rest(loader, recovery, admin, staged) {
+                    finish(check);
+                }
+            }
+            None if work.loading.load(Ordering::SeqCst) == 0 => return,
+            None => std::thread::sleep(CLAIM_POLL),
+        }
     }
 }
 
-/// The check of one database (module docs): its load ended, so it is served already; its
-/// Store's open report is published with the outcome `verifying`, and the verify runs
-/// ([`Admin::verify_background`]). `None`: the check was cancelled (the stop).
-fn check_one(
-    loader: &Arc<Loader>,
-    recovery: &Arc<Recovery>,
-    admin: &Admin,
-    name: &str,
-) -> Option<DatabaseCheck> {
+/// How the first stage of a check ended.
+enum Started {
+    /// The check is over (the database is missing, the verify was cancelled or failed).
+    Ended(Box<DatabaseCheck>),
+    /// The database is started: its rest is still to verify.
+    Staged(Box<Staged>),
+    /// The server stops: nothing is recorded.
+    Stopped,
+}
+
+/// The first stage of the check of one database (module docs): the engine's verify of what
+/// loading needs (from the files), then the load when it has `auto_load`; the check is published
+/// as `verifying` with the open report. The rest is [`verify_rest`].
+fn start_one(loader: &Arc<Loader>, recovery: &Arc<Recovery>, admin: &Admin, name: &str) -> Started {
     let mut check = DatabaseCheck::pending(name);
     check.outcome = CheckOutcome::Checking;
     let now = || Some(crate::control::unix_ms(std::time::SystemTime::now()));
     // The last server's stop cut the verify of this database short: say so (not "killed").
     let note = recovery.was_interrupted(name).then_some(INTERRUPTED_NOTE);
-    let state = match loader.wait(name, LOAD_WAIT) {
-        Ok(state) => state,
-        Err(err) => {
-            check.outcome = CheckOutcome::Missing;
+    let cancelled = || loader.is_stopping() || recovery.is_stopped();
+    // Part 1: what loading the database needs, from its files; the database is not loaded.
+    let load_facts = match admin.verify_load_background(name, &cancelled) {
+        Ok(facts) => facts,
+        Err(VerifyEnd::Cancelled(reason)) => {
+            if recovery.is_stopped() {
+                return Started::Stopped;
+            }
+            check.outcome = CheckOutcome::Cancelled;
+            check.message = Some(reason);
+            check.checked_at_ms = now();
+            return Started::Ended(Box::new(with_note(check, note)));
+        }
+        Err(VerifyEnd::Failed(err)) => {
+            check.outcome = if matches!(err, ServerError::NotFound { .. }) {
+                CheckOutcome::Missing
+            } else {
+                CheckOutcome::Damaged
+            };
             check.message = Some(err.to_string());
             check.checked_at_ms = now();
-            return Some(with_note(check, note));
+            return Started::Ended(Box::new(with_note(check, note)));
         }
     };
     if recovery.is_stopped() {
-        return None;
+        return Started::Stopped;
+    }
+    // The load decision is the database's own: only `auto_load` loads it (the engine opens a
+    // Store with damage found at the open read-only, in maintenance mode, as always).
+    let auto_load = loader
+        .registry()
+        .get(name)
+        .ok()
+        .and_then(|entry| entry.config)
+        .is_some_and(|config| config.auto_load);
+    let state = if auto_load {
+        if !load_facts.ok {
+            tracing::warn!(
+                target: "graphersal_server",
+                "unclean shutdown: the verify of what '{name}' needs to load found {} problem(s); \
+                 it is loaded anyway (auto_load), and the engine opens it read-only if the damage \
+                 is in what it loads",
+                load_facts.problems.len()
+            );
+        }
+        if let Err(err) = loader.load(name) {
+            tracing::warn!(target: "graphersal_server", "unclean shutdown: cannot load '{name}': {err}");
+        }
+        match loader.wait(name, LOAD_WAIT) {
+            Ok(state) => state,
+            Err(err) => {
+                check.outcome = CheckOutcome::Missing;
+                check.message = Some(err.to_string());
+                check.checked_at_ms = now();
+                return Started::Ended(Box::new(with_note(check, note)));
+            }
+        }
+    } else {
+        match loader.registry().get(name) {
+            Ok(entry) => entry.state,
+            Err(err) => {
+                check.outcome = CheckOutcome::Missing;
+                check.message = Some(err.to_string());
+                check.checked_at_ms = now();
+                return Started::Ended(Box::new(with_note(check, note)));
+            }
+        }
+    };
+    if recovery.is_stopped() {
+        return Started::Stopped;
     }
     check.recovery = loader.open_report_of(name).map(|r| RecoveryFacts::of(&r));
     check.state = Some(state.to_string());
-    // From here on the database answers requests (when it loaded): say so, and that its full
-    // verify is still to come.
+    // From here on the database answers requests (when it loaded): say so, and that the rest of
+    // its verify is still to come.
     check.outcome = CheckOutcome::Verifying;
     check = with_note(check, note);
     recovery.update(check.clone());
     if state.is_open() {
         tracing::info!(
             target: "graphersal_server",
-            "unclean shutdown: database '{name}' is served (state {state}); verifying it in the \
-             background"
+            "unclean shutdown: database '{name}' is served (state {state}); verifying the rest of \
+             it in the background"
+        );
+    } else {
+        tracing::info!(
+            target: "graphersal_server",
+            "unclean shutdown: database '{name}' stays unloaded (state {state}, auto_load off); \
+             verifying the rest of its files in the background"
         );
     }
+    Started::Staged(Box::new(Staged {
+        name: name.to_string(),
+        check,
+        note,
+        state,
+        load_facts,
+    }))
+}
+
+/// The second stage of the check of one database: the engine's verify of the rest, in the
+/// background ([`Admin::verify_background`]): only the REST (`VerifyScope::Rest`, by the open
+/// Store when the database is loaded, else by its files), joined with the first part's facts;
+/// the whole store when the first part found damage. `None`: the check was cancelled by the stop.
+fn verify_rest(
+    loader: &Arc<Loader>,
+    recovery: &Arc<Recovery>,
+    admin: &Admin,
+    staged: Staged,
+) -> Option<DatabaseCheck> {
+    let Staged {
+        name,
+        mut check,
+        note,
+        state,
+        load_facts,
+    } = staged;
+    let name = name.as_str();
+    let now = || Some(crate::control::unix_ms(std::time::SystemTime::now()));
     let cancelled = || loader.is_stopping() || recovery.is_stopped();
-    match admin.verify_background(name, &cancelled) {
+    // Only the rest: what loading needs was verified and, with `auto_load`, the database is
+    // loaded on it (the engine's open would have refused or frozen a Store whose load files are
+    // damaged). Whole only when the first part found damage: the open Store reports (and freezes
+    // on) what ITS verify finds, so the damaged part must be read by the Store too.
+    let (scope, earlier) = if load_facts.ok {
+        (VerifyScope::Rest, Some(load_facts))
+    } else {
+        (VerifyScope::All, None)
+    };
+    match admin.verify_background(name, scope, earlier, &cancelled) {
         Ok(verified) => {
             check.verify = Some(verified.facts);
             check.state = Some(verified.state.to_string());

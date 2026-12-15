@@ -499,9 +499,9 @@ dependencies = [
 
 [[package]]
 name = "graphersal"
-version = "0.12.0"
+version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7da868469f5e8ff6c12dd80e33df8b663f211ee8d672bfb210c0577d67bc6a3e"
+checksum = "96f31ae13e9d74beb859826209710d57753e72d85a470f52ccaa89fe8f0a0e96"
 dependencies = [
  "bitmask-enum",
  "compact_str 0.10.0",
@@ -539,9 +539,9 @@ dependencies = [
 
 [[package]]
 name = "graphersal-mcp"
-version = "0.12.0"
+version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb577befddea07206f62f345ff744d2bef750e7f380c5a5fafca22315857b55e"
+checksum = "40d06b86cddbf34b9046c3f49a606cac041ae7e113d657b8fabd321595e3756d"
 dependencies = [
  "graphersal",
  "graphersal-session",
@@ -553,9 +553,9 @@ dependencies = [
 
 [[package]]
 name = "graphersal-serve"
-version = "0.12.0"
+version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ccc0669fcb2f5dcf9336321ab20f0ed7d077af45adce1ec11f9f0544abb191ea"
+checksum = "fb7415aa5bb5d8c36a58a67e5cf3750af7c0d41ca557451719e322f5384143be"
 dependencies = [
  "graphersal",
  "graphersal-mcp",
@@ -566,7 +566,7 @@ dependencies = [
 
 [[package]]
 name = "graphersal-server"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "ctrlc",
  "fd-lock",
@@ -592,9 +592,9 @@ dependencies = [
 
 [[package]]
 name = "graphersal-session"
-version = "0.12.0"
+version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f60a3837b4f0e498637c6665ab1d2f0e3e97930c499e5755c88dce3d596d1a77"
+checksum = "5b84b93d83376358b7a46e270000ac83145fc5ce1f42044ed7ed245b1a1f44d5"
 dependencies = [
  "graphersal",
  "serde",

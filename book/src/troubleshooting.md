@@ -355,11 +355,20 @@ Stores open. Nothing has to be repaired by hand first:
    commit in flight at the kill may or may not be there; it was never acknowledged).
 3. **The check at the next start.** `serve` (or `start`) finds the stale files, says so in the
    start block (`UNCLEAN SHUTDOWN` and an "Unclean shutdown" section) and the log, records an
-   audit event, and loads again every database of `server.open` (also without `auto_load`: the
-   server serves again what it served before). **A database is served as soon as its Store has
-   opened**: the open is the recovery (the last snapshot, the WAL replayed, an interrupted last
-   write cut), its report is kept, and the database answers reads and writes from then on. The
-   verify (every checksum, snapshot and WAL record) runs afterwards **in the background**,
+   audit event, and checks every database of `server.open`. **The check loads nothing on its own:
+   whether a database is loaded is its `auto_load` setting, as at every start.** A database
+   without `auto_load` stays unloaded, however it was open before the kill (a server often holds
+   many more databases than its memory holds loaded at once; loading all of them after a crash
+   would only get the process killed again): its files are verified, and the next load recovers
+   it as after any unclean stop. A database with `auto_load` goes through two parts of the
+   engine's verify, which reads checksums only (no graph is built; it needs memory for one
+   chunk, not for the database): first what **loading it needs** (`GRAPH`, the newest snapshot,
+   the WAL after it), then it is loaded **as soon as that first part ended**: the open is the
+   recovery (the last snapshot, the WAL replayed, an interrupted last write cut), its report is
+   kept, and the database answers reads and writes from then on. If the first part found damage
+   the database is still loaded (the engine opens a damaged Store read-only), and the damage is
+   reported. The rest of the verify (older snapshots, older WAL, attic, blobs, models) runs
+   afterwards **in the background**,
    concurrently with serving, on at most two threads at a time; it takes no lock the queries
    need. It is **incremental**: files an earlier verify of the Store read whole and that are
    unchanged since (the Store's record of verified files, written by every verify of an open
@@ -368,7 +377,7 @@ Stores open. Nothing has to be repaired by hand first:
    `files_skipped`). Without such a record it reads every file, which takes long on a big
    database. In `recovery.json`, `GET
    /api/v1/admin/recovery`, `status` and the Databases tab the database shows `verifying` (with
-   what the open did already filled in) until the verify ends, then its result. Each result is
+   what the open did already filled in, when it was loaded) until the verify ends, then its result. Each result is
    logged (`unclean shutdown: database 'x' is ok: ...`), audited (`database 'x' checked: ok
    (...)`) and written to `recovery.json`. Without `server.open` (a crash of a server older than
    0.3.0) the open set is unknown and the `auto_load` databases are checked.

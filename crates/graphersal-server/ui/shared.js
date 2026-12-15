@@ -12,7 +12,7 @@ import {
   reactive, ref, nextTick, createApp, onMounted, onActivated, onDeactivated, onUnmounted, onBeforeUnmount,
 } from 'vue';
 import { createFreshness, listenForReturn } from './fresh.js';
-import { createToasts } from './toasts.js';
+import { createToasts, lastResult } from './toasts.js';
 import { menuPlacement, menuKeyIndex } from './menu.js';
 import {
   sortRows, toggleSort, sortMark, ariaSort, loadSort, saveSort,
@@ -316,6 +316,30 @@ export function notify(notice) {
   }
   return id;
 }
+
+// ---------------------------------------------------------------- last result
+
+/**
+ * The result of a long action (an import, an export) kept on its page until the next action or
+ * "Dismiss": a toast hides itself after a few seconds and the form is cleared for the next
+ * action, so without this the page would not say how the action ended.
+ * `lastResult(notice)` is the data (`{tone, text, help, links, at}`; `at` the local time it ended),
+ * `<last-result :result="x" @dismiss="x = null">` shows it.
+ */
+export { lastResult };
+
+export const LastResult = {
+  props: { result: { type: Object, default: null } },
+  emits: ['dismiss'],
+  template: `
+  <div v-if="result" class="notice srv-notice" :class="result.tone === 'ok' ? 'info' : result.tone === 'warn' ? 'srv-warn-notice' : 'srv-error'" role="status" data-last-result :data-tone="result.tone">
+    <div class="srv-notice-text"><span>{{ result.text }}</span> <small class="muted">({{ result.at }})</small>
+      <p v-if="result.help" class="srv-help">{{ result.help }}</p>
+      <p v-if="result.links.length" class="srv-help"><template v-for="(l, i) in result.links" :key="i"><a href="#" @click.prevent="l.run()">{{ l.text }}</a><span v-if="i < result.links.length - 1"> · </span></template></p></div>
+    <button type="button" class="btn small" @click="$emit('dismiss')">Dismiss</button>
+  </div>
+  `,
+};
 
 // ---------------------------------------------------------------- forms
 

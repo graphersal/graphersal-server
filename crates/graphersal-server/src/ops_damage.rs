@@ -28,6 +28,7 @@
 use graphersal::exec::CancelToken;
 use graphersal::persist::{
     DamagePolicy, ModelState, PersistError, RepairReport, Store, StoreFailure, VerifyOptions,
+    VerifyScope,
 };
 use serde_json::{Value, json};
 
@@ -105,6 +106,10 @@ struct Background<'a> {
     cancelled: &'a dyn Fn() -> bool,
     /// The token the engine's verify checks.
     token: &'a CancelToken,
+    /// The part of the Store it verifies.
+    scope: VerifyScope,
+    /// The facts of the part verified before (the check's `Load` part), joined with this one's.
+    earlier: Option<VerifyFacts>,
 }
 
 impl From<ServerError> for VerifyEnd {
@@ -146,6 +151,8 @@ impl Admin {
     pub(crate) fn verify_background(
         &self,
         name: &str,
+        scope: VerifyScope,
+        earlier: Option<VerifyFacts>,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Verified, VerifyEnd> {
         let key = self.registry.get(name)?.name;
@@ -175,8 +182,68 @@ impl Admin {
             Some(Background {
                 cancelled: &stop,
                 token: &token,
+                scope,
+                earlier,
             }),
         )
+    }
+
+    /// The first part of the check after an unclean shutdown ([`crate::recovery`]): the engine's
+    /// `Load` verify (`VerifyScope::Load`: what loading the database needs, checksums only, no
+    /// graph built) of the database's FILES, before the database is loaded. Incremental,
+    /// cancellable like [`Admin::verify_background`] (its token is registered the same way),
+    /// and it records nothing: no last verify, no state change, no audit record; the check
+    /// does that when its second part ended. The database is not loaded by it.
+    pub(crate) fn verify_load_background(
+        &self,
+        name: &str,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<VerifyFacts, VerifyEnd> {
+        let entry = self.registry.get(name)?;
+        let key = entry.name.clone();
+        let token = CancelToken::new();
+        let _registered = self
+            .loader
+            .as_ref()
+            .map(|loader| loader.register_background_verify(&key, token.clone()));
+        let stop = || cancelled() || token.is_cancelled();
+        let _guard = match &self.loader {
+            Some(loader) => loop {
+                match loader.begin_verify(&key) {
+                    Ok(guard) => break Some(guard),
+                    Err(ServerError::Busy { .. }) => {
+                        if stop() {
+                            return Err(VerifyEnd::Cancelled(self.cancel_reason(&key)));
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                    Err(err) => return Err(err.into()),
+                }
+            },
+            None => None,
+        };
+        if stop() {
+            return Err(VerifyEnd::Cancelled(self.cancel_reason(&key)));
+        }
+        let options = VerifyOptions::new()
+            .with_incremental(true)
+            .with_scope(VerifyScope::Load)
+            .with_cancel(token.clone());
+        let verified = Store::verify_dir_with(entry.store_dir().as_path(), &options);
+        if let Err(PersistError::Store {
+            cause: StoreFailure::Cancelled,
+            ..
+        }) = &verified
+        {
+            return Err(VerifyEnd::Cancelled(self.cancel_reason(&key)));
+        }
+        if stop() {
+            return Err(VerifyEnd::Cancelled(self.cancel_reason(&key)));
+        }
+        match verified {
+            Ok(report) => Ok(VerifyFacts::of(&report, "files")),
+            Err(err) => Err(store_error(&key, &format!("cannot verify it: {err}")).into()),
+        }
     }
 
     /// Why a background verify of `key` was cancelled: the server stops, else the database
@@ -209,6 +276,7 @@ impl Admin {
         let options = match &background {
             Some(b) => VerifyOptions::new()
                 .with_incremental(true)
+                .with_scope(b.scope)
                 .with_cancel(b.token.clone()),
             None => VerifyOptions::new(),
         };
@@ -279,6 +347,9 @@ impl Admin {
             }
         };
         let mut facts = VerifyFacts::of(&report, how);
+        if let Some(earlier) = background.as_ref().and_then(|b| b.earlier.clone()) {
+            facts.absorb(earlier);
+        }
         if !facts.ok {
             // A missing blob of an embedding model is named as that model (B-VERIFY).
             let models = self.models();

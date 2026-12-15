@@ -553,11 +553,6 @@ impl Loader {
         self.stopping.load(Ordering::SeqCst)
     }
 
-    /// Whether the database `name` is being loaded now.
-    pub(crate) fn is_loading(&self, name: &str) -> bool {
-        self.lock().loading.contains(&fold(name))
-    }
-
     /// Takes the right to verify the Store of the database `key` (its real name): one verify
     /// per database at a time, whoever starts it (an admin's `verify`, the background check
     /// after an unclean shutdown).
@@ -1371,7 +1366,17 @@ impl Loader {
     /// Starts loading every database with `auto_load = true` in the background; a failed one
     /// (its directory or configuration broken) is skipped with a warning.
     pub fn auto_load(self: &Arc<Self>) {
+        self.auto_load_except(&[]);
+    }
+
+    /// [`Loader::auto_load`] without the databases of `skip` (folded names): the check after an
+    /// unclean shutdown loads those itself, once what loading them needs was verified
+    /// ([`crate::recovery`]).
+    pub(crate) fn auto_load_except(self: &Arc<Self>, skip: &[String]) {
         for entry in self.registry.list() {
+            if skip.contains(&fold(&entry.name)) {
+                continue;
+            }
             let auto = entry.config.as_ref().is_some_and(|config| config.auto_load);
             if !auto {
                 continue;

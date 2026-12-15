@@ -5,7 +5,7 @@
 // sessions, tool calls; an alias narrows its database, never widens it), the usage statistics
 // since the server started (open sessions per user, tool calls per tool and per user, the
 // recent errors) and how to connect an agent (the endpoint URL and the `claude mcp add`
-// command with a placeholder token). Every change sends the state's revision: a change
+// commands: with a placeholder token, and without a token for anonymous access). Every change sends the state's revision: a change
 // someone else made meanwhile is refused (412, `details.revision`) and the tab reads the state again. The state is
 // read on every visit of the tab and when the window gets the focus back (./shared.js
 // `useFreshData`); every table sorts by any column, the databases by name until another column
@@ -239,7 +239,8 @@ export default {
     <div class="srv-form srv-narrow">
       <label>Endpoint <span class="srv-token-row"><input class="mono" readonly :value="connect.url" aria-label="Endpoint" @focus="$event.target.select()"><button type="button" class="btn small" @click="copy(connect.url, 'url')">{{ copied === 'url' ? 'Copied' : 'Copy' }}</button></span></label>
       <label>Claude Code <span class="srv-token-row"><input class="mono" readonly :value="connect.command" aria-label="claude mcp add command" @focus="$event.target.select()"><button type="button" class="btn small" @click="copy(connect.command, 'command')">{{ copied === 'command' ? 'Copied' : 'Copy' }}</button></span></label>
-      <small class="srv-field-hint">One database only: the same with its endpoint <span class="mono">/db/&lt;name&gt;/mcp</span>.</small>
+      <label>Claude Code, anonymous (no token) <span class="srv-token-row"><input class="mono" readonly :value="connect.anonymousCommand" aria-label="claude mcp add command without a token" data-mcp-anonymous @focus="$event.target.select()"><button type="button" class="btn small" @click="copy(connect.anonymousCommand, 'anonymous')">{{ copied === 'anonymous' ? 'Copied' : 'Copy' }}</button></span></label>
+      <small class="srv-field-hint">The command without a token connects as an anonymous user: it works only when the server allows anonymous access (access control off, or grants for <span class="mono">anonymous</span>). One database only: the same with its endpoint <span class="mono">/db/&lt;name&gt;/mcp</span>.</small>
     </div>
     </template>
     <p v-else-if="s.read && !s.error" class="muted">No answer.</p>

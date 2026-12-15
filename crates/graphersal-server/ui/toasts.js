@@ -134,3 +134,19 @@ export function createToasts({ now = () => Date.now() } = {}) {
     },
   };
 }
+
+/**
+ * The result of a long action (an import, an export) kept on its page until the next action or
+ * "Dismiss" (./shared.js `LastResult`): a toast hides itself after a few seconds and the form is
+ * cleared for the next action, so without it the page would not say how the action ended.
+ * `{tone: 'ok'|'warn'|'error', text, help, links, at}`; `at` is the local time it ended.
+ */
+export function lastResult(notice) {
+  return {
+    tone: notice.tone === 'warn' || notice.tone === 'error' ? notice.tone : 'ok',
+    text: notice.text,
+    help: notice.help || '',
+    links: Array.isArray(notice.links) ? notice.links : [],
+    at: new Date().toLocaleTimeString(),
+  };
+}

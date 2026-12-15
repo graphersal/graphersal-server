@@ -42,6 +42,25 @@ fn plain_db(dir: &ServerDir, name: &str) {
     .expect("the store closes");
 }
 
+/// [`plain_db`] with `auto_load = true`: the check after an unclean shutdown loads only such a
+/// database (the others stay unloaded).
+fn auto_db(dir: &ServerDir, name: &str) {
+    add_db(
+        dir,
+        name,
+        Some("description = \"orders\"\nauto_load = true"),
+        false,
+    );
+    Store::create_with(
+        store_path(dir, name),
+        TraversalGraph::tinkerpop_modern(),
+        StoreOptions::new(),
+    )
+    .expect("the store is created")
+    .close()
+    .expect("the store closes");
+}
+
 /// Every file below `dir`.
 fn files(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -293,7 +312,7 @@ fn report_done(recovery: &Recovery) -> UncleanShutdown {
 fn a_database_is_served_while_its_verify_runs_in_the_background() {
     let temp = TempDir::new("damage-serve-first");
     let dir = server(&temp);
-    plain_db(&dir, "acme");
+    auto_db(&dir, "acme");
     let loader = loader_of(&dir);
     let recovery = Arc::new(Recovery::open(&dir));
     // The verify is held in the middle (before the engine's verify starts).
@@ -487,7 +506,7 @@ fn open_set(dir: &ServerDir) -> Option<(Vec<String>, Vec<String>)> {
 fn a_database_whose_verify_the_stop_cut_short_is_checked_again_at_the_next_start() {
     let temp = TempDir::new("damage-recheck");
     let dir = server(&temp);
-    plain_db(&dir, "acme");
+    auto_db(&dir, "acme");
     let loader = loader_of(&dir);
     loader.set_open_record(Arc::new(OpenRecord::new(dir.clone(), 1)));
     let recovery = Arc::new(Recovery::open(&dir));
@@ -638,7 +657,7 @@ fn at_most_the_worker_bound_verifies_run_at_once() {
     let temp = TempDir::new("damage-bound");
     let dir = server(&temp);
     for name in ["a", "b", "c"] {
-        plain_db(&dir, name);
+        auto_db(&dir, name);
     }
     let loader = loader_of(&dir);
     let recovery = Arc::new(Recovery::open(&dir));
@@ -745,7 +764,7 @@ fn a_stop_cancels_a_background_verify_joins_its_thread_and_the_next_start_checks
 fn an_unload_cancels_a_background_verify_and_keeps_the_database_marked_for_the_next_start() {
     let temp = TempDir::new("damage-unload-cancel");
     let dir = server(&temp);
-    plain_db(&dir, "acme");
+    auto_db(&dir, "acme");
     let loader = loader_of(&dir);
     loader.set_open_record(Arc::new(OpenRecord::new(dir.clone(), 1)));
     let recovery = Arc::new(Recovery::open(&dir));
@@ -825,7 +844,7 @@ fn an_unload_cancels_a_background_verify_and_keeps_the_database_marked_for_the_n
 fn a_verify_that_ends_drops_the_mark_of_an_unload_and_a_reload_keeps_it() {
     let temp = TempDir::new("damage-unload-mark");
     let dir = server(&temp);
-    plain_db(&dir, "acme");
+    auto_db(&dir, "acme");
     let loader = loader_of(&dir);
     loader.set_open_record(Arc::new(OpenRecord::new(dir.clone(), 1)));
     let recovery = Arc::new(Recovery::open(&dir));
@@ -866,9 +885,22 @@ fn a_verify_that_ends_drops_the_mark_of_an_unload_and_a_reload_keeps_it() {
 fn the_background_check_is_incremental_and_an_admin_verify_stays_full() {
     let temp = TempDir::new("damage-incremental");
     let dir = server(&temp);
-    plain_db(&dir, "acme");
+    auto_db(&dir, "acme");
+    // A second snapshot: the newest is what loading needs (verified from the files, before the
+    // load, never recorded), the older one belongs to the rest (verified by the open Store,
+    // which records it, so the next check skips it).
+    let store = Store::open(store_path(&dir, "acme"), StoreOptions::new()).unwrap();
+    store
+        .graph()
+        .write()
+        .traversal_mut()
+        .add_v("person")
+        .to_list()
+        .unwrap();
+    store.checkpoint(None).unwrap();
+    store.close().unwrap();
     // First start after a kill: no record of verified files yet, so the incremental check
-    // reads everything and records it (an open writable Store).
+    // reads everything and records what the open Store read (an open writable Store).
     let loader = loader_of(&dir);
     let recovery = Arc::new(Recovery::open(&dir));
     loader.set_recovery(recovery.clone());

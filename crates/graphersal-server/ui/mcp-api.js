@@ -189,7 +189,8 @@ export const TOKEN_PLACEHOLDER = '<token>';
 
 /**
  * How to connect an agent: the endpoint's absolute URL on the server root `root`, the
- * `claude mcp add` command with a placeholder token, and the command of one database's endpoint.
+ * `claude mcp add` command with a placeholder token, the same command without a token (anonymous
+ * access, for a server that allows it), and the command of one database's endpoint.
  */
 export function connectInfo(root, endpoint = '/mcp') {
   const base = String(root).replace(/\/+$/, '');
@@ -198,6 +199,7 @@ export function connectInfo(root, endpoint = '/mcp') {
   return {
     url,
     command: command('graphersal', url),
+    anonymousCommand: `claude mcp add --transport http graphersal ${url}`,
     database: (name) => command(name, `${base}/db/${seg(name)}/mcp`),
   };
 }

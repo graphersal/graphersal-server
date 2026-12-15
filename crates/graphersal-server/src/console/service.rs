@@ -301,7 +301,7 @@ pub(crate) fn unclean_section(
         section.row(
             "pending",
             format!(
-                "the last server{} did not stop cleanly; the next start loads and checks: \
+                "the last server{} did not stop cleanly; the next start checks (loads only those with auto_load): \
                  {names}",
                 previous
                     .pid

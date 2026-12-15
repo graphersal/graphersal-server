@@ -5058,8 +5058,8 @@ fn serve_logged(root: &Path, log: &Path) -> ServerProcess {
 }
 
 /// Round 3 B-CRASH: a server killed by force (SIGKILL) in the middle of writes. The next start
-/// says so, loads the database it had open again, replays its WAL and verifies it: every
-/// acknowledged commit is there.
+/// says so, verifies what loading needs, loads the database (it has `auto_load`), replays its WAL
+/// and verifies the rest: every acknowledged commit is there.
 #[cfg(unix)]
 #[test]
 fn a_server_killed_mid_writes_is_checked_at_the_next_start() {
@@ -5072,6 +5072,10 @@ fn a_server_killed_mid_writes_is_checked_at_the_next_start() {
     let info = wait_for_run_file(&dir);
     wait_ready(info.address);
     let (code, _, err) = db(&root, &["load", "acme"]);
+    assert_eq!(code, 0, "{err}");
+    // The check loads a database after the kill only when it has `auto_load` (below: one
+    // without it stays unloaded).
+    let (code, _, err) = db(&root, &["auto-load", "acme", "on"]);
     assert_eq!(code, 0, "{err}");
     let open = std::fs::read_to_string(dir.open_path()).unwrap();
     assert!(open.contains("\"acme\""), "{open}");
@@ -5135,7 +5139,7 @@ fn a_server_killed_mid_writes_is_checked_at_the_next_start() {
     let flat = status.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(status.contains("Last unclean shutdown"), "{status}");
     assert!(
-        flat.contains("next start loads and checks: acme"),
+        flat.contains("the next start checks (loads only those with auto_load): acme"),
         "{status}"
     );
 
@@ -5235,6 +5239,81 @@ fn a_server_killed_mid_writes_is_checked_at_the_next_start() {
     drop(server);
     let log = std::fs::read_to_string(&log3).unwrap();
     assert!(!log.contains("UNCLEAN SHUTDOWN"), "{log}");
+}
+
+/// After a kill the check loads only the databases with `auto_load`: one without it stays
+/// unloaded (a server with tens of databases and memory for a few must not load them all after
+/// a crash), and its files are still verified.
+#[cfg(unix)]
+#[test]
+fn a_server_killed_with_databases_open_loads_only_the_auto_load_ones_again() {
+    let temp = TempDir::new("crash-cold");
+    let dir = ServerDir::init(temp.path().join("srv")).unwrap().dir;
+    let root = dir.root().to_path_buf();
+    modern_db(&dir, "warm");
+    modern_db(&dir, "cold");
+    let log1 = temp.path().join("first.log");
+    let mut server = serve_logged(&root, &log1);
+    let info = wait_for_run_file(&dir);
+    wait_ready(info.address);
+    for name in ["warm", "cold"] {
+        let (code, _, err) = db(&root, &["load", name]);
+        assert_eq!(code, 0, "{err}");
+    }
+    let (code, _, err) = db(&root, &["auto-load", "warm", "on"]);
+    assert_eq!(code, 0, "{err}");
+    server.0.kill().unwrap();
+    server.0.wait().unwrap();
+    assert!(dir.open_path().exists());
+
+    let log2 = temp.path().join("second.log");
+    let server = serve_logged(&root, &log2);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let info = loop {
+        if let Ok(Some(run)) = RunInfo::read(&dir)
+            && run.pid == server.0.id()
+        {
+            break run;
+        }
+        assert!(Instant::now() < deadline, "no new run file");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    wait_ready(info.address);
+    let report = recovery_done(info.address);
+    let check = |name: &str| {
+        report["databases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == name)
+            .unwrap_or_else(|| panic!("no check of {name}: {report}"))
+            .clone()
+    };
+    let warm = check("warm");
+    assert_eq!(warm["outcome"], "ok", "{report}");
+    assert_eq!(warm["state"], "loaded", "{report}");
+    assert_eq!(warm["verify"]["how"], "open store", "{report}");
+    let cold = check("cold");
+    assert_eq!(cold["outcome"], "ok", "{report}");
+    assert_eq!(cold["state"], "unloaded", "{report}");
+    assert_eq!(cold["verify"]["how"], "files", "{report}");
+    assert_eq!(cold["verify"]["ok"], true, "{report}");
+    assert!(
+        cold["recovery"].is_null(),
+        "no open, no recovery report: {report}"
+    );
+    // The registry agrees: it was never loaded again.
+    let (code, out, err) = db(&root, &["list"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let row = |name: &str| {
+        out.lines()
+            .find(|l| l.contains(name))
+            .unwrap_or("")
+            .to_string()
+    };
+    assert!(row("warm").contains("loaded"), "{out}");
+    assert!(row("cold").contains("unloaded"), "{out}");
+    drop(server);
 }
 
 /// Round 3 B-CRASH: a damaged Store is served read-only in the state `maintenance`, repaired

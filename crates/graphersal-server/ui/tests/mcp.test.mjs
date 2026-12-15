@@ -83,6 +83,12 @@ test('connect: the endpoint URL and the claude mcp add command with a placeholde
   assert.equal(connectInfo('https://db.example.com/proxy').url, 'https://db.example.com/proxy/mcp');
 });
 
+test('connect: the anonymous command has no token and no header, for a copy and paste', () => {
+  const info = connectInfo('http://127.0.0.1:8484/', '/mcp');
+  assert.equal(info.anonymousCommand, 'claude mcp add --transport http graphersal http://127.0.0.1:8484/mcp');
+  assert.ok(!info.anonymousCommand.includes('Authorization') && !info.anonymousCommand.includes(TOKEN_PLACEHOLDER));
+});
+
 /** A stateful mock of the MCP routes (acme and the alias prod). */
 async function mockServer() {
   const state = { enabled: true, names: {}, n: 0 };

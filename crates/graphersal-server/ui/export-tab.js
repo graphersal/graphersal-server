@@ -11,20 +11,22 @@
 // The database list is read again on every visit and when the window gets the focus back
 // (./shared.js `useFreshData`; the chosen options stay).
 
-import { reactive, computed, watch } from 'vue';
+import { reactive, ref, computed, watch } from 'vue';
 import { apiPath, exportPath, parseAdminError, AdminError, realRows, transferActions } from './admin-api.js';
 import { downloadBlob } from './databases.js';
 import {
-  ROOT, headers, list, reload, notify, useFreshData, FormError, announceApi,
+  ROOT, headers, list, reload, notify, useFreshData, FormError, announceApi, LastResult, lastResult,
 } from './shared.js';
 
 export default {
-  components: { FormError },
+  components: { FormError, LastResult },
   props: { api: { type: Object, required: true }, params: { type: Object, default: () => ({}) } },
   setup(props) {
     announceApi(props.api);
     const s = reactive({ name: '', models: true, materialize: false, busy: false, error: null });
     const rows = computed(() => realRows(list.rows));
+    // How the last download ended (or that it started): a toast hides itself after a few seconds.
+    const last = ref(null);
     const row = computed(() => rows.value.find((r) => r.name === s.name) || null);
     const layer = computed(() => !!row.value && row.value.kind === 'layer');
     const allowed = computed(() => (row.value ? transferActions(row.value).export : { enabled: false, title: '' }));
@@ -41,11 +43,19 @@ export default {
       props.api.navigate('export', s.name ? { db: s.name } : {});
     }
     function linkClicked() {
-      notify({ tone: 'ok', text: `The download of ${target.value.fileName} started.`, help: '' });
+      const notice = {
+        tone: 'ok',
+        text: `The download of ${target.value.fileName} started.`,
+        help: 'The browser saves the file itself: its downloads list shows when it is complete or failed (the server cannot see that).',
+      };
+      notify({ tone: 'ok', text: notice.text, help: '' });
+      last.value = lastResult(notice);
     }
     async function fetchAndSave() {
       s.busy = true;
       s.error = null;
+      last.value = null;
+      const fileName = target.value.fileName;
       try {
         let r;
         try {
@@ -54,10 +64,14 @@ export default {
           throw new AdminError(`The server could not be reached: ${err && err.message ? err.message : err}`);
         }
         if (!r.ok) throw parseAdminError(r.status, await r.text());
-        downloadBlob(await r.blob(), target.value.fileName);
-        notify({ tone: 'ok', text: `Saved ${target.value.fileName}.`, help: '' });
+        const blob = await r.blob();
+        downloadBlob(blob, fileName);
+        const notice = { tone: 'ok', text: `Saved ${fileName} (${blob.size} bytes).`, help: '' };
+        notify(notice);
+        last.value = lastResult(notice);
       } catch (err) {
         s.error = { text: err && err.message ? err.message : String(err), help: err && err.help ? err.help : '' };
+        last.value = lastResult({ tone: 'error', text: `Exporting ${fileName} failed: ${s.error.text}`, help: s.error.help });
       } finally {
         s.busy = false;
       }
@@ -73,11 +87,12 @@ export default {
       await reload();
     });
 
-    return { s, loaded: computed(() => list.loaded), rows, row, layer, allowed, withHeaders, target, href, modelsApply, picked, linkClicked, fetchAndSave };
+    return { s, last, loaded: computed(() => list.loaded), rows, row, layer, allowed, withHeaders, target, href, modelsApply, picked, linkClicked, fetchAndSave };
   },
   template: `
   <div class="srv-tab">
     <div class="srv-head"><h1>{{ s.name ? 'Export "' + s.name + '"' : 'Export' }}</h1></div>
+    <last-result :result="last" @dismiss="last = null"></last-result>
     <form class="srv-form srv-narrow" @submit.prevent>
       <p class="muted">A packed snapshot (.gsnap) of a database's latest state; another server imports it.</p>
       <label>Database

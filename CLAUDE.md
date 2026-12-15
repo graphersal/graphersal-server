@@ -545,10 +545,11 @@ cited from tracked files). When this file disagrees with the code, the code wins
   previousPid, ..., databasesKnown, databases: [DatabaseCheck {name, outcome: CheckOutcome
   (pending|checking|verifying|ok|damaged|failed|needs-model|missing|cancelled), state, recovery: RecoveryFacts (the
   engine's `OpenReport`), verify: VerifyFacts, damage, message, checkedAtMs}], done}`, camelCase
-  JSON on disk; the answers carry its snake_case wire form, `wire::snake_keys`), log warn, audit `UncleanShutdown`, `loader.load` of every name (whether or not
-  auto-load; each name `checking`), then `VERIFY_WORKERS` (2) threads `graphersal-server-recovery-N`
-  pulling names off one queue (`check_worker`: a name whose load is still running waits, holds no
-  thread): `loader.wait`, `Loader::open_report_of` published at once with outcome `verifying` (the
+  JSON on disk; the answers carry its snake_case wire form, `wire::snake_keys`), log warn, audit `UncleanShutdown`, NO load (0.5.1: the check never loads a database that has no
+  `auto_load`; each name `checking`), then `VERIFY_WORKERS` (2) threads `graphersal-server-recovery-N`
+  pulling names off one queue (`check_worker`): `Admin::verify_load_background` (the engine's
+  `VerifyScope::Load` of the FILES: what a load needs), `loader.load` only with `auto_load` (on this
+  thread; `serve.rs` skips these names in `auto_load_except`), `loader.wait`, `Loader::open_report_of` published at once with outcome `verifying` (the
   database is `loaded` and SERVED; it always was while its verify ran), then
   `Admin::verify_background` (no context held, so an unload and the stop never wait for it; one
   verify per database: `Loader::begin_verify`/`VerifyGuard`, an admin's `verify` meanwhile is
