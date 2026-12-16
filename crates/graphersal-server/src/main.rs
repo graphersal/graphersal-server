@@ -368,20 +368,33 @@ info). Exit codes: 0 ok, 1 the command failed, 2 invalid invocation, 3 status: n
 running.";
 
 /// The global allocator of the binary (cargo feature `mimalloc`; `graphersal_server::allocator`
-/// names it). The library never sets one.
+/// names it), wrapped in the engine's tracking allocator: the process memory ceiling
+/// (`limits.memory_limit`) and the checks of a long operation (a checkpoint, a load, an import)
+/// then compare the LIVE heap of the whole process, every database in it, with the ceiling,
+/// instead of an estimate of a graph's size. The cost is one thread-local update and one relaxed
+/// atomic add per allocation. The library never sets an allocator.
 #[cfg(feature = "mimalloc")]
 #[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+static GLOBAL: graphersal::alloc_tracking::TrackingAllocator<mimalloc::MiMalloc> =
+    graphersal::alloc_tracking::TrackingAllocator::wrapping(mimalloc::MiMalloc);
 
 /// The global allocator of the binary (cargo feature `jemalloc`; `graphersal_server::allocator`
-/// names it). The library never sets one.
+/// names it), tracked like the `mimalloc` one.
 #[cfg(all(
     feature = "jemalloc",
     not(feature = "mimalloc"),
     not(target_env = "msvc")
 ))]
 #[global_allocator]
-static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+static GLOBAL: graphersal::alloc_tracking::TrackingAllocator<tikv_jemallocator::Jemalloc> =
+    graphersal::alloc_tracking::TrackingAllocator::wrapping(tikv_jemallocator::Jemalloc);
+
+/// The global allocator of the binary without a feature allocator: the system one, tracked like
+/// the others.
+#[cfg(not(any(feature = "mimalloc", feature = "jemalloc")))]
+#[global_allocator]
+static GLOBAL: graphersal::alloc_tracking::TrackingAllocator =
+    graphersal::alloc_tracking::TrackingAllocator::new();
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

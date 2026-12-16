@@ -24,7 +24,7 @@
 //!   after any unclean stop. The check of a database has two parts, which the engine verifies
 //!   separately (`VerifyScope`, checksums only, no graph built, memory for one chunk): first
 //!   what LOADING needs (`GRAPH`, the WAL set, the newest snapshot and the WAL after it:
-//!   [`Admin::verify_load_background`]); then, a database with `auto_load` is loaded **as soon
+//!   `Admin::verify_load_background`); then, a database with `auto_load` is loaded **as soon
 //!   as that first part ended** (its Store's open is the recovery: the last snapshot plus the
 //!   WAL replayed, an interrupted last write cut, the engine's [`OpenReport`]); a first part
 //!   that found damage still loads it (the engine opens a damaged Store read-only), the

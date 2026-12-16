@@ -131,10 +131,10 @@ The data stays in the mounted directory. Build the image of the new version and 
 container:
 
 ```bash
-docker build -f docker/prebuilt/Dockerfile --build-arg SOURCE=github --build-arg VERSION=0.5.1 \
-  -t graphersal-server:0.5.1 .
+docker build -f docker/prebuilt/Dockerfile --build-arg SOURCE=github --build-arg VERSION=0.5.2 \
+  -t graphersal-server:0.5.2 .
 docker stop gsrv && docker rm gsrv
-docker run -d --name gsrv -p 127.0.0.1:8484:8484 -v "$PWD/data:/data" graphersal-server:0.5.1
+docker run -d --name gsrv -p 127.0.0.1:8484:8484 -v "$PWD/data:/data" graphersal-server:0.5.2
 ```
 
 Read the [release notes](../../book/src/release_notes/index.md) of the new version first, and

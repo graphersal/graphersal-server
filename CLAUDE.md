@@ -18,7 +18,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
   context a host of the shared MCP endpoint); graphersal-mcp (the endpoint, directory mode).
 - The four Graphersal crates (graphersal, graphersal-serve, graphersal-session, graphersal-mcp)
   from crates.io, pinned exactly (internal crates, not covered by the compatibility policy; exact pin during 0.x), all on the same
-  version (today `=0.12.0`); `Cargo.lock` is committed and CI builds `--locked`. Never commit
+  version (today `=0.12.2`); `Cargo.lock` is committed and CI builds `--locked`. Never commit
   path dependencies or a `[patch]` section (`cargo publish` and `cargo deny` refuse them).
   graphersal also with `model-download` (S1: the server-side
   Hugging Face download; it brings `model2vec`, so the server runs the models it stores). The embedded playground
@@ -29,7 +29,7 @@ cited from tracked files). When this file disagrees with the code, the code wins
 - Global allocator (perf wave 3 S4): cargo features `mimalloc` (crate `mimalloc`) and `jemalloc`
   (`tikv-jemallocator`, not on MSVC: target-specific dependency) of the crate, off by default
   (cargo), mutually exclusive (`compile_error!` in `src/allocator.rs`); ONLY `main.rs` installs the
-  `#[global_allocator]` (the library never sets one). `allocator::NAME` (system|mimalloc|
+  `#[global_allocator]` (the library never sets one), always wrapped in `graphersal::alloc_tracking::TrackingAllocator` (0.5.2: the process memory ceiling and the engine's long-operation checks then see the live heap of every database; without it the ceiling works on estimates and a checkpoint could not stop before the OS killed the process). `allocator::NAME` (system|mimalloc|
   jemalloc), `libc()`, `describe()` (start block row `allocator`), `version_line()`
   (`--version`: unchanged `graphersal-server <v>` with the system allocator; ` (allocator:
   <name>)` appended otherwise; release.yml (installers-test) and the smoke scripts
