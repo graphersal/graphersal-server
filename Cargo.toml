@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/graphersal-server"]
 
 [workspace.package]
-version = "0.5.2"
+version = "0.5.3"
 authors = ["Aleksandr Dederer <aleks@graphersal.dev>"]
 repository = "https://github.com/graphersal/graphersal-server"
 license = "Apache-2.0"
@@ -16,15 +16,15 @@ rust-version = "1.88"
 # internal crates, not covered by the compatibility policy: exact pin (`=`) from crates.io
 # during 0.x, all four on the same version
 # (graphersal-serve ships the playground UI it embeds in its `ui/`).
-graphersal = { version = "=0.12.2" }
-graphersal-serve = { version = "=0.12.2" }
+graphersal = { version = "=0.12.3" }
+graphersal-serve = { version = "=0.12.3" }
 # The session a served database runs in: `graphersal_serve::launch` takes its `SessionPresets`,
 # and `Context::call` jobs receive its `Session` (already in the tree through graphersal-serve).
-graphersal-session = { version = "=0.12.2" }
+graphersal-session = { version = "=0.12.3" }
 # The MCP endpoint: `/mcp` over every database of the registry (its directory mode,
 # `Mcp::handle_directory`) and `/db/<name>/mcp` per loaded database, one shared `Mcp` (sessions,
 # token, statistics); already in the tree through graphersal-serve's `mcp` feature.
-graphersal-mcp = { version = "=0.12.2" }
+graphersal-mcp = { version = "=0.12.3" }
 
 # `server.toml` and the run file: the TOML reader/writer (serde based).
 toml = "1"

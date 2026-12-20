@@ -1816,8 +1816,8 @@
     },
     "summary": "The client-core operations of a graphersal-server and of each of its databases: one static contract.",
     "title": "graphersal-server client API",
-    "version": "0.5.2",
-    "x-graphersal-engine-version": "0.12.2",
+    "version": "0.5.3",
+    "x-graphersal-engine-version": "0.12.3",
     "x-graphersal-error-codes": [
       {
         "code": 1,
